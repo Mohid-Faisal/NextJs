@@ -53,36 +53,36 @@ async function netCustomerInvoicedReceivableForPeriod(
 
   if (monthInvoices.length === 0) return 0;
 
-  // Batch payment sums for all Partial invoices in grouped queries
-  const partialInvoices = monthInvoices.filter(
-    (inv) => inv.status === "Partial" && inv.invoiceNumber
+  // Batch payment sums for all non-Paid invoices (Unpaid, Partial, Overdue, Pending)
+  const openInvoices = monthInvoices.filter(
+    (inv) => inv.status !== "Paid" && inv.invoiceNumber
   );
-  const partialInvoiceNumbers = partialInvoices.map(
+  const openInvoiceNumbers = openInvoices.map(
     (inv) => inv.invoiceNumber as string
   );
-  const partialInvoiceIds = partialInvoices.map((inv) => inv.id);
+  const openInvoiceIds = openInvoices.map((inv) => inv.id);
 
   const paidByInvoice = new Map<string, number>();
-  if (partialInvoices.length > 0) {
-    const [legacySums, allocSums] = await Promise.all([
-      prismaClient.payment.groupBy({
-        by: ["invoice"],
+  if (openInvoices.length > 0) {
+    const [directPayments, allocSums] = await Promise.all([
+      prismaClient.payment.findMany({
         where: {
           organizationId,
           transactionType: "INCOME",
           fromCustomerId: { not: null },
-          invoice: { in: partialInvoiceNumbers },
-          allocations: { none: {} },
+          invoice: { in: openInvoiceNumbers },
         },
-        _sum: {
+        select: {
+          invoice: true,
           amount: true,
+          allocations: { select: { invoiceId: true, amount: true } },
         },
       }),
       prismaClient.paymentAllocation.groupBy({
         by: ["invoiceId"],
         where: {
           organizationId,
-          invoiceId: { in: partialInvoiceIds },
+          invoiceId: { in: openInvoiceIds },
         },
         _sum: {
           amount: true,
@@ -91,7 +91,10 @@ async function netCustomerInvoicedReceivableForPeriod(
     ]);
 
     const idToNumber = new Map(
-      partialInvoices.map((i) => [i.id, i.invoiceNumber as string])
+      openInvoices.map((i) => [i.id, i.invoiceNumber as string])
+    );
+    const numberToId = new Map(
+      openInvoices.map((i) => [i.invoiceNumber as string, i.id])
     );
 
     for (const row of allocSums) {
@@ -104,11 +107,24 @@ async function netCustomerInvoicedReceivableForPeriod(
       }
     }
 
-    for (const row of legacySums) {
-      if (row.invoice) {
+    for (const row of directPayments) {
+      if (!row.invoice) continue;
+      const invId = numberToId.get(row.invoice);
+      if (invId == null) continue;
+      const allocs = row.allocations ?? [];
+      if (allocs.some((a) => a.invoiceId === invId)) continue;
+      const allocatedElsewhere = allocs.reduce(
+        (s, a) => s + money(a.amount),
+        0
+      );
+      const unallocated = Math.max(
+        0,
+        Math.round((money(row.amount) - allocatedElsewhere) * 100) / 100
+      );
+      if (unallocated > 0) {
         paidByInvoice.set(
           row.invoice,
-          (paidByInvoice.get(row.invoice) || 0) + money(row._sum.amount)
+          (paidByInvoice.get(row.invoice) || 0) + unallocated
         );
       }
     }
@@ -117,19 +133,15 @@ async function netCustomerInvoicedReceivableForPeriod(
   let totalNetReceivable = 0;
 
   for (const inv of monthInvoices) {
-    let remaining = 0;
-    if (inv.status === "Unpaid") {
-      remaining = money(inv.totalAmount);
-    } else if (inv.status === "Partial") {
-      const totalPaid = inv.invoiceNumber
-        ? paidByInvoice.get(inv.invoiceNumber) || 0
-        : 0;
-      remaining = Math.max(0, money(inv.totalAmount) - totalPaid);
-    } else {
-      // Paid or others
-      remaining = 0;
-    }
-    totalNetReceivable += remaining;
+    if (inv.status === "Paid") continue;
+    const totalPaid = inv.invoiceNumber
+      ? paidByInvoice.get(inv.invoiceNumber) || 0
+      : 0;
+    const remaining = Math.max(
+      0,
+      Math.round((money(inv.totalAmount) - totalPaid) * 100) / 100
+    );
+    totalNetReceivable += remaining <= 0.009 ? 0 : remaining;
   }
 
   return Math.round(totalNetReceivable * 100) / 100;

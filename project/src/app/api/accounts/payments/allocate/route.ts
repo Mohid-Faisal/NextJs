@@ -144,7 +144,7 @@ export async function GET(req: NextRequest) {
         where: orgWhere(session, {
           customerId: parseInt(customerId, 10),
           profile: "Customer",
-          status: { in: ["Unpaid", "Partial"] },
+          status: { in: ["Unpaid", "Partial", "Overdue", "Pending"] },
         }),
         orderBy: { invoiceDate: "asc" },
         include: { customer: true },
@@ -177,7 +177,7 @@ export async function GET(req: NextRequest) {
         where: orgWhere(session, {
           vendorId: parseInt(vendorId, 10),
           profile: "Vendor",
-          status: { in: ["Unpaid", "Partial"] },
+          status: { in: ["Unpaid", "Partial", "Overdue", "Pending"] },
         }),
         orderBy: { invoiceDate: "asc" },
         include: { vendor: true },

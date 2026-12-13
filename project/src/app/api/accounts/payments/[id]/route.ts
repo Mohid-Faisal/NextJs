@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
-import { calculateInvoicePaymentStatus } from "@/lib/accounts/invoicePayments";
+import {
+  calculateInvoicePaymentStatus,
+  reallocatePaymentAcrossInvoices,
+} from "@/lib/accounts/invoicePayments";
 import { requirePermission } from "@/lib/auth/requirePermission";
 import { orgWhere } from "@/lib/tenant/prismaScope";
 import { findOrgPayment } from "@/lib/tenant/findOrgPayment";
@@ -228,20 +231,11 @@ export async function PUT(
       }
 
       if (existingPayment.invoice) {
-        const invoice = await findOrgInvoiceByNumber(session, existingPayment.invoice);
-        if (invoice) {
-          const paymentStatus = await calculateInvoicePaymentStatus(
-            prisma,
-            existingPayment.invoice,
-            Number(invoice.totalAmount) || 0,
-            session.organizationId,
-            invoice.id
-          );
-          await prisma.invoice.update({
-            where: { id: invoice.id },
-            data: { status: paymentStatus.status },
-          });
-        }
+        await reallocatePaymentAcrossInvoices(
+          prisma,
+          session.organizationId,
+          paymentId
+        );
       }
     } catch (transactionError) {
       console.error("Error updating customer/vendor transactions:", transactionError);
@@ -721,20 +715,11 @@ export async function PATCH(
       }
 
       if (existingPayment.invoice) {
-        const inv = await findOrgInvoiceByNumber(session, existingPayment.invoice);
-        if (inv) {
-          const paymentStatus = await calculateInvoicePaymentStatus(
-            prisma,
-            existingPayment.invoice,
-            Number(inv.totalAmount) || 0,
-            session.organizationId,
-            inv.id
-          );
-          await prisma.invoice.update({
-            where: { id: inv.id },
-            data: { status: paymentStatus.status },
-          });
-        }
+        await reallocatePaymentAcrossInvoices(
+          prisma,
+          session.organizationId,
+          paymentId
+        );
       }
     } catch (syncError) {
       console.error("Error syncing ledger on PATCH payment:", syncError);
