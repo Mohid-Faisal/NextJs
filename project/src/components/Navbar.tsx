@@ -87,6 +87,29 @@ const Navbar = ({
   const applyGoogleTranslate = useCallback((langCode: string) => {
     if (typeof window === "undefined") return;
 
+    // Prevent React NotFoundError (removeChild / insertBefore) when Google Translate wraps text nodes in <font>
+    const w = window as any;
+    if (!w.__pssGtDomPatched && typeof Node !== "undefined") {
+      w.__pssGtDomPatched = true;
+      const origRemoveChild = Node.prototype.removeChild;
+      Node.prototype.removeChild = function <T extends Node>(child: T): T {
+        if (child.parentNode !== this) {
+          return child;
+        }
+        return origRemoveChild.apply(this, [child]) as T;
+      };
+      const origInsertBefore = Node.prototype.insertBefore;
+      Node.prototype.insertBefore = function <T extends Node>(
+        newNode: T,
+        referenceNode: Node | null
+      ): T {
+        if (referenceNode && referenceNode.parentNode !== this) {
+          return newNode;
+        }
+        return origInsertBefore.apply(this, [newNode, referenceNode]) as T;
+      };
+    }
+
     if (langCode === "en") {
       document.cookie = "googtrans=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
       document.cookie = `googtrans=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/; domain=${window.location.hostname};`;
@@ -113,7 +136,6 @@ const Navbar = ({
 
     if (triggerCombo()) return;
 
-    const w = window as any;
     w.googleTranslateElementInit = () => {
       if (!w.google?.translate?.TranslateElement) return;
       const el = document.getElementById("google_translate_element");
