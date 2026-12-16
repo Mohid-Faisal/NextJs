@@ -22,6 +22,21 @@ import {
 import { usePermissions } from "@/components/PermissionContext";
 import { getClientSession, clearClientSessionCache } from "@/lib/clientSession";
 
+const TOP_LANGUAGES = [
+  { name: "English", code: "en" },
+  { name: "Urdu", code: "ur" },
+  { name: "Arabic", code: "ar" },
+  { name: "Spanish", code: "es" },
+  { name: "French", code: "fr" },
+  { name: "Chinese (Simplified)", code: "zh" },
+  { name: "Hindi", code: "hi" },
+  { name: "Portuguese", code: "pt" },
+  { name: "German", code: "de" },
+  { name: "Turkish", code: "tr" },
+  { name: "Russian", code: "ru" },
+  { name: "Japanese", code: "ja" },
+] as const;
+
 const Navbar = ({
   onToggleSidebar,
   isSidebarOpen,
