@@ -1682,7 +1682,7 @@ const AddShipmentPage = () => {
   };
 
   return (
-    <div className="w-full p-4 sm:p-5 text-foreground">
+    <div className="w-full max-w-5xl mx-auto p-4 sm:p-6 text-foreground">
       <form
         onSubmit={(e) => {
           if (currentStep < 4) {
