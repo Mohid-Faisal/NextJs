@@ -1714,10 +1714,6 @@ const AddShipmentPage = () => {
         {/* 4-Step Wizard Stepper */}
         <div className="mb-5 sm:mb-6 px-2 sm:px-4">
           <div className="relative flex items-start justify-between max-w-4xl mx-auto">
-            <div
-              className="absolute top-3.5 left-6 right-6 h-0.5 bg-slate-200 dark:bg-zinc-800 -z-0"
-              aria-hidden="true"
-            />
             {WIZARD_STEPS.map((step) => {
               const isActive = currentStep === step.id;
               const isCompleted = currentStep > step.id;
@@ -3180,7 +3176,7 @@ const AddShipmentPage = () => {
         )}
 
         {/* Wizard Navigation Footer */}
-        <div className="flex items-center justify-between gap-3 pt-1.5 pb-0.5 border-t border-border">
+        <div className="flex items-center justify-between gap-3 pt-1.5 pb-0.5">
           <Button
             type="button"
             variant="outline"
