@@ -376,3 +376,14 @@ html.dark:has(.scrollbar-pretty) *::-webkit-scrollbar-corner,
     animation: none;
   }
 }
+
+/* Keep Google Translate banner hidden when language translation is active */
+.goog-te-banner-frame.skiptranslate,
+iframe.goog-te-banner-frame,
+.VIpgJd-ZVi9od-ORHb-OEVmcd {
+  display: none !important;
+}
+
+body {
+  top: 0 !important;
+}

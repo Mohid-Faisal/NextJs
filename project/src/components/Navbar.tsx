@@ -7,7 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Menu, Bell, Maximize2, Minimize2, Search, Package, Globe,
   User, Users, CreditCard, Shield, Activity, Languages,
-  Sun, Moon, Monitor, Sparkles, LogOut, ArrowRight
+  Sun, Moon, Monitor, Sparkles, LogOut, ArrowRight, ChevronRight
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
@@ -19,22 +19,30 @@ import {
   DropdownMenuTrigger,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
 import { usePermissions } from "@/components/PermissionContext";
 import { getClientSession, clearClientSessionCache } from "@/lib/clientSession";
 
 const TOP_LANGUAGES = [
-  { name: "English", code: "en" },
-  { name: "Urdu", code: "ur" },
-  { name: "Arabic", code: "ar" },
-  { name: "Spanish", code: "es" },
-  { name: "French", code: "fr" },
-  { name: "Chinese (Simplified)", code: "zh" },
-  { name: "Hindi", code: "hi" },
-  { name: "Portuguese", code: "pt" },
-  { name: "German", code: "de" },
-  { name: "Turkish", code: "tr" },
-  { name: "Russian", code: "ru" },
-  { name: "Japanese", code: "ja" },
+  { name: "Indonesian", nativeName: "Bahasa Indonesia", code: "id", flag: "id" },
+  { name: "German", nativeName: "Deutsch", code: "de", flag: "de" },
+  { name: "English", nativeName: "English", code: "en", flag: "gb" },
+  { name: "Spanish", nativeName: "Español", code: "es", flag: "es" },
+  { name: "French", nativeName: "Français", code: "fr", flag: "fr" },
+  { name: "Portuguese", nativeName: "Português", code: "pt", flag: "pt" },
+  { name: "Turkish", nativeName: "Türkçe", code: "tr", flag: "tr" },
+  { name: "Russian", nativeName: "Русский", code: "ru", flag: "ru" },
+  { name: "Arabic", nativeName: "العربية", code: "ar", flag: "sa" },
+  { name: "Urdu", nativeName: "اردو", code: "ur", flag: "pk" },
+  { name: "Hindi", nativeName: "हिन्दी", code: "hi", flag: "in" },
+  { name: "Chinese (Simplified)", nativeName: "中文", code: "zh-CN", flag: "cn" },
+  { name: "Japanese", nativeName: "日本語", code: "ja", flag: "jp" },
 ] as const;
 
 const Navbar = ({
@@ -60,6 +68,8 @@ const Navbar = ({
   const [companyName, setCompanyName] = useState("");
   const { theme, setTheme } = useTheme();
   const [language, setLanguage] = useState("English");
+  const [languageDialogOpen, setLanguageDialogOpen] = useState(false);
+  const [languageSearch, setLanguageSearch] = useState("");
   const [creditsLabel, setCreditsLabel] = useState<string>("—");
   const [mktNotifications, setMktNotifications] = useState<{
     unreadCount: number;
@@ -74,10 +84,78 @@ const Navbar = ({
     }>;
   }>({ unreadCount: 0, openInquiriesCount: 0, items: [] });
 
+  const applyGoogleTranslate = useCallback((langCode: string) => {
+    if (typeof window === "undefined") return;
+
+    if (langCode === "en") {
+      document.cookie = "googtrans=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
+      document.cookie = `googtrans=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/; domain=${window.location.hostname};`;
+      const combo = document.querySelector(".goog-te-combo") as HTMLSelectElement | null;
+      if (combo && combo.value && combo.value !== "en") {
+        window.location.reload();
+      }
+      return;
+    }
+
+    const cookieVal = `/en/${langCode}`;
+    document.cookie = `googtrans=${cookieVal}; path=/;`;
+    document.cookie = `googtrans=${cookieVal}; path=/; domain=${window.location.hostname};`;
+
+    const triggerCombo = () => {
+      const combo = document.querySelector(".goog-te-combo") as HTMLSelectElement | null;
+      if (combo) {
+        combo.value = langCode;
+        combo.dispatchEvent(new Event("change"));
+        return true;
+      }
+      return false;
+    };
+
+    if (triggerCombo()) return;
+
+    const w = window as any;
+    w.googleTranslateElementInit = () => {
+      if (!w.google?.translate?.TranslateElement) return;
+      const el = document.getElementById("google_translate_element");
+      if (el && !el.hasChildNodes()) {
+        new w.google.translate.TranslateElement(
+          {
+            pageLanguage: "en",
+            includedLanguages: TOP_LANGUAGES.map((l) => l.code).join(","),
+            autoDisplay: false,
+          },
+          "google_translate_element"
+        );
+      }
+      window.setTimeout(() => {
+        triggerCombo();
+      }, 300);
+    };
+
+    if (!document.getElementById("google-translate-script")) {
+      const script = document.createElement("script");
+      script.id = "google-translate-script";
+      script.src = "https://translate.google.com/translate_a/element.js?cb=googleTranslateElementInit";
+      script.async = true;
+      document.body.appendChild(script);
+    } else if (w.google?.translate?.TranslateElement) {
+      w.googleTranslateElementInit();
+    }
+  }, []);
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     const savedLang = window.localStorage.getItem("pss_language");
-    if (savedLang) setLanguage(savedLang);
+    if (savedLang) {
+      setLanguage(savedLang);
+      const match = TOP_LANGUAGES.find((l) => l.name === savedLang);
+      if (match) {
+        document.documentElement.lang = match.code;
+        if (match.code !== "en") {
+          applyGoogleTranslate(match.code);
+        }
+      }
+    }
     void (async () => {
       try {
         const res = await fetch("/api/org/usage");
@@ -96,14 +174,17 @@ const Navbar = ({
 
   const handleLanguageChange = (nextLang: string) => {
     setLanguage(nextLang);
+    setLanguageDialogOpen(false);
+    setLanguageSearch("");
     if (typeof window !== "undefined") {
       window.localStorage.setItem("pss_language", nextLang);
       const match = TOP_LANGUAGES.find((l) => l.name === nextLang);
       if (match) {
         document.documentElement.lang = match.code;
+        applyGoogleTranslate(match.code);
       }
     }
-    toast.success(`Language preference set to ${nextLang}`);
+    toast.success(`Language changed to ${nextLang}`);
   };
 
   // Check if fullscreen is supported
@@ -597,24 +678,22 @@ const Navbar = ({
             <DropdownMenuSeparator className="bg-slate-100 dark:bg-zinc-800 my-1.5" />
 
             {/* Language */}
-            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-sm font-medium text-foreground">
+            <DropdownMenuItem
+              onSelect={(e) => {
+                e.preventDefault();
+                setLanguageDialogOpen(true);
+              }}
+              className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-900 text-sm font-medium transition-colors cursor-pointer text-foreground"
+            >
               <span className="flex items-center gap-2.5">
                 <Languages className="w-4 h-4 text-slate-500" />
                 Language
               </span>
-              <select
-                aria-label="Select language"
-                value={language}
-                onChange={(e) => handleLanguageChange(e.target.value)}
-                className="text-xs font-semibold text-slate-600 dark:text-slate-300 bg-transparent focus:outline-none cursor-pointer"
-              >
-                {TOP_LANGUAGES.map((lang) => (
-                  <option key={lang.code} value={lang.name} className="bg-white dark:bg-zinc-900 text-foreground">
-                    {lang.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+              <span className="flex items-center gap-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                {language}
+                <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+              </span>
+            </DropdownMenuItem>
 
             {/* Theme 3-way Segmented Toggle */}
             <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-sm font-medium text-foreground">
@@ -667,6 +746,77 @@ const Navbar = ({
         isOpen={showBulkUpload}
         onClose={() => setShowBulkUpload(false)}
       />
+
+      {/* Hidden Google Translate container */}
+      <div id="google_translate_element" className="hidden" aria-hidden="true" />
+
+      {/* Select a Language Dialog */}
+      <Dialog
+        open={languageDialogOpen}
+        onOpenChange={(open) => {
+          setLanguageDialogOpen(open);
+          if (!open) setLanguageSearch("");
+        }}
+      >
+        <DialogContent className="sm:max-w-sm rounded-2xl p-5 notranslate">
+          <DialogHeader className="text-left space-y-1">
+            <DialogTitle className="text-lg font-bold">Select a language</DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Your dashboard will be displayed in this language on this device.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="relative mt-1">
+            <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={languageSearch}
+              onChange={(e) => setLanguageSearch(e.target.value)}
+              placeholder="Search for a language"
+              className="w-full h-10 pl-9 pr-3 rounded-xl border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+            />
+          </div>
+
+          <div className="max-h-[340px] overflow-y-auto space-y-1 pr-1 mt-1">
+            {TOP_LANGUAGES.filter((l) => {
+              const q = languageSearch.trim().toLowerCase();
+              if (!q) return true;
+              return (
+                l.name.toLowerCase().includes(q) ||
+                l.nativeName.toLowerCase().includes(q) ||
+                l.code.toLowerCase().includes(q)
+              );
+            }).map((lang) => {
+              const isSelected = language === lang.name;
+              return (
+                <button
+                  key={lang.code}
+                  type="button"
+                  onClick={() => handleLanguageChange(lang.name)}
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-colors cursor-pointer ${
+                    isSelected
+                      ? "bg-slate-100 dark:bg-zinc-800"
+                      : "hover:bg-slate-50 dark:hover:bg-zinc-900"
+                  }`}
+                >
+                  <img
+                    src={`https://flagcdn.com/w40/${lang.flag}.png`}
+                    srcSet={`https://flagcdn.com/w80/${lang.flag}.png 2x`}
+                    alt={lang.name}
+                    className="w-6 h-6 rounded-full object-cover shrink-0 border border-border/60"
+                  />
+                  <span className="text-sm font-semibold text-foreground truncate">
+                    {lang.nativeName}
+                  </span>
+                  <span className="text-sm text-muted-foreground truncate">
+                    {lang.name}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </DialogContent>
+      </Dialog>
     </header>
   );
 };
