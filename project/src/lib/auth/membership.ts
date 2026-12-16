@@ -100,7 +100,7 @@ export async function createOrganizationForSignup(
   const isTrialPlan = plan.code === "trial";
   const trialEndsAt = isTrialPlan ? new Date() : null;
   if (trialEndsAt) {
-    trialEndsAt.setDate(trialEndsAt.getDate() + 14);
+    trialEndsAt.setDate(trialEndsAt.getDate() + 7);
   }
 
   const org = await prisma.organization.create({

@@ -31,6 +31,7 @@ export async function GET(req: NextRequest) {
           select: {
             status: true,
             currentPeriodEnd: true,
+            trialEndsAt: true,
             plan: { select: { code: true, name: true, priceMonthlyUsd: true } },
           },
         },
@@ -67,6 +68,7 @@ export async function GET(req: NextRequest) {
         : null,
       subscriptionStatus: org.subscription?.status ?? null,
       currentPeriodEnd: org.subscription?.currentPeriodEnd ?? null,
+      trialEndsAt: org.subscription?.trialEndsAt ?? null,
       paymentProofs: org.paymentProofs || [],
     }));
 

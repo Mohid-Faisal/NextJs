@@ -43,13 +43,22 @@ export default function SaasSubscriptionsPage() {
         const mappedSubs = data.organizations.map((org: any) => {
           const isDemo = org.id === 1 || org.slug === "pss-demo" || org.name?.toLowerCase().includes("demo");
           const planPrice = isDemo ? 0 : (org.plan?.priceMonthlyUsd ?? 0);
-          const nextRenewal = isDemo 
+          const isTrialOrg =
+            org.status === "trial" ||
+            org.subscriptionStatus === "trialing" ||
+            org.plan?.name?.toLowerCase().includes("trial");
+          const trialRenewalDate = new Date(
+            new Date(org.createdAt).getTime() + 7 * 24 * 60 * 60 * 1000
+          ).toLocaleDateString();
+          const nextRenewal = isDemo
             ? "Perpetual (Demo)"
-            : org.currentPeriodEnd 
-              ? new Date(org.currentPeriodEnd).toLocaleDateString()
-              : org.status === "trial" 
-                ? new Date(new Date(org.createdAt).setDate(new Date(org.createdAt).getDate() + 14)).toLocaleDateString()
-                : "N/A";
+            : isTrialOrg
+              ? trialRenewalDate
+              : org.currentPeriodEnd
+                ? new Date(org.currentPeriodEnd).toLocaleDateString()
+                : org.trialEndsAt
+                  ? new Date(org.trialEndsAt).toLocaleDateString()
+                  : "N/A";
 
           return {
             id: org.id,

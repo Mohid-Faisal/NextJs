@@ -55,6 +55,7 @@ const Sidebar = ({ isOpen }: { isOpen: boolean }) => {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
   const [orgRole, setOrgRole] = useState<string | null>(null);
   const { hasPermission, hasFeature } = usePermissions();
   const [isHovered, setIsHovered] = useState(false);
@@ -115,6 +116,30 @@ const Sidebar = ({ isOpen }: { isOpen: boolean }) => {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    let cancelled = false;
+    const loadCount = async () => {
+      try {
+        const res = await fetch("/api/saas/pending-approvals");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled) {
+          setPendingApprovalsCount(Array.isArray(data.users) ? data.users.length : 0);
+        }
+      } catch {
+        // ignore sidebar badge fetch errors
+      }
+    };
+    loadCount();
+    const onUpdated = () => loadCount();
+    window.addEventListener("pending-approvals-updated", onUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("pending-approvals-updated", onUpdated);
+    };
+  }, [isSuperAdmin, pathname]);
 
   const handleMouseEnter = () => {
     if (!isOpen) {
@@ -310,20 +335,30 @@ const Sidebar = ({ isOpen }: { isOpen: boolean }) => {
           {isSuperAdmin && (
             <Link
               href="/dashboard/saas/pending-approvals"
-              className={`flex items-center gap-4 transition-all duration-200 text-sm font-medium rounded-lg px-3 py-2 group ${
+              className={`relative flex items-center justify-between transition-all duration-200 text-sm font-medium rounded-lg px-3 py-2 group ${
                 pathname.startsWith("/dashboard/saas/pending-approvals")
                   ? "bg-sidebar-primary text-sidebar-primary-foreground"
                   : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
               }`}
             >
-              <UserCheck className="w-5 h-5 shrink-0" />
-              <span
-                className={`whitespace-nowrap transition-all duration-200 ${
-                  shouldExpand ? "opacity-100" : "opacity-0 w-0 overflow-hidden"
-                }`}
-              >
-                Approvals
-              </span>
+              <div className="flex items-center gap-4 min-w-0">
+                <UserCheck className="w-5 h-5 shrink-0" />
+                <span
+                  className={`whitespace-nowrap transition-all duration-200 ${
+                    shouldExpand ? "opacity-100" : "opacity-0 w-0 overflow-hidden"
+                  }`}
+                >
+                  Approvals
+                </span>
+              </div>
+              {pendingApprovalsCount > 0 && shouldExpand && (
+                <span className="ml-2 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 text-[11px] font-bold rounded-full bg-amber-500 text-white shrink-0">
+                  {pendingApprovalsCount > 99 ? "99+" : pendingApprovalsCount}
+                </span>
+              )}
+              {pendingApprovalsCount > 0 && !shouldExpand && (
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-500" />
+              )}
             </Link>
           )}
 

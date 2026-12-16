@@ -71,6 +71,7 @@ export default function PendingApprovalsPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Approval failed");
       setUsers((prev) => prev.filter((u) => u.id !== user.id));
+      window.dispatchEvent(new Event("pending-approvals-updated"));
       toast.success(`${user.name || user.email} approved`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Approval failed");
@@ -93,6 +94,7 @@ export default function PendingApprovalsPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Reject failed");
       setUsers((prev) => prev.filter((u) => u.id !== user.id));
+      window.dispatchEvent(new Event("pending-approvals-updated"));
       toast.success("Account rejected");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Reject failed");

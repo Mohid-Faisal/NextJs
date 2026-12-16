@@ -105,7 +105,7 @@ export async function POST(request: NextRequest) {
     const isTrial = plan.code === "trial";
     const trialEndsAt = isTrial ? new Date() : null;
     if (trialEndsAt) {
-      trialEndsAt.setDate(trialEndsAt.getDate() + 14);
+      trialEndsAt.setDate(trialEndsAt.getDate() + 7);
     }
 
     // Upsert subscription for the organization
