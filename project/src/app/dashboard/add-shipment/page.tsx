@@ -263,6 +263,15 @@ const INCOTERM_OPTIONS = [
   { id: "CIF", name: "CIF" },
 ];
 
+const PAYMENT_OPTIONS = [
+  { id: "Manual", name: "Manual" },
+  { id: "Cash", name: "Cash" },
+  { id: "Card", name: "Card" },
+  { id: "Bank Transfer", name: "Bank Transfer" },
+  { id: "Cheque", name: "Cheque" },
+  { id: "Online / Wallet", name: "Online / Wallet" },
+];
+
 const AddShipmentPage = () => {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -905,6 +914,7 @@ const AddShipmentPage = () => {
     profitPercentage: "0",
     cos: "0", // Cost of Service - only used in manual mode
     manualRate: true,
+    paymentOption: "Manual",
   });
 
   // Store backend-calculated values
@@ -1051,6 +1061,7 @@ const AddShipmentPage = () => {
       calculatedValues: {
         ...(calculatedValues || {}),
         incoterm: form.incoterm,
+        paymentOption: form.paymentOption,
       },
 
       // Additional metadata
@@ -1436,6 +1447,7 @@ const AddShipmentPage = () => {
           packaging: s.packaging || prev.packaging,
           shippingMode: s.shippingMode || prev.shippingMode,
           incoterm: s.calculatedValues?.incoterm || prev.incoterm,
+          paymentOption: s.calculatedValues?.paymentOption || prev.paymentOption,
           deliveryStatus: s.deliveryStatus || prev.deliveryStatus,
         }));
 
@@ -1668,7 +1680,7 @@ const AddShipmentPage = () => {
   };
 
   return (
-    <div className="w-full px-2 sm:px-4 lg:px-6 xl:px-8 py-2 text-foreground">
+    <div className="w-full px-2 sm:px-4 lg:px-6 xl:px-8 py-1.5 text-foreground">
       <form
         onSubmit={(e) => {
           if (currentStep < 4) {
@@ -1680,7 +1692,7 @@ const AddShipmentPage = () => {
         }}
       >
         {/* Record shipment header */}
-        <div className="flex items-center justify-between gap-2 mb-5 sm:mb-6">
+        <div className="flex items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2">
             <FaBoxOpen className="text-base sm:text-lg text-primary" />
             <h1 className="text-lg sm:text-xl font-semibold">
@@ -1698,7 +1710,7 @@ const AddShipmentPage = () => {
         </div>
 
         {/* 4-Step Wizard Stepper */}
-        <div className="mb-5 sm:mb-6 px-2 sm:px-6">
+        <div className="mb-3 px-2 sm:px-6">
           <div className="relative flex items-start justify-between max-w-4xl mx-auto">
             <div
               className="absolute top-3.5 left-6 right-6 h-0.5 bg-slate-200 dark:bg-zinc-800 -z-0"
@@ -1752,10 +1764,10 @@ const AddShipmentPage = () => {
         {currentStep === 1 && (
           <>
         {/* Origin & Destination Section (Step 1) */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4 mb-3">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 mb-2">
           {/* Origin Card */}
           <Card className="bg-card border border-border shadow-sm rounded-2xl">
-            <CardContent className="p-3 sm:p-4 space-y-2.5">
+            <CardContent className="p-2.5 sm:p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
                   <span className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/60 border border-blue-200/80 dark:border-blue-800/70 flex items-center justify-center text-blue-600 dark:text-sky-400">
@@ -1933,7 +1945,7 @@ const AddShipmentPage = () => {
 
           {/* Destination Card */}
           <Card className="bg-card border border-border shadow-sm rounded-2xl">
-            <CardContent className="p-3 sm:p-4 space-y-2.5">
+            <CardContent className="p-2.5 sm:p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
                   <span className="w-8 h-8 rounded-lg bg-purple-50 dark:bg-purple-950/60 border border-purple-200/80 dark:border-purple-800/70 flex items-center justify-center text-purple-600 dark:text-purple-400">
@@ -2116,15 +2128,15 @@ const AddShipmentPage = () => {
         {currentStep === 3 && (
           <>
         {/* Shipping Information Section */}
-        <Card className="bg-card border border-border shadow-sm mb-4">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-2 mb-4">
+        <Card className="bg-card border border-border shadow-sm mb-2.5">
+          <CardContent className="p-2.5 sm:p-3">
+            <div className="flex items-center gap-2 mb-2">
               <FaTruck className="text-primary" />
-              <span className="font-medium">Shipping information:</span>
+              <span className="font-medium text-sm">Shipping information:</span>
             </div>
 
             {/* All selects in one row */}
-            <div className="grid grid-cols-1 md:grid-cols-6 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-6 gap-2.5">
               {renderSelect(
                 "Shipping Mode",
                 "Select shipping mode",
@@ -2181,9 +2193,9 @@ const AddShipmentPage = () => {
 
         {/* STEP 2: Package Details */}
         {currentStep === 2 && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start mb-3">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start mb-2">
             {/* Left: Package Boxes */}
-            <div className="lg:col-span-8 space-y-3">
+            <div className="lg:col-span-8 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="w-7 h-7 rounded-lg bg-orange-50 dark:bg-orange-950/50 border border-orange-200 dark:border-orange-800/70 flex items-center justify-center text-orange-600 dark:text-orange-400">
@@ -2210,9 +2222,9 @@ const AddShipmentPage = () => {
 
                 return (
                   <Card key={pkg.id} className="bg-card border border-border shadow-sm rounded-2xl">
-                    <CardContent className="p-3 sm:p-4 space-y-2.5">
+                    <CardContent className="p-2.5 sm:p-3 space-y-2">
                       {/* Box Header */}
-                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/70">
+                      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-border/70">
                         <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
                           <span className="font-semibold text-foreground">Box {idx + 1}</span>
                           <span className="text-muted-foreground tabular-nums">
@@ -2747,15 +2759,15 @@ const AddShipmentPage = () => {
 
         {/* STEP 3 CONTINUED: Rate & Taxes (shown inside Step 3) */}
         {currentStep === 3 && (
-        <Card className="bg-card border border-border shadow-sm mb-4 sm:mb-6">
-          <CardContent className="p-3 sm:p-4">
-            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 mb-4">
+        <Card className="bg-card border border-border shadow-sm mb-2.5">
+          <CardContent className="p-2.5 sm:p-3">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 mb-2.5">
               <div className="flex items-center gap-2">
                 <FaFileInvoice className="text-primary" />
-                <span className="font-medium">Rate & Taxes information</span>
+                <span className="font-medium text-sm">Rate & Taxes information</span>
               </div>
               <span className="flex items-center gap-2 ml-0 sm:ml-auto">
-                <Label className="mr-2 text-sm font-medium">Manual Rate</Label>
+                <Label className="mr-1 text-xs font-medium">Manual Rate</Label>
                 <Switch
                   checked={form.manualRate}
                   onCheckedChange={(checked) => {
@@ -2768,142 +2780,158 @@ const AddShipmentPage = () => {
                 />
               </span>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <div>
-                <Label className="mb-2 block">Price kg</Label>
+                <Label className="mb-1 block text-xs">Price kg</Label>
                 <Input
                   name="price"
                   value={form.price}
-                  className="w-full"
+                  className="w-full h-8 text-sm"
                   onChange={handleChange}
                 />
               </div>
               <div>
-                <Label className="mb-2 block">Discount %</Label>
+                <Label className="mb-1 block text-xs">Discount %</Label>
                 <Input
                   name="discount"
                   value={form.discount}
-                  className="w-full"
+                  className="w-full h-8 text-sm"
                   onChange={handleChange}
                 />
               </div>
               <div>
-                <Label className="mb-2 block">Fuel surcharge</Label>
+                <Label className="mb-1 block text-xs">Fuel surcharge</Label>
                 <Input
                   name="fuelSurcharge"
                   value={form.fuelSurcharge}
-                  className="w-full"
+                  className="w-full h-8 text-sm"
                   onChange={handleChange}
                 />
               </div>
               <div>
-                <Label className="mb-2 block">Shipping Insurance %</Label>
+                <Label className="mb-1 block text-xs">Shipping Insurance %</Label>
                 <Input
                   name="insurance"
                   value={form.insurance}
-                  className="w-full"
+                  className="w-full h-8 text-sm"
                   onChange={handleChange}
                 />
               </div>
               <div>
-                <Label className="mb-2 block">Customs Duties %</Label>
+                <Label className="mb-1 block text-xs">Customs Duties %</Label>
                 <Input
                   name="customs"
                   value={form.customs}
-                  className="w-full"
+                  className="w-full h-8 text-sm"
                   onChange={handleChange}
                 />
               </div>
               <div>
-                <Label className="mb-2 block">Tax %</Label>
+                <Label className="mb-1 block text-xs">Tax %</Label>
                 <Input
                   name="tax"
                   value={form.tax}
-                  className="w-full"
+                  className="w-full h-8 text-sm"
                   onChange={handleChange}
                 />
               </div>
               <div>
-                <Label className="mb-2 block">Declared value %</Label>
+                <Label className="mb-1 block text-xs">Declared value %</Label>
                 <Input
                   name="declaredValue"
                   value={form.declaredValue}
-                  className="w-full"
+                  className="w-full h-8 text-sm"
                   onChange={handleChange}
                 />
               </div>
               <div>
-                <Label className="mb-2 block">Reissue</Label>
+                <Label className="mb-1 block text-xs">Reissue</Label>
                 <Input
                   name="reissue"
                   value={form.reissue}
-                  className="w-full"
+                  className="w-full h-8 text-sm"
                   onChange={handleChange}
                 />
               </div>
               <div>
-                <Label className="mb-2 block">
-                  Fixed charge <span className="text-xs text-gray-500">(Auto-calculated)</span>
+                <Label className="mb-1 block text-xs">
+                  Fixed charge <span className="text-[11px] text-gray-500">(Auto)</span>
                 </Label>
                 <Input
                   name="fixedCharge"
                   value={form.fixedCharge}
-                  className="w-full bg-gray-50 cursor-not-allowed"
+                  className="w-full h-8 text-sm bg-gray-50 cursor-not-allowed"
                   readOnly
                   disabled
                 />
               </div>
               <div>
-                <Label className="mb-2 block">Profit %</Label>
+                <Label className="mb-1 block text-xs">Profit %</Label>
                 <Input
                   name="profitPercentage"
                   value={form.profitPercentage}
-                  className="w-full"
+                  className="w-full h-8 text-sm"
                   onChange={handleChange}
                   placeholder="0"
                 />
               </div>
               {form.manualRate && (
                 <div>
-                  <Label className="mb-2 block">CoS (Cost of Service)</Label>
+                  <Label className="mb-1 block text-xs">CoS (Cost of Service)</Label>
                   <Input
                     name="cos"
                     type="number"
                     step="0.01"
                     value={form.cos}
-                    className="w-full"
+                    className="w-full h-8 text-sm"
                     onChange={handleChange}
                     placeholder="0"
                   />
                 </div>
               )}
-              <div className="col-span-1 sm:col-span-2 flex flex-col justify-end">
-                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-4 mt-4">
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium">Subtotal</span>
-                    <span className="text-green-600">
-                      PKR{" "}
-                      {calculatedValues.subtotal > 0
-                        ? calculatedValues.subtotal.toFixed(2)
-                        : "0.00"}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium">TOTAL</span>
-                    <span className="text-green-600">
-                      PKR{" "}
-                      {calculatedValues.total > 0
-                        ? calculatedValues.total.toFixed(2)
-                        : "0.00"}
-                    </span>
-                  </div>
-                </div>
+              <div>
+                <Label className="mb-1 block text-xs">Payment Option</Label>
+                <Select
+                  value={form.paymentOption || "Manual"}
+                  onValueChange={(value) => handleSelect("paymentOption", value)}
+                >
+                  <SelectTrigger className="w-full h-8 text-sm">
+                    <SelectValue placeholder="Select payment option" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PAYMENT_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.id} value={opt.id}>
+                        {opt.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
-            <div className="flex flex-col sm:flex-row justify-end gap-3 sm:gap-4 mt-4 sm:mt-6">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 mt-2.5 pt-2.5 border-t border-border">
+              <div className="flex flex-wrap items-center gap-4 text-sm">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-medium">Subtotal</span>
+                  <span className="text-green-600 font-semibold tabular-nums">
+                    PKR{" "}
+                    {calculatedValues.subtotal > 0
+                      ? calculatedValues.subtotal.toFixed(2)
+                      : "0.00"}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-medium">TOTAL</span>
+                  <span className="text-green-600 font-semibold tabular-nums">
+                    PKR{" "}
+                    {calculatedValues.total > 0
+                      ? calculatedValues.total.toFixed(2)
+                      : "0.00"}
+                  </span>
+                </div>
+              </div>
               <Button
                 type="button"
-                className="bg-blue-500 w-full sm:w-auto"
+                className="bg-blue-500 hover:bg-blue-600 h-8 text-xs w-full sm:w-auto"
                 onClick={calculateRate}
               >
                 Price list calculation
@@ -2917,10 +2945,10 @@ const AddShipmentPage = () => {
         {currentStep === 4 && (
           <>
           {/* Shipment Info Section */}
-          <div className="mb-4 sm:mb-6">
+          <div className="mb-2.5">
             <Card className="bg-white dark:bg-background border border-border shadow-sm">
-              <CardContent className="p-3 sm:p-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
+              <CardContent className="p-2.5 sm:p-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2.5">
                   {/* List of Agencies */}
                   <div className="flex flex-col gap-2">
                     <Label className="text-sm font-medium mb-1">
@@ -3034,20 +3062,20 @@ const AddShipmentPage = () => {
             </Card>
           </div>
 
-          <Card className="bg-card border border-border shadow-sm mb-4 sm:mb-6">
-            <CardContent className="p-4 sm:p-6 space-y-5">
-              <div className="flex items-center gap-2 border-b border-border pb-3">
-                <CheckCircle2 className="w-5 h-5 text-blue-600" />
+          <Card className="bg-card border border-border shadow-sm mb-2.5">
+            <CardContent className="p-3 sm:p-4 space-y-3">
+              <div className="flex items-center gap-2 border-b border-border pb-2">
+                <CheckCircle2 className="w-4 h-4 text-blue-600" />
                 <div>
-                  <h2 className="text-base sm:text-lg font-semibold">Review &amp; Confirm Shipment</h2>
-                  <p className="text-xs text-muted-foreground">
+                  <h2 className="text-sm sm:text-base font-semibold">Review &amp; Confirm Shipment</h2>
+                  <p className="text-[11px] text-muted-foreground">
                     Verify origin, destination, package details, service mode, and pricing before saving.
                   </p>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
-                <div className="rounded-xl border border-border p-4 space-y-1.5 bg-muted/30">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs sm:text-sm">
+                <div className="rounded-xl border border-border p-2.5 sm:p-3 space-y-1 bg-muted/30">
                   <p className="text-xs font-bold uppercase tracking-wider text-blue-600">
                     Origin (Sender)
                   </p>
@@ -3060,7 +3088,7 @@ const AddShipmentPage = () => {
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-border p-4 space-y-1.5 bg-muted/30">
+                <div className="rounded-xl border border-border p-2.5 sm:p-3 space-y-1 bg-muted/30">
                   <p className="text-xs font-bold uppercase tracking-wider text-purple-600">
                     Destination (Recipient)
                   </p>
@@ -3073,7 +3101,7 @@ const AddShipmentPage = () => {
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-border p-4 space-y-1.5 bg-muted/30">
+                <div className="rounded-xl border border-border p-2.5 sm:p-3 space-y-1 bg-muted/30">
                   <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                     Booking &amp; Service
                   </p>
@@ -3103,7 +3131,7 @@ const AddShipmentPage = () => {
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-border p-4 space-y-1.5 bg-muted/30">
+                <div className="rounded-xl border border-border p-2.5 sm:p-3 space-y-1 bg-muted/30">
                   <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                     Packages &amp; Pricing
                   </p>
@@ -3123,7 +3151,11 @@ const AddShipmentPage = () => {
                       {form.discount || 0}% · PKR {form.fuelSurcharge || 0} · {form.profitPercentage || 0}%
                     </span>
                   </p>
-                  <p className="pt-1 text-base font-bold text-emerald-600">
+                  <p>
+                    <span className="text-muted-foreground">Payment Option:</span>{" "}
+                    <span className="font-semibold">{form.paymentOption || "Manual"}</span>
+                  </p>
+                  <p className="pt-0.5 text-sm sm:text-base font-bold text-emerald-600">
                     TOTAL: PKR{" "}
                     {(calculatedValues.total > 0
                       ? calculatedValues.total
