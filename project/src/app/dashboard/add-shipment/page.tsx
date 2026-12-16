@@ -1682,7 +1682,7 @@ const AddShipmentPage = () => {
   };
 
   return (
-    <div className="w-full px-2 sm:px-4 lg:px-6 xl:px-8 py-1.5 text-foreground">
+    <div className="w-full px-2 sm:px-3 py-1 text-foreground">
       <form
         onSubmit={(e) => {
           if (currentStep < 4) {
@@ -1694,17 +1694,17 @@ const AddShipmentPage = () => {
         }}
       >
         {/* Record shipment header */}
-        <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="flex items-center justify-between gap-2 mb-2">
           <div className="flex items-center gap-2">
-            <FaBoxOpen className="text-base sm:text-lg text-primary" />
-            <h1 className="text-lg sm:text-xl font-semibold">
+            <FaBoxOpen className="text-base text-primary" />
+            <h1 className="text-base sm:text-lg font-semibold">
               {editId ? "Edit shipment" : "Add shipment"}
             </h1>
           </div>
           <Button
             type="button"
             onClick={() => setShowBulkUpload(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 h-8 rounded-lg transition-colors duration-200 bg-linear-to-r from-blue-500 to-cyan-600 text-white hover:from-blue-600 hover:to-cyan-700 text-xs font-medium"
+            className="inline-flex items-center gap-1.5 px-3 py-1 h-7 rounded-lg transition-colors duration-200 bg-linear-to-r from-blue-500 to-cyan-600 text-white hover:from-blue-600 hover:to-cyan-700 text-xs font-medium"
           >
             <Upload className="w-3.5 h-3.5" />
             <span>Import shipment</span>
@@ -1712,7 +1712,7 @@ const AddShipmentPage = () => {
         </div>
 
         {/* 4-Step Wizard Stepper */}
-        <div className="mb-3 px-2 sm:px-6">
+        <div className="mb-2 px-2 sm:px-4">
           <div className="relative flex items-start justify-between max-w-4xl mx-auto">
             <div
               className="absolute top-3.5 left-6 right-6 h-0.5 bg-slate-200 dark:bg-zinc-800 -z-0"
@@ -1766,16 +1766,16 @@ const AddShipmentPage = () => {
         {currentStep === 1 && (
           <>
         {/* Origin & Destination Section (Step 1) */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 mb-2">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 mb-2">
           {/* Origin Card */}
           <Card className="bg-card border border-border shadow-sm rounded-2xl">
-            <CardContent className="p-2.5 sm:p-3 space-y-2">
+            <CardContent className="p-2.5 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <span className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/60 border border-blue-200/80 dark:border-blue-800/70 flex items-center justify-center text-blue-600 dark:text-sky-400">
-                    <MapPin className="w-4 h-4" />
+                <div className="flex items-center gap-2">
+                  <span className="w-7 h-7 rounded-lg bg-blue-50 dark:bg-blue-950/60 border border-blue-200/80 dark:border-blue-800/70 flex items-center justify-center text-blue-600 dark:text-sky-400">
+                    <MapPin className="w-3.5 h-3.5" />
                   </span>
-                  <span className="text-base font-semibold text-foreground">Origin</span>
+                  <span className="text-sm font-semibold text-foreground">Origin</span>
                 </div>
                 <AddCustomerDialog
                   triggerLabel={
@@ -1798,7 +1798,7 @@ const AddShipmentPage = () => {
               </div>
 
               <div>
-                <Label className="mb-1.5 block text-xs font-medium">Search customer</Label>
+                <Label className="mb-0.5 block text-[11px] font-medium">Search customer</Label>
                 <PartyCombobox
                   selected={selectedSender}
                   results={senderResults}
@@ -1825,10 +1825,11 @@ const AddShipmentPage = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
-                  <Label className="mb-1.5 block text-xs font-medium">Full Name *</Label>
+                  <Label className="mb-0.5 block text-[11px] font-medium">Full Name *</Label>
                   <Input
+                    className="h-8 text-xs"
                     value={form.senderName}
                     placeholder="Full Name"
                     onChange={(e) => {
@@ -1843,8 +1844,9 @@ const AddShipmentPage = () => {
                   />
                 </div>
                 <div>
-                  <Label className="mb-1.5 block text-xs font-medium">Phone *</Label>
+                  <Label className="mb-0.5 block text-[11px] font-medium">Phone *</Label>
                   <Input
+                    className="h-8 text-xs"
                     value={selectedSender?.Phone || ""}
                     placeholder="+923001234567"
                     onChange={(e) => {
@@ -1859,10 +1861,11 @@ const AddShipmentPage = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div className="sm:col-span-2">
-                  <Label className="mb-1.5 block text-xs font-medium">Address *</Label>
+                  <Label className="mb-0.5 block text-[11px] font-medium">Address *</Label>
                   <Input
+                    className="h-8 text-xs"
                     value={selectedSender?.Address ?? form.senderAddress}
                     placeholder="Address"
                     onChange={(e) => {
@@ -1877,8 +1880,9 @@ const AddShipmentPage = () => {
                   />
                 </div>
                 <div>
-                  <Label className="mb-1.5 block text-xs font-medium">Zip Code</Label>
+                  <Label className="mb-0.5 block text-[11px] font-medium">Zip Code</Label>
                   <Input
+                    className="h-8 text-xs"
                     value={selectedSender?.Zip || ""}
                     placeholder="Zip Code"
                     onChange={(e) => {
@@ -1893,9 +1897,9 @@ const AddShipmentPage = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div>
-                  <Label className="mb-1.5 block text-xs font-medium">Country *</Label>
+                  <Label className="mb-0.5 block text-[11px] font-medium">Country *</Label>
                   <CountryFlagSelect
                     value={selectedSender?.Country || ""}
                     onValueChange={(val) => {
@@ -1947,13 +1951,13 @@ const AddShipmentPage = () => {
 
           {/* Destination Card */}
           <Card className="bg-card border border-border shadow-sm rounded-2xl">
-            <CardContent className="p-2.5 sm:p-3 space-y-2">
+            <CardContent className="p-2.5 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <span className="w-8 h-8 rounded-lg bg-purple-50 dark:bg-purple-950/60 border border-purple-200/80 dark:border-purple-800/70 flex items-center justify-center text-purple-600 dark:text-purple-400">
-                    <MapPin className="w-4 h-4" />
+                <div className="flex items-center gap-2">
+                  <span className="w-7 h-7 rounded-lg bg-purple-50 dark:bg-purple-950/60 border border-purple-200/80 dark:border-purple-800/70 flex items-center justify-center text-purple-600 dark:text-purple-400">
+                    <MapPin className="w-3.5 h-3.5" />
                   </span>
-                  <span className="text-base font-semibold text-foreground">Destination</span>
+                  <span className="text-sm font-semibold text-foreground">Destination</span>
                 </div>
                 <AddRecipientDialog
                   triggerLabel={
@@ -1976,7 +1980,7 @@ const AddShipmentPage = () => {
               </div>
 
               <div>
-                <Label className="mb-1.5 block text-xs font-medium">Search recipient</Label>
+                <Label className="mb-0.5 block text-[11px] font-medium">Search recipient</Label>
                 <PartyCombobox
                   selected={selectedRecipient}
                   results={recipientResults}
@@ -2003,10 +2007,11 @@ const AddShipmentPage = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
-                  <Label className="mb-1.5 block text-xs font-medium">Full Name *</Label>
+                  <Label className="mb-0.5 block text-[11px] font-medium">Full Name *</Label>
                   <Input
+                    className="h-8 text-xs"
                     value={form.recipientName}
                     placeholder="Full Name"
                     onChange={(e) => {
@@ -2021,8 +2026,9 @@ const AddShipmentPage = () => {
                   />
                 </div>
                 <div>
-                  <Label className="mb-1.5 block text-xs font-medium">Phone *</Label>
+                  <Label className="mb-0.5 block text-[11px] font-medium">Phone *</Label>
                   <Input
+                    className="h-8 text-xs"
                     value={selectedRecipient?.Phone || ""}
                     placeholder="+966501234567"
                     onChange={(e) => {
@@ -2037,10 +2043,11 @@ const AddShipmentPage = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div className="sm:col-span-2">
-                  <Label className="mb-1.5 block text-xs font-medium">Address *</Label>
+                  <Label className="mb-0.5 block text-[11px] font-medium">Address *</Label>
                   <Input
+                    className="h-8 text-xs"
                     value={selectedRecipient?.Address ?? form.recipientAddress}
                     placeholder="Address"
                     onChange={(e) => {
@@ -2055,8 +2062,9 @@ const AddShipmentPage = () => {
                   />
                 </div>
                 <div>
-                  <Label className="mb-1.5 block text-xs font-medium">Zip Code</Label>
+                  <Label className="mb-0.5 block text-[11px] font-medium">Zip Code</Label>
                   <Input
+                    className="h-8 text-xs"
                     value={selectedRecipient?.Zip || ""}
                     placeholder="Zip Code"
                     onChange={(e) => {
@@ -2071,9 +2079,9 @@ const AddShipmentPage = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div>
-                  <Label className="mb-1.5 block text-xs font-medium">Country *</Label>
+                  <Label className="mb-0.5 block text-[11px] font-medium">Country *</Label>
                   <CountryFlagSelect
                     value={selectedRecipient?.Country || ""}
                     onValueChange={(val) => {
@@ -2130,15 +2138,15 @@ const AddShipmentPage = () => {
         {currentStep === 3 && (
           <>
         {/* Shipping Information Section */}
-        <Card className="bg-card border border-border shadow-sm mb-2.5">
-          <CardContent className="p-2.5 sm:p-3">
-            <div className="flex items-center gap-2 mb-2">
-              <FaTruck className="text-primary" />
-              <span className="font-medium text-sm">Shipping information:</span>
+        <Card className="bg-card border border-border shadow-sm mb-2">
+          <CardContent className="p-2.5">
+            <div className="flex items-center gap-2 mb-1.5">
+              <FaTruck className="text-primary text-sm" />
+              <span className="font-medium text-xs sm:text-sm">Shipping information:</span>
             </div>
 
             {/* All selects in one row */}
-            <div className="grid grid-cols-1 md:grid-cols-6 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
               {renderSelect(
                 "Shipping Mode",
                 "Select shipping mode",
@@ -2195,9 +2203,9 @@ const AddShipmentPage = () => {
 
         {/* STEP 2: Package Details */}
         {currentStep === 2 && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start mb-2">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-start mb-2">
             {/* Left: Package Boxes */}
-            <div className="lg:col-span-8 space-y-2">
+            <div className="lg:col-span-8 space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="w-7 h-7 rounded-lg bg-orange-50 dark:bg-orange-950/50 border border-orange-200 dark:border-orange-800/70 flex items-center justify-center text-orange-600 dark:text-orange-400">
@@ -2761,12 +2769,12 @@ const AddShipmentPage = () => {
 
         {/* STEP 3 CONTINUED: Rate & Taxes (shown inside Step 3) */}
         {currentStep === 3 && (
-        <Card className="bg-card border border-border shadow-sm mb-2.5">
-          <CardContent className="p-2.5 sm:p-3">
-            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 mb-2.5">
+        <Card className="bg-card border border-border shadow-sm mb-2">
+          <CardContent className="p-2.5">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 mb-2">
               <div className="flex items-center gap-2">
-                <FaFileInvoice className="text-primary" />
-                <span className="font-medium text-sm">Rate & Taxes information</span>
+                <FaFileInvoice className="text-primary text-sm" />
+                <span className="font-medium text-xs sm:text-sm">Rate & Taxes information</span>
               </div>
               <span className="flex items-center gap-2 ml-0 sm:ml-auto">
                 <Label className="mr-1 text-xs font-medium">Manual Rate</Label>
@@ -2782,9 +2790,9 @@ const AddShipmentPage = () => {
                 />
               </span>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
               <div>
-                <Label className="mb-1 block text-xs">Price kg</Label>
+                <Label className="mb-0.5 block text-[11px]">Price kg</Label>
                 <Input
                   name="price"
                   value={form.price}
@@ -2947,10 +2955,10 @@ const AddShipmentPage = () => {
         {currentStep === 4 && (
           <>
           {/* Shipment Info Section */}
-          <div className="mb-2.5">
+          <div className="mb-2">
             <Card className="bg-white dark:bg-background border border-border shadow-sm">
-              <CardContent className="p-2.5 sm:p-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2.5">
+              <CardContent className="p-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
                   {/* List of Agencies */}
                   <div className="flex flex-col gap-2">
                     <Label className="text-sm font-medium mb-1">
@@ -3064,19 +3072,19 @@ const AddShipmentPage = () => {
             </Card>
           </div>
 
-          <Card className="bg-card border border-border shadow-sm mb-2.5">
-            <CardContent className="p-3 sm:p-4 space-y-3">
-              <div className="flex items-center gap-2 border-b border-border pb-2">
+          <Card className="bg-card border border-border shadow-sm mb-2">
+            <CardContent className="p-2.5 sm:p-3 space-y-2">
+              <div className="flex items-center gap-2 border-b border-border pb-1.5">
                 <CheckCircle2 className="w-4 h-4 text-blue-600" />
                 <div>
-                  <h2 className="text-sm sm:text-base font-semibold">Review &amp; Confirm Shipment</h2>
+                  <h2 className="text-sm font-semibold">Review &amp; Confirm Shipment</h2>
                   <p className="text-[11px] text-muted-foreground">
                     Verify origin, destination, package details, service mode, and pricing before saving.
                   </p>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs sm:text-sm">
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2 text-xs">
                 <div className="rounded-xl border border-border p-2.5 sm:p-3 space-y-1 bg-muted/30">
                   <p className="text-xs font-bold uppercase tracking-wider text-blue-600">
                     Origin (Sender)
@@ -3172,7 +3180,7 @@ const AddShipmentPage = () => {
         )}
 
         {/* Wizard Navigation Footer */}
-        <div className="flex items-center justify-between gap-3 pt-2 pb-1 border-t border-border">
+        <div className="flex items-center justify-between gap-3 pt-1.5 pb-0.5 border-t border-border">
           <Button
             type="button"
             variant="outline"
@@ -3183,9 +3191,9 @@ const AddShipmentPage = () => {
                 setCurrentStep((s) => (s > 1 ? ((s - 1) as 1 | 2 | 3 | 4) : s));
               }
             }}
-            className="inline-flex items-center gap-1.5"
+            className="h-8 text-xs inline-flex items-center gap-1.5"
           >
-            <ChevronLeft className="w-4 h-4" />
+            <ChevronLeft className="w-3.5 h-3.5" />
             <span>{currentStep === 1 ? "Back to Shipments" : "Back"}</span>
           </Button>
 
@@ -3198,19 +3206,19 @@ const AddShipmentPage = () => {
                   e.preventDefault();
                   handleNextStep();
                 }}
-                className="bg-blue-600 hover:bg-blue-700 text-white inline-flex items-center gap-1.5"
+                className="h-8 text-xs bg-blue-600 hover:bg-blue-700 text-white inline-flex items-center gap-1.5"
               >
                 <span>Next Step</span>
-                <ChevronRight className="w-4 h-4" />
+                <ChevronRight className="w-3.5 h-3.5" />
               </Button>
             ) : (
               <Button
                 key="wizard-submit-btn"
                 type="submit"
                 disabled={isSubmitting}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center gap-1.5"
+                className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center gap-1.5"
               >
-                <CheckCircle2 className="w-4 h-4" />
+                <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>{isSubmitting ? "Saving..." : editId ? "Update Shipment" : "Save Shipment"}</span>
               </Button>
             )}
