@@ -83,6 +83,10 @@ const Navbar = ({
     setLanguage(nextLang);
     if (typeof window !== "undefined") {
       window.localStorage.setItem("pss_language", nextLang);
+      const match = TOP_LANGUAGES.find((l) => l.name === nextLang);
+      if (match) {
+        document.documentElement.lang = match.code;
+      }
     }
     toast.success(`Language preference set to ${nextLang}`);
   };
@@ -589,9 +593,9 @@ const Navbar = ({
                 onChange={(e) => handleLanguageChange(e.target.value)}
                 className="text-xs font-semibold text-slate-600 dark:text-slate-300 bg-transparent focus:outline-none cursor-pointer"
               >
-                {["English", "Urdu", "Arabic", "Spanish", "French"].map((lang) => (
-                  <option key={lang} value={lang} className="bg-white dark:bg-zinc-900 text-foreground">
-                    {lang}
+                {TOP_LANGUAGES.map((lang) => (
+                  <option key={lang.code} value={lang.name} className="bg-white dark:bg-zinc-900 text-foreground">
+                    {lang.name}
                   </option>
                 ))}
               </select>
