@@ -24,7 +24,7 @@ import {
   FaTrash,
 } from "react-icons/fa";
 import BulkUploadModal from "@/components/BulkUploadModal";
-import { Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, MapPin, Plus, Trash2, Upload } from "lucide-react";
+import { Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, MapPin, Plus, PlusCircle, Trash2, Upload } from "lucide-react";
 import { CountryFlagSelect, StateSelect, CitySelect } from "@/components/ui/location-pickers";
 import { Switch } from "@/components/ui/switch";
 import { Country, State } from "country-state-city";
@@ -1680,7 +1680,7 @@ const AddShipmentPage = () => {
         }}
       >
         {/* Record shipment header */}
-        <div className="flex items-center justify-between gap-2 mb-2">
+        <div className="flex items-center justify-between gap-2 mb-5 sm:mb-6">
           <div className="flex items-center gap-2">
             <FaBoxOpen className="text-base sm:text-lg text-primary" />
             <h1 className="text-lg sm:text-xl font-semibold">
@@ -1698,7 +1698,7 @@ const AddShipmentPage = () => {
         </div>
 
         {/* 4-Step Wizard Stepper */}
-        <div className="mb-3 px-2 sm:px-6">
+        <div className="mb-5 sm:mb-6 px-2 sm:px-6">
           <div className="relative flex items-start justify-between max-w-4xl mx-auto">
             <div
               className="absolute top-3.5 left-6 right-6 h-0.5 bg-slate-200 dark:bg-zinc-800 -z-0"
@@ -1764,7 +1764,12 @@ const AddShipmentPage = () => {
                   <span className="text-base font-semibold text-foreground">Origin</span>
                 </div>
                 <AddCustomerDialog
-                  triggerLabel="+ Add New"
+                  triggerLabel={
+                    <span className="inline-flex items-center gap-1.5">
+                      <PlusCircle className="w-4 h-4 shrink-0" />
+                      <span>Add Customer</span>
+                    </span>
+                  }
                   onSuccess={() => {
                     if (senderQuery.length >= 2) {
                       fetch(`/api/search/customers?query=${encodeURIComponent(senderQuery)}`)
@@ -1840,24 +1845,41 @@ const AddShipmentPage = () => {
                 </div>
               </div>
 
-              <div>
-                <Label className="mb-1.5 block text-xs font-medium">Address *</Label>
-                <Input
-                  value={selectedSender?.Address ?? form.senderAddress}
-                  placeholder="Address"
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setForm((prev) => ({ ...prev, senderAddress: val }));
-                    setSelectedSender((prev) =>
-                      prev
-                        ? { ...prev, Address: val }
-                        : { id: -1, Company: form.senderName, Address: val, Country: "", State: "", City: "", Zip: "" }
-                    );
-                  }}
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <Label className="mb-1.5 block text-xs font-medium">Address *</Label>
+                  <Input
+                    value={selectedSender?.Address ?? form.senderAddress}
+                    placeholder="Address"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setForm((prev) => ({ ...prev, senderAddress: val }));
+                      setSelectedSender((prev) =>
+                        prev
+                          ? { ...prev, Address: val }
+                          : { id: -1, Company: form.senderName, Address: val, Country: "", State: "", City: "", Zip: "" }
+                      );
+                    }}
+                  />
+                </div>
+                <div>
+                  <Label className="mb-1.5 block text-xs font-medium">Zip Code</Label>
+                  <Input
+                    value={selectedSender?.Zip || ""}
+                    placeholder="Zip Code"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSelectedSender((prev) =>
+                        prev
+                          ? { ...prev, Zip: val }
+                          : { id: -1, Company: form.senderName, Address: form.senderAddress, Country: "", State: "", City: "", Zip: val }
+                      );
+                    }}
+                  />
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <Label className="mb-1.5 block text-xs font-medium">Country *</Label>
                   <CountryFlagSelect
@@ -1888,9 +1910,6 @@ const AddShipmentPage = () => {
                     placeholder="State/Province"
                   />
                 </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <Label className="mb-1.5 block text-xs font-medium">City *</Label>
                   <CitySelect
@@ -1908,21 +1927,6 @@ const AddShipmentPage = () => {
                     placeholder="Select city"
                   />
                 </div>
-                <div>
-                  <Label className="mb-1.5 block text-xs font-medium">Zip Code</Label>
-                  <Input
-                    value={selectedSender?.Zip || ""}
-                    placeholder="Zip Code"
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setSelectedSender((prev) =>
-                        prev
-                          ? { ...prev, Zip: val }
-                          : { id: -1, Company: form.senderName, Address: form.senderAddress, Country: "", State: "", City: "", Zip: val }
-                      );
-                    }}
-                  />
-                </div>
               </div>
             </CardContent>
           </Card>
@@ -1938,7 +1942,12 @@ const AddShipmentPage = () => {
                   <span className="text-base font-semibold text-foreground">Destination</span>
                 </div>
                 <AddRecipientDialog
-                  triggerLabel="+ Add New"
+                  triggerLabel={
+                    <span className="inline-flex items-center gap-1.5">
+                      <PlusCircle className="w-4 h-4 shrink-0" />
+                      <span>Add Recipient</span>
+                    </span>
+                  }
                   onSuccess={() => {
                     if (recipientQuery.length >= 2) {
                       fetch(`/api/search/recipients?query=${encodeURIComponent(recipientQuery)}`)
@@ -2014,24 +2023,41 @@ const AddShipmentPage = () => {
                 </div>
               </div>
 
-              <div>
-                <Label className="mb-1.5 block text-xs font-medium">Address *</Label>
-                <Input
-                  value={selectedRecipient?.Address ?? form.recipientAddress}
-                  placeholder="Address"
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setForm((prev) => ({ ...prev, recipientAddress: val }));
-                    setSelectedRecipient((prev) =>
-                      prev
-                        ? { ...prev, Address: val }
-                        : { id: -1, Company: form.recipientName, Address: val, Country: "", State: "", City: "", Zip: "" }
-                    );
-                  }}
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <Label className="mb-1.5 block text-xs font-medium">Address *</Label>
+                  <Input
+                    value={selectedRecipient?.Address ?? form.recipientAddress}
+                    placeholder="Address"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setForm((prev) => ({ ...prev, recipientAddress: val }));
+                      setSelectedRecipient((prev) =>
+                        prev
+                          ? { ...prev, Address: val }
+                          : { id: -1, Company: form.recipientName, Address: val, Country: "", State: "", City: "", Zip: "" }
+                      );
+                    }}
+                  />
+                </div>
+                <div>
+                  <Label className="mb-1.5 block text-xs font-medium">Zip Code</Label>
+                  <Input
+                    value={selectedRecipient?.Zip || ""}
+                    placeholder="Zip Code"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSelectedRecipient((prev) =>
+                        prev
+                          ? { ...prev, Zip: val }
+                          : { id: -1, Company: form.recipientName, Address: form.recipientAddress, Country: "", State: "", City: "", Zip: val }
+                      );
+                    }}
+                  />
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <Label className="mb-1.5 block text-xs font-medium">Country *</Label>
                   <CountryFlagSelect
@@ -2062,9 +2088,6 @@ const AddShipmentPage = () => {
                     placeholder="State/Province"
                   />
                 </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <Label className="mb-1.5 block text-xs font-medium">City *</Label>
                   <CitySelect
@@ -2080,21 +2103,6 @@ const AddShipmentPage = () => {
                     }}
                     disabled={!selectedRecipient?.State}
                     placeholder="Select city"
-                  />
-                </div>
-                <div>
-                  <Label className="mb-1.5 block text-xs font-medium">Zip Code</Label>
-                  <Input
-                    value={selectedRecipient?.Zip || ""}
-                    placeholder="Zip Code"
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setSelectedRecipient((prev) =>
-                        prev
-                          ? { ...prev, Zip: val }
-                          : { id: -1, Company: form.recipientName, Address: form.recipientAddress, Country: "", State: "", City: "", Zip: val }
-                      );
-                    }}
                   />
                 </div>
               </div>

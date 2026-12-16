@@ -17,7 +17,7 @@ import { motion } from "framer-motion";
 import { toast } from "sonner";
 import { CountryFlagSelect, StateSelect, CitySelect } from "@/components/ui/location-pickers";
 
-const AddRecipientDialog = ({ triggerLabel = "Add Recipient", onSuccess }: { triggerLabel?: string, onSuccess?: () => void }) => {
+const AddRecipientDialog = ({ triggerLabel = "Add Recipient", onSuccess }: { triggerLabel?: React.ReactNode, onSuccess?: () => void }) => {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({
     companyname: "",

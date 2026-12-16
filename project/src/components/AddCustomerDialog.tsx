@@ -32,7 +32,7 @@ const AddCustomerDialog = ({
   customerToEdit = null,
   isEditMode = false
 }: { 
-  triggerLabel?: string;
+  triggerLabel?: React.ReactNode;
   onSuccess?: () => void;
   customerToEdit?: any;
   isEditMode?: boolean;
