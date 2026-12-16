@@ -1682,7 +1682,7 @@ const AddShipmentPage = () => {
   };
 
   return (
-    <div className="w-full max-w-5xl mx-auto p-4 sm:p-6 text-foreground">
+    <div className="w-full max-w-6xl mx-auto px-4 sm:px-8 lg:px-10 py-4 sm:py-5 text-foreground">
       <form
         onSubmit={(e) => {
           if (currentStep < 4) {
@@ -1694,7 +1694,7 @@ const AddShipmentPage = () => {
         }}
       >
         {/* Record shipment header */}
-        <div className="flex items-center justify-between gap-2 mb-2">
+        <div className="flex items-center justify-between gap-2 mb-5 sm:mb-6">
           <div className="flex items-center gap-2">
             <FaBoxOpen className="text-base text-primary" />
             <h1 className="text-base sm:text-lg font-semibold">
@@ -1712,7 +1712,7 @@ const AddShipmentPage = () => {
         </div>
 
         {/* 4-Step Wizard Stepper */}
-        <div className="mb-2 px-2 sm:px-4">
+        <div className="mb-5 sm:mb-6 px-2 sm:px-4">
           <div className="relative flex items-start justify-between max-w-4xl mx-auto">
             <div
               className="absolute top-3.5 left-6 right-6 h-0.5 bg-slate-200 dark:bg-zinc-800 -z-0"
