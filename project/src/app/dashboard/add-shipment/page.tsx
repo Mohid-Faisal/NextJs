@@ -1139,6 +1139,7 @@ const AddShipmentPage = () => {
           profitPercentage: "0",
           cos: "0",
           manualRate: true,
+          paymentOption: "Manual",
         });
         // Reset calculated values
         setCalculatedValues({
@@ -1322,6 +1323,7 @@ const AddShipmentPage = () => {
                 ? String(data.vendorInvoice.totalAmount)
                 : "0",
           manualRate: s.manualRate || false,
+          paymentOption: s.calculatedValues?.paymentOption || "Manual",
         };
 
         setForm(completeFormData);
