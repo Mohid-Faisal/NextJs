@@ -44,7 +44,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ type
     orderBy: orderByMap[type] ?? { name: "asc" },
   });
 
-  if (type === "hscodes" && data.length <= 1) {
+  if (type === "hscodes" && (data.length <= 1 || data.length === 108 || data.length === 109)) {
     await prisma.hsCode.createMany({
       data: DEFAULT_HS_CODES.map((item) => orgData(session, item)),
       skipDuplicates: true,

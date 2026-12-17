@@ -27,7 +27,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
-import { Search, Plus, MoreVertical, Edit3, Trash2, Check, FileCode, ArrowLeft, Download } from "lucide-react";
+import { Search, Plus, MoreVertical, Edit3, Trash2, Check, FileCode, ArrowLeft, Download, ChevronLeft, ChevronRight } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 export default function HsCodesPage() {
@@ -36,6 +36,8 @@ export default function HsCodesPage() {
   const [filteredCodes, setFilteredCodes] = useState<any[]>([]);
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("All");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [seeding, setSeeding] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -86,7 +88,15 @@ export default function HsCodesPage() {
       );
     }
     setFilteredCodes(res);
+    setPage(1);
   }, [search, categoryFilter, hscodes]);
+
+  const totalEntries = filteredCodes.length;
+  const totalPages = Math.max(1, Math.ceil(totalEntries / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const startIndex = (safePage - 1) * pageSize;
+  const endIndex = Math.min(startIndex + pageSize, totalEntries);
+  const paginatedCodes = filteredCodes.slice(startIndex, endIndex);
 
   const handleSeedCatalog = async () => {
     setSeeding(true);
@@ -266,7 +276,7 @@ export default function HsCodesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-zinc-800 text-xs text-gray-700 dark:text-zinc-300">
-                {filteredCodes.map((h) => (
+                {paginatedCodes.map((h) => (
                   <tr key={h.id} className="hover:bg-gray-50/50 dark:hover:bg-zinc-800/20">
                     <td className="px-5 py-4 font-mono font-bold text-gray-900 dark:text-white">{h.code}</td>
                     <td className="px-5 py-4 text-gray-650 dark:text-zinc-400">{h.description}</td>
@@ -310,8 +320,57 @@ export default function HsCodesPage() {
             </table>
           </div>
 
-          <div className="mt-6 text-xs text-gray-400">
-            Showing 1 to {filteredCodes.length} of {filteredCodes.length} entries
+          <div className="mt-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-gray-500 dark:text-zinc-400">
+            <div className="flex items-center gap-3">
+              <span>
+                Showing {totalEntries === 0 ? 0 : startIndex + 1} to {endIndex} of {totalEntries} entries
+              </span>
+              <Select
+                value={String(pageSize)}
+                onValueChange={(val) => {
+                  setPageSize(Number(val));
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger className="h-8 w-24 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="10">10 / page</SelectItem>
+                  <SelectItem value="25">25 / page</SelectItem>
+                  <SelectItem value="50">50 / page</SelectItem>
+                  <SelectItem value="100">100 / page</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="h-8 px-2.5 text-xs"
+              >
+                <ChevronLeft className="w-3.5 h-3.5 mr-1" />
+                Prev
+              </Button>
+              <span className="px-2 font-medium text-foreground tabular-nums">
+                Page {safePage} of {totalPages}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="h-8 px-2.5 text-xs"
+              >
+                Next
+                <ChevronRight className="w-3.5 h-3.5 ml-1" />
+              </Button>
+            </div>
           </div>
 
         </CardContent>
