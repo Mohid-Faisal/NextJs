@@ -2,10 +2,9 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { toast } from "sonner";
-import { useTheme } from "next-themes";
 import { 
-  Building2, Save, Palette, Upload, Sun, Moon, 
-  Monitor, FileText, Check, AlertCircle, Info, RefreshCw, Lock
+  Building2, Save, Palette, Upload, 
+  FileText, Check, AlertCircle, Info, RefreshCw, Lock
 } from "lucide-react";
 import { motion } from "framer-motion";
 
@@ -51,9 +50,6 @@ const ACCENT_COLORS = [
 ];
 
 export default function BrandingSettingsPage() {
-  const { theme, setTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
-
   const [org, setOrg] = useState<OrgData | null>(null);
   const [role, setRole] = useState<string>("");
   const [loading, setLoading] = useState(true);
@@ -84,9 +80,7 @@ export default function BrandingSettingsPage() {
   const [savedSupportPhone, setSavedSupportPhone] = useState("");
   const [savedSupportAddress, setSavedSupportAddress] = useState("");
 
-  // Fix hydration mismatch for next-themes
   useEffect(() => {
-    setMounted(true);
     // Branding now lives in org-scoped DB settings; localStorage is only an
     // instant cache. Seed from cache, then hydrate from the server.
     const cached = readCachedBranding();
@@ -519,65 +513,8 @@ export default function BrandingSettingsPage() {
           </Card>
         </div>
 
-        {/* Right Side: Theme Selector & Appearance */}
+        {/* Right Side: Appearance & Preview */}
         <div className="space-y-6">
-          
-          {/* Theme & Mode Select */}
-          <Card className="bg-white dark:bg-slate-950/40 border shadow-xs">
-            <CardHeader>
-              <CardTitle className="text-lg font-bold">Theme & Mode</CardTitle>
-              <CardDescription className="text-xs">
-                Choose how you want the platform to look.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {mounted && (
-                <div className="grid grid-cols-3 gap-2">
-                  
-                  {/* Light Mode */}
-                  <button
-                    onClick={() => setTheme("light")}
-                    className={`flex flex-col items-center gap-2 p-3 border rounded-xl text-center transition-all ${
-                      theme === "light"
-                        ? "border-indigo-600 bg-indigo-50/50 dark:bg-indigo-950/20 text-indigo-600"
-                        : "hover:bg-slate-50 dark:hover:bg-zinc-900/20 text-muted-foreground"
-                    }`}
-                  >
-                    <Sun className="h-6 w-6" />
-                    <span className="text-xs font-semibold">Light</span>
-                  </button>
-
-                  {/* Dark Mode */}
-                  <button
-                    onClick={() => setTheme("dark")}
-                    className={`flex flex-col items-center gap-2 p-3 border rounded-xl text-center transition-all ${
-                      theme === "dark"
-                        ? "border-indigo-600 bg-indigo-50/50 dark:bg-indigo-950/20 text-indigo-600"
-                        : "hover:bg-slate-50 dark:hover:bg-zinc-900/20 text-muted-foreground"
-                    }`}
-                  >
-                    <Moon className="h-6 w-6" />
-                    <span className="text-xs font-semibold">Dark</span>
-                  </button>
-
-                  {/* System Mode */}
-                  <button
-                    onClick={() => setTheme("system")}
-                    className={`flex flex-col items-center gap-2 p-3 border rounded-xl text-center transition-all ${
-                      theme === "system"
-                        ? "border-indigo-600 bg-indigo-50/50 dark:bg-indigo-950/20 text-indigo-600"
-                        : "hover:bg-slate-50 dark:hover:bg-zinc-900/20 text-muted-foreground"
-                    }`}
-                  >
-                    <Monitor className="h-6 w-6" />
-                    <span className="text-xs font-semibold">System</span>
-                  </button>
-
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
           {/* Accent Customization Swatches (Recommended Feature) */}
           <Card className="bg-white dark:bg-slate-950/40 border shadow-xs">
             <CardHeader>
