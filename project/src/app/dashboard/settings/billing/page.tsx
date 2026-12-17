@@ -628,30 +628,49 @@ function BillingPageInner() {
 
                 {/* Account info card — spans full width of the grid */}
                 {manualMethod === "BANK_TRANSFER" && (
-                  <div className="sm:col-span-3 p-4 border border-emerald-500/10 rounded-2xl bg-gradient-to-br from-emerald-600/90 to-teal-850 text-white shadow-md relative overflow-hidden">
+                  <div className="sm:col-span-3 p-4 border border-blue-500/20 rounded-2xl bg-gradient-to-br from-blue-800 via-blue-900 to-slate-950 text-white shadow-md relative overflow-hidden">
                     <div className="absolute right-[-10px] bottom-[-20px] opacity-10">
                       <Landmark className="w-28 h-28" />
                     </div>
-                    <div className="flex items-center justify-between font-bold text-base">
-                      <span>Meezan Bank</span>
-                      <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded">Main Account</span>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center shadow-sm shrink-0">
+                          <svg viewBox="0 0 40 40" className="w-7 h-7" aria-hidden="true">
+                            <circle cx="20" cy="20" r="18" fill="#004B87" />
+                            <path d="M20 7L30 29H24.5L22.3 23.8H17.7L15.5 29H10L20 7ZM20 14.5L18.4 19.5H21.6L20 14.5Z" fill="#FFFFFF" />
+                            <path d="M11 31.5H29" stroke="#F37021" strokeWidth="2.5" strokeLinecap="round" />
+                          </svg>
+                        </div>
+                        <div>
+                          <div className="font-bold text-base leading-tight">Allied Bank Limited</div>
+                          <div className="text-[11px] text-blue-200 font-medium">ABL Bank Transfer</div>
+                        </div>
+                      </div>
+                      <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded font-semibold">Main Account</span>
                     </div>
                     <div className="text-sm space-y-1 mt-3 font-mono">
-                      <p><span className="opacity-70">Title:</span> PSS ERP Solutions</p>
-                      <p><span className="opacity-70">Account:</span> 1209-082498234</p>
-                      <p><span className="opacity-70">IBAN:</span> PK73MEZN1209082498234</p>
+                      <p><span className="opacity-70">Account Title:</span> Zeeshan Ahmad Chaudhry</p>
+                      <p><span className="opacity-70">IBAN:</span> PK95ABPA0010010882520048</p>
                     </div>
                   </div>
                 )}
 
                 {manualMethod === "ONLINE_WALLET" && (
                   <div className="sm:col-span-3 grid grid-cols-1 md:grid-cols-3 gap-3">
-                    <div className="p-4 border border-amber-500/10 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-700 text-white shadow-md relative overflow-hidden">
+                    <div className="p-4 border border-amber-500/10 rounded-2xl bg-gradient-to-br from-rose-600 via-red-700 to-amber-700 text-white shadow-md relative overflow-hidden">
                       <div className="absolute right-[-10px] bottom-[-25px] opacity-15">
                         <Smartphone className="w-24 h-24" />
                       </div>
-                      <div className="flex items-center justify-between font-bold text-base">
-                        <span>JazzCash</span>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-9 h-9 rounded-lg bg-white flex items-center justify-center shadow-sm shrink-0">
+                            <svg viewBox="0 0 36 36" className="w-6 h-6" aria-hidden="true">
+                              <rect x="2" y="2" width="32" height="32" rx="8" fill="#D71920" />
+                              <text x="18" y="23" textAnchor="middle" fill="#FFCB05" fontSize="14" fontWeight="800" fontFamily="sans-serif">JC</text>
+                            </svg>
+                          </div>
+                          <span className="font-bold text-base">JazzCash</span>
+                        </div>
                         <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded">Mobile Wallet</span>
                       </div>
                       <div className="text-sm space-y-1 mt-3 font-mono">
@@ -660,12 +679,20 @@ function BillingPageInner() {
                       </div>
                     </div>
 
-                    <div className="p-4 border border-green-500/10 rounded-2xl bg-gradient-to-br from-green-500 to-emerald-700 text-white shadow-md relative overflow-hidden">
+                    <div className="p-4 border border-green-500/10 rounded-2xl bg-gradient-to-br from-green-600 to-emerald-800 text-white shadow-md relative overflow-hidden">
                       <div className="absolute right-[-10px] bottom-[-25px] opacity-15">
                         <Smartphone className="w-24 h-24" />
                       </div>
-                      <div className="flex items-center justify-between font-bold text-base">
-                        <span>Easypaisa</span>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-9 h-9 rounded-lg bg-white flex items-center justify-center shadow-sm shrink-0">
+                            <svg viewBox="0 0 36 36" className="w-6 h-6" aria-hidden="true">
+                              <rect x="2" y="2" width="32" height="32" rx="8" fill="#00A859" />
+                              <text x="18" y="23" textAnchor="middle" fill="#FFFFFF" fontSize="14" fontWeight="800" fontFamily="sans-serif">ep</text>
+                            </svg>
+                          </div>
+                          <span className="font-bold text-base">Easypaisa</span>
+                        </div>
                         <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded">Mobile Wallet</span>
                       </div>
                       <div className="text-sm space-y-1 mt-3 font-mono">
@@ -678,13 +705,22 @@ function BillingPageInner() {
                       <div className="absolute right-[-10px] bottom-[-25px] opacity-15">
                         <Wallet className="w-24 h-24" />
                       </div>
-                      <div className="flex items-center justify-between font-bold text-base">
-                        <span>SadaPay</span>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-9 h-9 rounded-lg bg-white flex items-center justify-center shadow-sm shrink-0">
+                            <svg viewBox="0 0 36 36" className="w-6 h-6" aria-hidden="true">
+                              <rect x="2" y="2" width="32" height="32" rx="8" fill="#00BFA5" />
+                              <path d="M12 13.5C12 11.5 14.5 10.5 18 10.5C21.5 10.5 23.5 12 23.5 14C23.5 16.5 19.5 17 17.5 17.5C14.5 18.2 12 19 12 21.8C12 24.2 14.5 25.5 18 25.5C21.5 25.5 24 24 24 21.8" stroke="#FFFFFF" strokeWidth="2.8" strokeLinecap="round" fill="none" />
+                              <circle cx="25" cy="11" r="2.2" fill="#FF6B6B" />
+                            </svg>
+                          </div>
+                          <span className="font-bold text-base">SadaPay</span>
+                        </div>
                         <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded">Mobile Wallet</span>
                       </div>
                       <div className="text-sm space-y-1 mt-3 font-mono">
-                        <p><span className="opacity-75">Title:</span> Zeeshan Ahmad</p>
-                        <p><span className="opacity-75">Number:</span> 0300-1234567</p>
+                        <p><span className="opacity-75">Title:</span> Mohid Faisal</p>
+                        <p><span className="opacity-75">Number:</span> 0321 4067 018</p>
                       </div>
                     </div>
                   </div>
