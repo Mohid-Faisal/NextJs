@@ -27,7 +27,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
-import { Search, Plus, MoreVertical, Edit3, Trash2, Check, FileCode, ArrowLeft } from "lucide-react";
+import { Search, Plus, MoreVertical, Edit3, Trash2, Check, FileCode, ArrowLeft, Download } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 export default function HsCodesPage() {
@@ -35,6 +35,8 @@ export default function HsCodesPage() {
   const [hscodes, setHscodes] = useState<any[]>([]);
   const [filteredCodes, setFilteredCodes] = useState<any[]>([]);
   const [search, setSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("All");
+  const [seeding, setSeeding] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // Modal / Form States
@@ -72,6 +74,9 @@ export default function HsCodesPage() {
   // Filter HS Codes
   useEffect(() => {
     let res = hscodes;
+    if (categoryFilter !== "All") {
+      res = res.filter((h) => (h.category || "General") === categoryFilter);
+    }
     if (search) {
       const q = search.toLowerCase();
       res = res.filter(h => 
@@ -81,7 +86,33 @@ export default function HsCodesPage() {
       );
     }
     setFilteredCodes(res);
-  }, [search, hscodes]);
+  }, [search, categoryFilter, hscodes]);
+
+  const handleSeedCatalog = async () => {
+    setSeeding(true);
+    try {
+      const res = await fetch("/api/settings/hscodes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "seed" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        toast.success(
+          data.seeded > 0
+            ? `Added ${data.seeded} standard HS codes`
+            : "All standard HS codes are already loaded"
+        );
+        fetchHsCodes();
+      } else {
+        toast.error(data?.error || "Failed to load standard HS codes");
+      }
+    } catch {
+      toast.error("Something went wrong");
+    } finally {
+      setSeeding(false);
+    }
+  };
 
   // Add / Update HS Code
   const handleSaveHsCode = async () => {
@@ -168,29 +199,58 @@ export default function HsCodesPage() {
               Available tariff codes for customs declaration.
             </CardDescription>
           </div>
-          <Button 
-            onClick={() => {
-              setEditingId(null);
-              setForm({ code: "", description: "", category: "General", active: true });
-              setOpenModal(true);
-            }}
-            className="bg-[#4F46E5] hover:bg-[#4338CA] text-white flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-lg shadow-sm"
-          >
-            <Plus className="w-4 h-4" />
-            Add HS Code
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={seeding}
+              onClick={handleSeedCatalog}
+              className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-lg"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {seeding ? "Loading..." : "Load Standard Catalog"}
+            </Button>
+            <Button 
+              onClick={() => {
+                setEditingId(null);
+                setForm({ code: "", description: "", category: "General", active: true });
+                setOpenModal(true);
+              }}
+              className="bg-[#4F46E5] hover:bg-[#4338CA] text-white flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-lg shadow-sm"
+            >
+              <Plus className="w-4 h-4" />
+              Add HS Code
+            </Button>
+          </div>
         </CardHeader>
         <CardContent className="pt-6">
 
-          {/* Search bar */}
-          <div className="relative w-full max-w-md mb-6">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
-            <Input 
-              placeholder="Search HS codes or descriptions..." 
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="pl-9 text-xs rounded-lg border-gray-200"
-            />
+          {/* Search & Category Filter */}
+          <div className="flex flex-col sm:flex-row gap-3 mb-6">
+            <div className="relative w-full max-w-md">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
+              <Input 
+                placeholder="Search HS codes or descriptions..." 
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="pl-9 text-xs rounded-lg border-gray-200"
+              />
+            </div>
+            <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+              <SelectTrigger className="w-full sm:w-52 text-xs rounded-lg">
+                <SelectValue placeholder="All Categories" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="All">All Categories</SelectItem>
+                <SelectItem value="Packaging">Packaging</SelectItem>
+                <SelectItem value="Apparel">Apparel</SelectItem>
+                <SelectItem value="Cosmetics">Cosmetics</SelectItem>
+                <SelectItem value="Food & Beverage">Food &amp; Beverage</SelectItem>
+                <SelectItem value="Household Items">Household Items</SelectItem>
+                <SelectItem value="General">General</SelectItem>
+                <SelectItem value="Pharmaceuticals">Pharmaceuticals</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
 
           {/* Table */}
@@ -292,11 +352,12 @@ export default function HsCodesPage() {
                   <SelectValue placeholder="Select Category" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="Food & Beverage">Food & Beverage</SelectItem>
+                  <SelectItem value="Food & Beverage">Food &amp; Beverage</SelectItem>
                   <SelectItem value="Pharmaceuticals">Pharmaceuticals</SelectItem>
                   <SelectItem value="Cosmetics">Cosmetics</SelectItem>
                   <SelectItem value="Packaging">Packaging</SelectItem>
                   <SelectItem value="Apparel">Apparel</SelectItem>
+                  <SelectItem value="Household Items">Household Items</SelectItem>
                   <SelectItem value="General">General</SelectItem>
                 </SelectContent>
               </Select>

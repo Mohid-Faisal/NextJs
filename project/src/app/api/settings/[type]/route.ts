@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireApiSession } from "@/lib/auth/requireApiSession";
 import { requirePermission } from "@/lib/auth/requirePermission";
 import { orgData, orgWhere } from "@/lib/tenant/prismaScope";
+import { DEFAULT_HS_CODES } from "@/lib/defaultHsCodes";
 
 const modelMap: Record<string, any> = {
   deliveryTime: prisma.deliveryTime,
@@ -38,10 +39,22 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ type
   const model = modelMap[type];
   if (!model) return NextResponse.json([], { status: 400 });
 
-  const data = await model.findMany({
+  let data = await model.findMany({
     where: orgWhere(session),
     orderBy: orderByMap[type] ?? { name: "asc" },
   });
+
+  if (type === "hscodes" && data.length <= 1) {
+    await prisma.hsCode.createMany({
+      data: DEFAULT_HS_CODES.map((item) => orgData(session, item)),
+      skipDuplicates: true,
+    });
+    data = await model.findMany({
+      where: orgWhere(session),
+      orderBy: orderByMap[type] ?? { name: "asc" },
+    });
+  }
+
   return NextResponse.json(data);
 }
 
@@ -56,6 +69,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ typ
 
   try {
     const body = await req.json();
+    if (type === "hscodes" && body?.action === "seed") {
+      const seeded = await prisma.hsCode.createMany({
+        data: DEFAULT_HS_CODES.map((item) => orgData(session, item)),
+        skipDuplicates: true,
+      });
+      return NextResponse.json({ success: true, seeded: seeded.count });
+    }
     const { id, createdAt, organizationId, ...dataFields } = body;
     const created = await model.create({ data: orgData(session, dataFields) });
     return NextResponse.json(created);
@@ -79,6 +99,13 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ type
 
   try {
     const body = await req.json();
+    if (type === "hscodes" && body?.action === "seed") {
+      const seeded = await prisma.hsCode.createMany({
+        data: DEFAULT_HS_CODES.map((item) => orgData(session, item)),
+        skipDuplicates: true,
+      });
+      return NextResponse.json({ success: true, seeded: seeded.count });
+    }
     const { id, createdAt, organizationId, ...dataFields } = body;
     
     if (!id) {
