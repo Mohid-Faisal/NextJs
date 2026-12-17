@@ -634,12 +634,12 @@ function BillingPageInner() {
                     </div>
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center shadow-sm shrink-0">
-                          <svg viewBox="0 0 40 40" className="w-7 h-7" aria-hidden="true">
-                            <circle cx="20" cy="20" r="18" fill="#004B87" />
-                            <path d="M20 7L30 29H24.5L22.3 23.8H17.7L15.5 29H10L20 7ZM20 14.5L18.4 19.5H21.6L20 14.5Z" fill="#FFFFFF" />
-                            <path d="M11 31.5H29" stroke="#F37021" strokeWidth="2.5" strokeLinecap="round" />
-                          </svg>
+                        <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center shadow-sm shrink-0 p-1.5">
+                          <img
+                            src="/logo/alliedbank.png"
+                            alt="Allied Bank Limited"
+                            className="w-full h-full object-contain"
+                          />
                         </div>
                         <div>
                           <div className="font-bold text-base leading-tight">Allied Bank Limited</div>
@@ -663,11 +663,12 @@ function BillingPageInner() {
                       </div>
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2.5">
-                          <div className="w-9 h-9 rounded-lg bg-white flex items-center justify-center shadow-sm shrink-0">
-                            <svg viewBox="0 0 36 36" className="w-6 h-6" aria-hidden="true">
-                              <rect x="2" y="2" width="32" height="32" rx="8" fill="#D71920" />
-                              <text x="18" y="23" textAnchor="middle" fill="#FFCB05" fontSize="14" fontWeight="800" fontFamily="sans-serif">JC</text>
-                            </svg>
+                          <div className="w-9 h-9 rounded-lg bg-white flex items-center justify-center shadow-sm shrink-0 p-1">
+                            <img
+                              src="/logo/jazzcash.png"
+                              alt="JazzCash"
+                              className="w-full h-full object-contain"
+                            />
                           </div>
                           <span className="font-bold text-base">JazzCash</span>
                         </div>
@@ -685,11 +686,12 @@ function BillingPageInner() {
                       </div>
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2.5">
-                          <div className="w-9 h-9 rounded-lg bg-white flex items-center justify-center shadow-sm shrink-0">
-                            <svg viewBox="0 0 36 36" className="w-6 h-6" aria-hidden="true">
-                              <rect x="2" y="2" width="32" height="32" rx="8" fill="#00A859" />
-                              <text x="18" y="23" textAnchor="middle" fill="#FFFFFF" fontSize="14" fontWeight="800" fontFamily="sans-serif">ep</text>
-                            </svg>
+                          <div className="w-9 h-9 rounded-lg bg-white flex items-center justify-center shadow-sm shrink-0 p-1">
+                            <img
+                              src="/logo/easypaisa.svg"
+                              alt="Easypaisa"
+                              className="w-full h-full object-contain"
+                            />
                           </div>
                           <span className="font-bold text-base">Easypaisa</span>
                         </div>
@@ -707,12 +709,12 @@ function BillingPageInner() {
                       </div>
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2.5">
-                          <div className="w-9 h-9 rounded-lg bg-white flex items-center justify-center shadow-sm shrink-0">
-                            <svg viewBox="0 0 36 36" className="w-6 h-6" aria-hidden="true">
-                              <rect x="2" y="2" width="32" height="32" rx="8" fill="#00BFA5" />
-                              <path d="M12 13.5C12 11.5 14.5 10.5 18 10.5C21.5 10.5 23.5 12 23.5 14C23.5 16.5 19.5 17 17.5 17.5C14.5 18.2 12 19 12 21.8C12 24.2 14.5 25.5 18 25.5C21.5 25.5 24 24 24 21.8" stroke="#FFFFFF" strokeWidth="2.8" strokeLinecap="round" fill="none" />
-                              <circle cx="25" cy="11" r="2.2" fill="#FF6B6B" />
-                            </svg>
+                          <div className="w-9 h-9 rounded-lg bg-white flex items-center justify-center shadow-sm shrink-0 p-1">
+                            <img
+                              src="/logo/sadapay.png"
+                              alt="SadaPay"
+                              className="w-full h-full object-contain"
+                            />
                           </div>
                           <span className="font-bold text-base">SadaPay</span>
                         </div>
