@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { 
   Wallet, Check, Zap, AlertTriangle, Landmark, 
   Smartphone, DollarSign, UploadCloud, Loader2,
-  MoreVertical, Sparkles
+  MoreVertical, Sparkles, CreditCard, FileText
 } from "lucide-react";
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -617,10 +617,11 @@ function BillingPageInner() {
                       <SelectValue placeholder="Select transfer method" />
                     </SelectTrigger>
                     <SelectContent className="rounded-xl border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-955">
-                      <SelectItem value="BANK_TRANSFER">Bank Transfer</SelectItem>
-                      <SelectItem value="EASYPAISA">Easypaisa</SelectItem>
-                      <SelectItem value="JAZZCASH">JazzCash</SelectItem>
                       <SelectItem value="CASH">Cash</SelectItem>
+                      <SelectItem value="CARD">Card</SelectItem>
+                      <SelectItem value="BANK_TRANSFER">Bank Transfer</SelectItem>
+                      <SelectItem value="CHEQUE">Cheque</SelectItem>
+                      <SelectItem value="ONLINE_WALLET">Online / Wallet</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -643,34 +644,79 @@ function BillingPageInner() {
                   </div>
                 )}
 
-                {manualMethod === "EASYPAISA" && (
-                  <div className="sm:col-span-3 p-4 border border-green-500/10 rounded-2xl bg-gradient-to-br from-green-500 to-emerald-700 text-white shadow-md relative overflow-hidden">
-                    <div className="absolute right-[-10px] bottom-[-25px] opacity-15">
-                      <Smartphone className="w-28 h-28" />
+                {manualMethod === "ONLINE_WALLET" && (
+                  <div className="sm:col-span-3 grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div className="p-4 border border-amber-500/10 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-700 text-white shadow-md relative overflow-hidden">
+                      <div className="absolute right-[-10px] bottom-[-25px] opacity-15">
+                        <Smartphone className="w-24 h-24" />
+                      </div>
+                      <div className="flex items-center justify-between font-bold text-base">
+                        <span>JazzCash</span>
+                        <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded">Mobile Wallet</span>
+                      </div>
+                      <div className="text-sm space-y-1 mt-3 font-mono">
+                        <p><span className="opacity-75">Title:</span> Zeeshan Ahmad</p>
+                        <p><span className="opacity-75">Number:</span> 0310-7654321</p>
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between font-bold text-base">
-                      <span>Easypaisa</span>
-                      <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded">Mobile Wallet</span>
+
+                    <div className="p-4 border border-green-500/10 rounded-2xl bg-gradient-to-br from-green-500 to-emerald-700 text-white shadow-md relative overflow-hidden">
+                      <div className="absolute right-[-10px] bottom-[-25px] opacity-15">
+                        <Smartphone className="w-24 h-24" />
+                      </div>
+                      <div className="flex items-center justify-between font-bold text-base">
+                        <span>Easypaisa</span>
+                        <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded">Mobile Wallet</span>
+                      </div>
+                      <div className="text-sm space-y-1 mt-3 font-mono">
+                        <p><span className="opacity-75">Title:</span> Zeeshan Ahmad</p>
+                        <p><span className="opacity-75">Number:</span> 0300-1234567</p>
+                      </div>
                     </div>
-                    <div className="text-sm space-y-1 mt-3 font-mono">
-                      <p><span className="opacity-70">Title:</span> Zeeshan Ahmad</p>
-                      <p><span className="opacity-70">Number:</span> 0300-1234567</p>
+
+                    <div className="p-4 border border-teal-500/10 rounded-2xl bg-gradient-to-br from-teal-500 to-cyan-700 text-white shadow-md relative overflow-hidden">
+                      <div className="absolute right-[-10px] bottom-[-25px] opacity-15">
+                        <Wallet className="w-24 h-24" />
+                      </div>
+                      <div className="flex items-center justify-between font-bold text-base">
+                        <span>SadaPay</span>
+                        <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded">Mobile Wallet</span>
+                      </div>
+                      <div className="text-sm space-y-1 mt-3 font-mono">
+                        <p><span className="opacity-75">Title:</span> Zeeshan Ahmad</p>
+                        <p><span className="opacity-75">Number:</span> 0300-1234567</p>
+                      </div>
                     </div>
                   </div>
                 )}
 
-                {manualMethod === "JAZZCASH" && (
-                  <div className="sm:col-span-3 p-4 border border-amber-500/10 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-700 text-white shadow-md relative overflow-hidden">
-                    <div className="absolute right-[-10px] bottom-[-25px] opacity-15">
-                      <Smartphone className="w-28 h-28" />
+                {manualMethod === "CARD" && (
+                  <div className="sm:col-span-3 p-4 border border-blue-500/10 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-800 text-white shadow-md relative overflow-hidden">
+                    <div className="absolute right-[-10px] bottom-[-20px] opacity-15">
+                      <CreditCard className="w-28 h-28" />
                     </div>
                     <div className="flex items-center justify-between font-bold text-base">
-                      <span>JazzCash</span>
-                      <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded">Mobile Wallet</span>
+                      <span>Card Payment</span>
+                      <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded">Debit / Credit Card</span>
+                    </div>
+                    <p className="text-sm mt-3 opacity-90 leading-relaxed font-semibold">
+                      Pay via debit/credit card or use the instant Stripe checkout above, then enter your card transaction reference below.
+                    </p>
+                  </div>
+                )}
+
+                {manualMethod === "CHEQUE" && (
+                  <div className="sm:col-span-3 p-4 border border-slate-500/10 rounded-2xl bg-gradient-to-br from-slate-700 to-slate-900 text-white shadow-md relative overflow-hidden">
+                    <div className="absolute right-[-10px] bottom-[-20px] opacity-15">
+                      <FileText className="w-28 h-28" />
+                    </div>
+                    <div className="flex items-center justify-between font-bold text-base">
+                      <span>Cheque Payment</span>
+                      <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded">Cheque</span>
                     </div>
                     <div className="text-sm space-y-1 mt-3 font-mono">
-                      <p><span className="opacity-70">Title:</span> Zeeshan Ahmad</p>
-                      <p><span className="opacity-70">Number:</span> 0310-7654321</p>
+                      <p><span className="opacity-70">Payable To:</span> PSS ERP Solutions</p>
+                      <p><span className="opacity-70">Contact:</span> pss-admin@gmail.com</p>
                     </div>
                   </div>
                 )}
