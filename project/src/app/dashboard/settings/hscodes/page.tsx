@@ -27,7 +27,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
-import { Search, Plus, MoreVertical, Edit3, Trash2, Check, FileCode, ArrowLeft, Download, ChevronLeft, ChevronRight } from "lucide-react";
+import { Search, Plus, MoreVertical, Edit3, Trash2, Check, FileCode, ArrowLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 export default function HsCodesPage() {
@@ -35,10 +35,6 @@ export default function HsCodesPage() {
   const [hscodes, setHscodes] = useState<any[]>([]);
   const [filteredCodes, setFilteredCodes] = useState<any[]>([]);
   const [search, setSearch] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("All");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
-  const [seeding, setSeeding] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // Modal / Form States
@@ -76,9 +72,6 @@ export default function HsCodesPage() {
   // Filter HS Codes
   useEffect(() => {
     let res = hscodes;
-    if (categoryFilter !== "All") {
-      res = res.filter((h) => (h.category || "General") === categoryFilter);
-    }
     if (search) {
       const q = search.toLowerCase();
       res = res.filter(h => 
@@ -88,41 +81,7 @@ export default function HsCodesPage() {
       );
     }
     setFilteredCodes(res);
-    setPage(1);
-  }, [search, categoryFilter, hscodes]);
-
-  const totalEntries = filteredCodes.length;
-  const totalPages = Math.max(1, Math.ceil(totalEntries / pageSize));
-  const safePage = Math.min(page, totalPages);
-  const startIndex = (safePage - 1) * pageSize;
-  const endIndex = Math.min(startIndex + pageSize, totalEntries);
-  const paginatedCodes = filteredCodes.slice(startIndex, endIndex);
-
-  const handleSeedCatalog = async () => {
-    setSeeding(true);
-    try {
-      const res = await fetch("/api/settings/hscodes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "seed" }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        toast.success(
-          data.seeded > 0
-            ? `Added ${data.seeded} standard HS codes`
-            : "All standard HS codes are already loaded"
-        );
-        fetchHsCodes();
-      } else {
-        toast.error(data?.error || "Failed to load standard HS codes");
-      }
-    } catch {
-      toast.error("Something went wrong");
-    } finally {
-      setSeeding(false);
-    }
-  };
+  }, [search, hscodes]);
 
   // Add / Update HS Code
   const handleSaveHsCode = async () => {
@@ -209,58 +168,29 @@ export default function HsCodesPage() {
               Available tariff codes for customs declaration.
             </CardDescription>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={seeding}
-              onClick={handleSeedCatalog}
-              className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-lg"
-            >
-              <Download className="w-3.5 h-3.5" />
-              {seeding ? "Loading..." : "Load Standard Catalog"}
-            </Button>
-            <Button 
-              onClick={() => {
-                setEditingId(null);
-                setForm({ code: "", description: "", category: "General", active: true });
-                setOpenModal(true);
-              }}
-              className="bg-[#4F46E5] hover:bg-[#4338CA] text-white flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-lg shadow-sm"
-            >
-              <Plus className="w-4 h-4" />
-              Add HS Code
-            </Button>
-          </div>
+          <Button 
+            onClick={() => {
+              setEditingId(null);
+              setForm({ code: "", description: "", category: "General", active: true });
+              setOpenModal(true);
+            }}
+            className="bg-[#4F46E5] hover:bg-[#4338CA] text-white flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-lg shadow-sm"
+          >
+            <Plus className="w-4 h-4" />
+            Add HS Code
+          </Button>
         </CardHeader>
         <CardContent className="pt-6">
 
-          {/* Search & Category Filter */}
-          <div className="flex flex-col sm:flex-row gap-3 mb-6">
-            <div className="relative w-full max-w-md">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
-              <Input 
-                placeholder="Search HS codes or descriptions..." 
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="pl-9 text-xs rounded-lg border-gray-200"
-              />
-            </div>
-            <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-              <SelectTrigger className="w-full sm:w-52 text-xs rounded-lg">
-                <SelectValue placeholder="All Categories" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="All">All Categories</SelectItem>
-                <SelectItem value="Packaging">Packaging</SelectItem>
-                <SelectItem value="Apparel">Apparel</SelectItem>
-                <SelectItem value="Cosmetics">Cosmetics</SelectItem>
-                <SelectItem value="Food & Beverage">Food &amp; Beverage</SelectItem>
-                <SelectItem value="Household Items">Household Items</SelectItem>
-                <SelectItem value="General">General</SelectItem>
-                <SelectItem value="Pharmaceuticals">Pharmaceuticals</SelectItem>
-              </SelectContent>
-            </Select>
+          {/* Search bar */}
+          <div className="relative w-full max-w-md mb-6">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
+            <Input 
+              placeholder="Search HS codes or descriptions..." 
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="pl-9 text-xs rounded-lg border-gray-200"
+            />
           </div>
 
           {/* Table */}
@@ -276,7 +206,7 @@ export default function HsCodesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-zinc-800 text-xs text-gray-700 dark:text-zinc-300">
-                {paginatedCodes.map((h) => (
+                {filteredCodes.map((h) => (
                   <tr key={h.id} className="hover:bg-gray-50/50 dark:hover:bg-zinc-800/20">
                     <td className="px-5 py-4 font-mono font-bold text-gray-900 dark:text-white">{h.code}</td>
                     <td className="px-5 py-4 text-gray-650 dark:text-zinc-400">{h.description}</td>
@@ -320,57 +250,8 @@ export default function HsCodesPage() {
             </table>
           </div>
 
-          <div className="mt-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-gray-500 dark:text-zinc-400">
-            <div className="flex items-center gap-3">
-              <span>
-                Showing {totalEntries === 0 ? 0 : startIndex + 1} to {endIndex} of {totalEntries} entries
-              </span>
-              <Select
-                value={String(pageSize)}
-                onValueChange={(val) => {
-                  setPageSize(Number(val));
-                  setPage(1);
-                }}
-              >
-                <SelectTrigger className="h-8 w-24 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="10">10 / page</SelectItem>
-                  <SelectItem value="25">25 / page</SelectItem>
-                  <SelectItem value="50">50 / page</SelectItem>
-                  <SelectItem value="100">100 / page</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={safePage <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="h-8 px-2.5 text-xs"
-              >
-                <ChevronLeft className="w-3.5 h-3.5 mr-1" />
-                Prev
-              </Button>
-              <span className="px-2 font-medium text-foreground tabular-nums">
-                Page {safePage} of {totalPages}
-              </span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={safePage >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="h-8 px-2.5 text-xs"
-              >
-                Next
-                <ChevronRight className="w-3.5 h-3.5 ml-1" />
-              </Button>
-            </div>
+          <div className="mt-6 text-xs text-gray-400">
+            Showing 1 to {filteredCodes.length} of {filteredCodes.length} entries
           </div>
 
         </CardContent>
@@ -411,12 +292,11 @@ export default function HsCodesPage() {
                   <SelectValue placeholder="Select Category" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="Food & Beverage">Food &amp; Beverage</SelectItem>
+                  <SelectItem value="Food & Beverage">Food & Beverage</SelectItem>
                   <SelectItem value="Pharmaceuticals">Pharmaceuticals</SelectItem>
                   <SelectItem value="Cosmetics">Cosmetics</SelectItem>
                   <SelectItem value="Packaging">Packaging</SelectItem>
                   <SelectItem value="Apparel">Apparel</SelectItem>
-                  <SelectItem value="Household Items">Household Items</SelectItem>
                   <SelectItem value="General">General</SelectItem>
                 </SelectContent>
               </Select>
