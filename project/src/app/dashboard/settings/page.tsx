@@ -5,7 +5,6 @@ import { useSearchParams } from "next/navigation";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Card,
@@ -42,7 +41,6 @@ import {
   Trash2,
   Edit3,
   Search,
-  Bell,
   CreditCard,
   Check,
   MoreVertical,
@@ -57,7 +55,7 @@ import {
 } from "lucide-react";
 
 // Left Menu Navigation Tabs
-type TabId = "statuses" | "services" | "notifications" | "billing" | "bookingNumbering";
+type TabId = "statuses" | "services" | "billing" | "bookingNumbering";
 
 interface TabItem {
   id: TabId;
@@ -69,7 +67,6 @@ interface TabItem {
 const tabsList: TabItem[] = [
   { id: "statuses", label: "Shipment Statuses", description: "Manage shipment statuses, icons and colors", icon: Sliders },
   { id: "services", label: "Services", description: "Manage air, land, sea and custom services", icon: Truck },
-  { id: "notifications", label: "Notifications", description: "Manage notification rules and templates", icon: Bell },
   { id: "billing", label: "Billing", description: "Manage currency, tax, invoice design", icon: CreditCard },
   { id: "bookingNumbering", label: "Booking Numbers", description: "Prefix, padding and next number for booking numbers", icon: Hash },
 ];
@@ -83,7 +80,7 @@ export default function RedesignedSettingsPage() {
     const tabParam = searchParams.get("tab") as TabId | null;
     if (
       tabParam &&
-      ["statuses", "services", "notifications", "billing", "bookingNumbering"].includes(tabParam)
+      ["statuses", "services", "billing", "bookingNumbering"].includes(tabParam)
     ) {
       setActiveTab(tabParam);
     }
@@ -96,7 +93,6 @@ export default function RedesignedSettingsPage() {
   // Data lists
   const [statuses, setStatuses] = useState<any[]>([]);
   const [services, setServices] = useState<any[]>([]);
-  const [notifications, setNotifications] = useState<any[]>([]);
   const [billing, setBilling] = useState<any>({
     currency: "USD - United States Dollar ($)",
     tax: "0%",
@@ -147,14 +143,7 @@ export default function RedesignedSettingsPage() {
       const servicesRes = await fetch("/api/settings/serviceMode");
       if (servicesRes.ok) setServices(await servicesRes.json());
 
-      // 3. Load Notifications
-      const notifRes = await fetch("/api/settings/custom?key=settings_notifications");
-      if (notifRes.ok) {
-        const d = await notifRes.json();
-        if (d.value) setNotifications(JSON.parse(d.value));
-      }
-
-      // 4. Load Billing Settings
+      // 3. Load Billing Settings
       const billRes = await fetch("/api/settings/custom?key=settings_billing");
       if (billRes.ok) {
         const d = await billRes.json();
@@ -337,24 +326,6 @@ export default function RedesignedSettingsPage() {
       }
     } catch {
       toast.error("Something went wrong");
-    }
-  };
-
-  // Switch Toggles for Notifications
-  const handleToggleNotification = async (index: number, channel: "email" | "whatsapp" | "webhook", val: boolean) => {
-    const updated = [...notifications];
-    updated[index][channel] = val;
-    setNotifications(updated);
-
-    try {
-      await fetch("/api/settings/custom", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ key: "settings_notifications", value: JSON.stringify(updated) }),
-      });
-      toast.success("Notification preferences updated");
-    } catch {
-      toast.error("Failed to save preferences");
     }
   };
 
@@ -1061,75 +1032,7 @@ export default function RedesignedSettingsPage() {
                 </Card>
               )}
 
-              {/* Tab 3: Notifications */}
-              {activeTab === "notifications" && (
-                <Card className="shadow-sm border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 rounded-xl">
-                  <CardHeader className="border-b border-gray-100 dark:border-zinc-800 pb-5">
-                    <CardTitle className="text-xl font-bold text-gray-900 dark:text-white">Notification Rules</CardTitle>
-                    <CardDescription className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                      Manage how and when notifications are sent.
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="pt-6">
-                    
-                    {/* Inner tab list */}
-                    <div className="flex border border-gray-100 dark:border-zinc-800 bg-gray-50 dark:bg-zinc-800/40 rounded-lg p-1 max-w-sm mb-6">
-                      <button className="flex-1 py-2 text-sm font-semibold bg-white dark:bg-zinc-700 shadow-sm border border-gray-100 dark:border-zinc-600 rounded text-[#4F46E5] text-center">
-                        Rules
-                      </button>
-                      <button className="flex-1 py-2 text-sm font-semibold text-gray-500 hover:text-gray-800 dark:hover:text-white text-center">
-                        Templates
-                      </button>
-                      <button className="flex-1 py-2 text-sm font-semibold text-gray-500 hover:text-gray-800 dark:hover:text-white text-center">
-                        Channels
-                      </button>
-                    </div>
-
-                    <div className="overflow-x-auto border border-gray-100 dark:border-zinc-850 rounded-xl">
-                      <table className="w-full text-left border-collapse">
-                        <thead>
-                          <tr className="bg-gray-50 dark:bg-zinc-800/40 text-xs font-bold text-gray-500 dark:text-zinc-400 border-b border-gray-100 dark:border-zinc-800">
-                            <th className="px-5 py-4 w-1/3">Event</th>
-                            <th className="px-5 py-4">Email</th>
-                            <th className="px-5 py-4">WhatsApp</th>
-                            <th className="px-5 py-4">Webhook</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-100 dark:divide-zinc-800 text-sm text-gray-700 dark:text-zinc-300">
-                          {notifications.map((row, index) => (
-                            <tr key={index} className="hover:bg-gray-50/50 dark:hover:bg-zinc-800/20">
-                              <td className="px-5 py-5 font-semibold text-gray-900 dark:text-white">{row.event}</td>
-                              <td className="px-5 py-5">
-                                <Switch 
-                                  checked={row.email} 
-                                  onCheckedChange={(val) => handleToggleNotification(index, "email", val)}
-                                  className="data-[state=checked]:bg-[#4F46E5]"
-                                />
-                              </td>
-                              <td className="px-5 py-5">
-                                <Switch 
-                                  checked={row.whatsapp} 
-                                  onCheckedChange={(val) => handleToggleNotification(index, "whatsapp", val)}
-                                  className="data-[state=checked]:bg-[#4F46E5]"
-                                />
-                              </td>
-                              <td className="px-5 py-5">
-                                <Switch 
-                                  checked={row.webhook} 
-                                  onCheckedChange={(val) => handleToggleNotification(index, "webhook", val)}
-                                  className="data-[state=checked]:bg-[#4F46E5]"
-                                />
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </CardContent>
-                </Card>
-              )}
-
-              {/* Tab 4: Billing */}
+              {/* Tab 3: Billing */}
               {activeTab === "billing" && (
                 <form onSubmit={(e) => { e.preventDefault(); handleSaveBilling(); }} className="space-y-6">
                   

@@ -56,6 +56,57 @@ export async function GET(req: NextRequest) {
       ];
       return NextResponse.json({ value: JSON.stringify(defaultNotifications) });
     }
+    if (key === "settings_notification_templates") {
+      const defaultTemplates = [
+        {
+          event: "Shipment Created",
+          emailSubject: "Shipment {{trackingNumber}} has been created",
+          emailBody: "Hello {{customerName}},\n\nYour shipment ({{trackingNumber}}) from {{origin}} to {{destination}} has been created and is being processed.",
+          whatsappBody: "Hi {{customerName}}, your shipment {{trackingNumber}} has been created ({{origin}} -> {{destination}})."
+        },
+        {
+          event: "Out for Delivery",
+          emailSubject: "Shipment {{trackingNumber}} is out for delivery",
+          emailBody: "Hello {{customerName}},\n\nGood news! Your shipment ({{trackingNumber}}) is out for delivery today.",
+          whatsappBody: "Hi {{customerName}}, your shipment {{trackingNumber}} is out for delivery!"
+        },
+        {
+          event: "Delivered",
+          emailSubject: "Shipment {{trackingNumber}} delivered",
+          emailBody: "Hello {{customerName}},\n\nYour shipment ({{trackingNumber}}) has been delivered. Thank you for shipping with us!",
+          whatsappBody: "Hi {{customerName}}, your shipment {{trackingNumber}} has been delivered."
+        },
+        {
+          event: "Exception",
+          emailSubject: "Action needed: Update on shipment {{trackingNumber}}",
+          emailBody: "Hello {{customerName}},\n\nThere is an exception update on your shipment ({{trackingNumber}}): {{status}}. Please contact support if you need assistance.",
+          whatsappBody: "Alert for {{customerName}}: Shipment {{trackingNumber}} has an exception ({{status}})."
+        }
+      ];
+      return NextResponse.json({ value: JSON.stringify(defaultTemplates) });
+    }
+    if (key === "settings_notification_channels") {
+      const defaultChannels = {
+        email: {
+          enabled: true,
+          senderName: "Logistics Notifications",
+          senderEmail: "",
+          replyTo: ""
+        },
+        whatsapp: {
+          enabled: false,
+          provider: "Meta Cloud API",
+          phoneNumberId: "",
+          apiToken: ""
+        },
+        webhook: {
+          enabled: false,
+          url: "",
+          secret: ""
+        }
+      };
+      return NextResponse.json({ value: JSON.stringify(defaultChannels) });
+    }
     if (key === "settings_billing") {
       const defaultBilling = {
         currency: "USD - United States Dollar ($)",
