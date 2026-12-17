@@ -180,13 +180,8 @@ const Sidebar = ({ isOpen }: { isOpen: boolean }) => {
     },
     {
       href: "/dashboard/settings/manage-zones",
-      label: "Manage Zones",
-      icon: Plus,
-    },
-    {
-      href: "/dashboard/settings/manage-rate-list",
-      label: "Manage Rate List",
-      icon: DollarSign,
+      label: "Zones & Rate Lists",
+      icon: Globe,
     },
     {
       href: "/dashboard/settings/remote-area-lookup",
@@ -814,18 +809,22 @@ const Sidebar = ({ isOpen }: { isOpen: boolean }) => {
                     {subLinksSettings
                       .filter((sub) => {
                         if (sub.label === "Branding & Interface") return hasPermission("view_config");
-                        if (sub.label === "Manage Zones") return hasPermission("manage_statuses");
-                        if (sub.label === "Manage Rate List") return hasPermission("manage_billing");
+                        if (sub.label === "Zones & Rate Lists") return hasPermission("manage_statuses") || hasPermission("manage_billing");
                         if (sub.label === "Remote Area") return hasPermission("view_map") && hasFeature("map");
                         if (sub.label === "HS Codes") return hasPermission("manage_hscodes");
                         return true;
                       })
-                      .map(({ href, label, icon: Icon }) => (
+                      .map(({ href, label, icon: Icon }) => {
+                        const active =
+                          isLinkActive(href) ||
+                          (href === "/dashboard/settings/manage-zones" &&
+                            pathname.startsWith("/dashboard/settings/manage-rate-list"));
+                        return (
                         <Link
                           key={href}
                           href={href}
                           className={`flex items-center gap-3 text-sm rounded-md px-3 py-2 transition-all ${
-                            isLinkActive(href)
+                            active
                               ? "bg-sidebar-accent text-sidebar-accent-foreground"
                               : "text-sidebar-foreground hover:bg-sidebar-accent/50"
                           }`}
@@ -833,7 +832,8 @@ const Sidebar = ({ isOpen }: { isOpen: boolean }) => {
                           <Icon className="w-4 h-4 shrink-0" />
                           {label}
                         </Link>
-                      ))}
+                        );
+                      })}
                   </motion.div>
                 )}
               </AnimatePresence>
