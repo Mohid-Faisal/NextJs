@@ -45,13 +45,11 @@ import { format, startOfMonth, endOfMonth, subMonths } from "date-fns";
 
 const billColumns: ColumnOption[] = [
   { id: "id", label: "ID" },
-  { id: "invoiceNumber", label: "Invoice#" },
-  { id: "invoiceDate", label: "Date" },
+  { id: "invoiceNumber", label: "Invoice & Date" },
   { id: "trackingNumber", label: "Tracking" },
   { id: "vendor", label: "Vendor" },
   { id: "destination", label: "Destination" },
-  { id: "status", label: "Status" },
-  { id: "totalAmount", label: "Total Amount" },
+  { id: "totalAmount", label: "Total" },
   { id: "actions", label: "Actions" },
 ];
 import { toast } from "sonner";
@@ -311,11 +309,9 @@ export default function ExpenseBillsPage() {
   const [visibleColumns, setVisibleColumns] = useState<Record<string, boolean>>({
     id: true,
     invoiceNumber: true,
-    invoiceDate: true,
     trackingNumber: true,
     vendor: true,
     destination: true,
-    status: true,
     totalAmount: true,
     actions: true,
   });
@@ -945,26 +941,14 @@ export default function ExpenseBillsPage() {
                     </th>
                   )}
                   {visibleColumns.invoiceNumber !== false && (
-                    <th className="px-2 sm:px-3 lg:px-4 py-2 text-left">
+                    <th className="px-2 sm:px-3 lg:px-4 py-2 text-left whitespace-nowrap">
                       <button
                         onClick={() => handleSort("invoiceNumber")}
                         className="flex items-center hover:text-gray-700 dark:hover:text-gray-200"
                       >
-                        <span className="hidden sm:inline">Invoice#</span>
-                        <span className="sm:hidden">Inv#</span>
+                        <span className="hidden sm:inline">Invoice &amp; Date</span>
+                        <span className="sm:hidden">Inv / Date</span>
                         {getSortIcon("invoiceNumber")}
-                      </button>
-                    </th>
-                  )}
-                  {visibleColumns.invoiceDate !== false && (
-                    <th className="px-2 sm:px-3 lg:px-4 py-2 text-left">
-                      <button
-                        onClick={() => handleSort("invoiceDate")}
-                        className="flex items-center hover:text-gray-700 dark:hover:text-gray-200"
-                      >
-                        <span className="hidden sm:inline">Date</span>
-                        <span className="sm:hidden">Date</span>
-                        {getSortIcon("invoiceDate")}
                       </button>
                     </th>
                   )}
@@ -998,26 +982,14 @@ export default function ExpenseBillsPage() {
                       </button>
                     </th>
                   )}
-                  {visibleColumns.status !== false && (
-                    <th className="px-2 sm:px-3 lg:px-4 py-2 text-left">
-                      <button
-                        onClick={() => handleSort("status")}
-                        className="flex items-center hover:text-gray-700 dark:hover:text-gray-200"
-                      >
-                        <span className="hidden sm:inline">Status</span>
-                        <span className="sm:hidden">Status</span>
-                        {getSortIcon("status")}
-                      </button>
-                    </th>
-                  )}
                   {visibleColumns.totalAmount !== false && (
                     <th className="px-2 sm:px-3 lg:px-4 py-2 text-left">
                       <button
                         onClick={() => handleSort("totalAmount")}
                         className="flex items-center hover:text-gray-700 dark:hover:text-gray-200"
                       >
-                        <span className="hidden sm:inline">Total Amount</span>
-                        <span className="sm:hidden">Amount</span>
+                        <span className="hidden sm:inline">Total</span>
+                        <span className="sm:hidden">Total</span>
                         {getSortIcon("totalAmount")}
                       </button>
                     </th>
@@ -1048,11 +1020,23 @@ export default function ExpenseBillsPage() {
                       <td className="px-2 sm:px-3 lg:px-4 py-2 sm:py-3 font-medium">{i.id}</td>
                     )}
                     {visibleColumns.invoiceNumber !== false && (
-                      <td className="px-2 sm:px-3 lg:px-4 py-2 sm:py-3">{i.invoiceNumber}</td>
-                    )}
-                    {visibleColumns.invoiceDate !== false && (
-                      <td className="px-2 sm:px-3 lg:px-4 py-2 sm:py-3">
-                        {new Date(i.invoiceDate).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })}
+                      <td className="px-2 sm:px-3 lg:px-4 py-2 sm:py-3 whitespace-nowrap">
+                        <div className="font-semibold text-gray-900 dark:text-gray-100">
+                          {i.invoiceNumber}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                          {new Date(i.invoiceDate).toLocaleDateString("en-GB", {
+                            day: "2-digit",
+                            month: "2-digit",
+                            year: "2-digit",
+                          })}{" "}
+                          ·{" "}
+                          {new Date(i.invoiceDate).toLocaleTimeString("en-GB", {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                            hour12: false,
+                          })}
+                        </div>
                       </td>
                     )}
                     {visibleColumns.trackingNumber !== false && (
@@ -1070,29 +1054,29 @@ export default function ExpenseBillsPage() {
                         <span className="sm:hidden">{getCountryNameFromCode(i.destination)?.substring(0, 8)}...</span>
                       </td>
                     )}
-                    {visibleColumns.status !== false && (
-                      <td className="px-2 sm:px-3 lg:px-4 py-2 sm:py-3">
-                        <span
-                          className={`px-1 sm:px-2 py-1 rounded-full text-xs font-medium ${
-                            i.status === "Unpaid"
-                              ? "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400"
-                              : i.status === "Paid"
-                              ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400"
-                              : i.status === "Partial"
-                              ? "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400"
-                              : i.status === "Overdue"
-                              ? "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400"
-                              : "bg-gray-100 text-gray-800 dark:bg-gray-900/30 dark:text-gray-400"
-                          }`}
-                        >
-                          <span className="hidden sm:inline">{i.status}</span>
-                          <span className="sm:hidden">{i.status?.substring(0, 3)}</span>
-                        </span>
-                      </td>
-                    )}
                     {visibleColumns.totalAmount !== false && (
                       <td className="px-2 sm:px-3 lg:px-4 py-2 sm:py-3">
-                        {i.totalAmount.toLocaleString()}
+                        <div className="min-w-0">
+                          <div className="font-semibold text-gray-900 dark:text-gray-100">
+                            {Number(i.totalAmount ?? 0).toLocaleString()}
+                          </div>
+                          <span
+                            className={`mt-1 inline-block rounded px-1.5 sm:px-2 py-0.5 text-xs font-medium ${
+                              i.status === "Unpaid"
+                                ? "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400"
+                                : i.status === "Paid"
+                                ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400"
+                                : i.status === "Partial"
+                                ? "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400"
+                                : i.status === "Overdue"
+                                ? "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400"
+                                : "bg-gray-100 text-gray-800 dark:bg-gray-900/30 dark:text-gray-400"
+                            }`}
+                          >
+                            <span className="hidden sm:inline">{i.status}</span>
+                            <span className="sm:hidden">{i.status?.substring(0, 3)}</span>
+                          </span>
+                        </div>
                       </td>
                     )}
                     {visibleColumns.actions !== false && (
