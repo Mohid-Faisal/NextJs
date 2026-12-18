@@ -3,6 +3,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { City, Country, State } from "country-state-city";
 import { Check, ChevronDown, Search } from "lucide-react";
+import {
+  CURATED_POSTAL_DATA,
+  resolveStateCode,
+  type CityPostalEntry,
+} from "@/lib/postalCodes";
 
 const ALL_COUNTRIES = Country.getAllCountries();
 
@@ -31,12 +36,18 @@ type OptionItem = {
   label: string;
   searchText: string;
   icon?: ReactNode;
+  meta?: {
+    postalCode?: string;
+    stateCode?: string;
+  };
 };
 
 function SearchablePicker({
   options,
   value,
   onValueChange,
+  onSelectOption,
+  onQueryChange,
   placeholder,
   searchPlaceholder,
   emptyText,
@@ -49,6 +60,8 @@ function SearchablePicker({
   options: OptionItem[];
   value: string;
   onValueChange: (val: string) => void;
+  onSelectOption?: (opt: OptionItem) => void;
+  onQueryChange?: (q: string) => void;
   placeholder: string;
   searchPlaceholder: string;
   emptyText: string;
@@ -147,7 +160,10 @@ function SearchablePicker({
                 ref={searchInputRef}
                 type="text"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  onQueryChange?.(e.target.value);
+                }}
                 placeholder={searchPlaceholder}
                 className="w-full h-8 pl-8 pr-2.5 rounded-lg border border-blue-200 dark:border-zinc-700 bg-[#F8FBFF] dark:bg-zinc-950 text-xs text-[#0B1F3A] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0057FF]/30"
               />
@@ -181,9 +197,11 @@ function SearchablePicker({
                     key={opt.key}
                     type="button"
                     onClick={() => {
-                      onValueChange(opt.value);
+                      if (onSelectOption) onSelectOption(opt);
+                      else onValueChange(opt.value);
                       setOpen(false);
                       setQuery("");
+                      onQueryChange?.("");
                     }}
                     className={`w-full px-3 py-2 text-left text-xs sm:text-sm flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                       isSelected
@@ -311,6 +329,7 @@ export function CitySelect({
   stateCode = "",
   value,
   onValueChange,
+  onSelectWithPostal,
   placeholder = "Select a city",
   disabled = false,
   allowCustom = false,
@@ -321,6 +340,11 @@ export function CitySelect({
   stateCode?: string;
   value: string;
   onValueChange: (cityName: string) => void;
+  onSelectWithPostal?: (entry: {
+    city: string;
+    postalCode?: string;
+    stateCode?: string;
+  }) => void;
   placeholder?: string;
   disabled?: boolean;
   allowCustom?: boolean;
@@ -328,32 +352,112 @@ export function CitySelect({
   triggerClassName?: string;
 }) {
   const resolvedIso = useMemo(() => resolveCountryIso(countryCode), [countryCode]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [liveEntries, setLiveEntries] = useState<CityPostalEntry[]>([]);
+
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!onSelectWithPostal || !resolvedIso || q.length < 2) {
+      setLiveEntries([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/locations/postal-lookup?country=${encodeURIComponent(resolvedIso)}&city=${encodeURIComponent(q)}`
+        );
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.results)) setLiveEntries(data.results);
+        }
+      } catch {
+        // Non-fatal
+      }
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [resolvedIso, searchQuery, onSelectWithPostal]);
 
   const options = useMemo<OptionItem[]>(() => {
     if (!resolvedIso) return [];
+    const items: OptionItem[] = [];
+    const seenKeys = new Set<string>();
+
+    // 1. Add City + PostalCode suggestions (curated + live) when onSelectWithPostal is enabled
+    if (onSelectWithPostal) {
+      const curated = CURATED_POSTAL_DATA[resolvedIso.toUpperCase()] ?? [];
+      for (const entry of [...liveEntries, ...curated]) {
+        const entryStateCode = entry.state
+          ? resolveStateCode(resolvedIso, entry.state)
+          : "";
+        if (stateCode && entryStateCode && entryStateCode !== stateCode) continue;
+        const label = entry.postalCode
+          ? `${entry.city}, ${entry.postalCode}`
+          : entry.city;
+        const key = `postal-${entryStateCode}-${entry.city}-${entry.postalCode}`;
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        items.push({
+          key,
+          value: entry.city,
+          label,
+          searchText: `${entry.city} ${entry.postalCode}`.toLowerCase(),
+          meta: {
+            postalCode: entry.postalCode || undefined,
+            stateCode: entryStateCode || undefined,
+          },
+        });
+      }
+    }
+
+    // 2. Add standard cities from country-state-city
     const list = stateCode
       ? City.getCitiesOfState(resolvedIso, stateCode)
       : City.getCitiesOfCountry(resolvedIso) ?? [];
-    const seen = new Set<string>();
-    const items: OptionItem[] = [];
+    const seenNames = new Set<string>();
     for (const city of list) {
-      if (seen.has(city.name)) continue;
-      seen.add(city.name);
+      if (seenNames.has(city.name)) continue;
+      seenNames.add(city.name);
+      const key = `${city.stateCode}-${city.name}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
       items.push({
-        key: `${city.stateCode}-${city.name}`,
+        key,
         value: city.name,
         label: city.name,
         searchText: city.name.toLowerCase(),
+        meta: {
+          stateCode: city.stateCode || undefined,
+        },
       });
     }
     return items;
-  }, [resolvedIso, stateCode]);
+  }, [resolvedIso, stateCode, onSelectWithPostal, liveEntries]);
 
   return (
     <SearchablePicker
       options={options}
       value={value}
       onValueChange={onValueChange}
+      onQueryChange={onSelectWithPostal ? setSearchQuery : undefined}
+      onSelectOption={
+        onSelectWithPostal
+          ? (opt) => {
+              onValueChange(opt.value);
+              onSelectWithPostal({
+                city: opt.value,
+                postalCode: opt.meta?.postalCode,
+                stateCode: opt.meta?.stateCode,
+              });
+            }
+          : undefined
+      }
+      renderSelected={(_selected, rawValue) =>
+        rawValue ? (
+          <span className="truncate">{rawValue}</span>
+        ) : (
+          <span className="text-slate-400 truncate">{placeholder}</span>
+        )
+      }
       placeholder={placeholder}
       searchPlaceholder="Search city..."
       emptyText={resolvedIso ? "No cities found" : "Select a country first"}

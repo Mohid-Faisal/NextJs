@@ -24,6 +24,7 @@ import {
   SelectItem,
 } from "@/components/ui/select";
 import { CountryFlagSelect, StateSelect, CitySelect } from "@/components/ui/location-pickers";
+import { lookupLocationByPostal } from "@/lib/postalCodes";
 import { Paperclip } from "lucide-react";
 
 const AddCustomerDialog = ({ 
@@ -91,6 +92,16 @@ const AddCustomerDialog = ({
   ) => {
     const { name, value } = e.target;
     setForm((prev) => ({ ...prev, [name]: value }));
+    if (name === "zip" && form.country && value.trim().length >= 3) {
+      lookupLocationByPostal(form.country, value).then((loc) => {
+        if (!loc) return;
+        setForm((prev) => ({
+          ...prev,
+          city: loc.city || prev.city,
+          state: loc.stateCode || prev.state,
+        }));
+      });
+    }
   };
 
   const handleCustomer = async (e: React.FormEvent) => {
@@ -346,7 +357,15 @@ const AddCustomerDialog = ({
                   onValueChange={(value) =>
                     setForm((prev) => ({ ...prev, city: value }))
                   }
-                  disabled={!form.state}
+                  onSelectWithPostal={({ city, postalCode, stateCode }) => {
+                    setForm((prev) => ({
+                      ...prev,
+                      city,
+                      ...(postalCode ? { zip: postalCode } : {}),
+                      ...(stateCode ? { state: stateCode } : {}),
+                    }));
+                  }}
+                  disabled={!form.country}
                   allowCustom
                   placeholder="Select a city"
                 />

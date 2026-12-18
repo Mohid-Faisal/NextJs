@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { City } from "country-state-city";
+import { City, State } from "country-state-city";
 import {
   findCuratedByPostal,
   searchCuratedByCity,
@@ -12,11 +12,12 @@ function dedupeEntries(entries: CityPostalEntry[]): CityPostalEntry[] {
   for (const e of entries) {
     const city = (e.city || "").trim();
     const postalCode = (e.postalCode || "").trim();
+    const state = (e.state || "").trim() || undefined;
     if (!city) continue;
     const key = `${city.toLowerCase()}|${postalCode.toLowerCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ city, postalCode });
+    out.push({ city, postalCode, ...(state ? { state } : {}) });
   }
   return out;
 }
@@ -63,6 +64,7 @@ export async function GET(req: NextRequest) {
               liveResults.push({
                 city: placeName,
                 postalCode: String(zData["post code"] || postalQuery),
+                state: String(p.state || p["state abbreviation"] || "").trim() || undefined,
               });
             }
           }
@@ -99,6 +101,7 @@ export async function GET(req: NextRequest) {
                   liveResults.push({
                     city: String(resolvedCity),
                     postalCode: String(addr.postcode || postalQuery),
+                    state: String(addr.state || addr.province || addr.region || "").trim() || undefined,
                   });
                 }
               }
@@ -141,7 +144,11 @@ export async function GET(req: NextRequest) {
                 cityQuery;
               const postcode = addr.postcode ? String(addr.postcode).split(";")[0].trim() : "";
               if (resolvedCity && postcode) {
-                results.push({ city: String(resolvedCity), postalCode: postcode });
+                results.push({
+                  city: String(resolvedCity),
+                  postalCode: postcode,
+                  state: String(addr.state || addr.province || addr.region || "").trim() || undefined,
+                });
               }
             }
           }
@@ -160,7 +167,10 @@ export async function GET(req: NextRequest) {
         : allCities;
       for (const c of matchedCities.slice(0, 12)) {
         if (!results.some((r) => r.city.toLowerCase() === c.name.toLowerCase())) {
-          results.push({ city: c.name, postalCode: "" });
+          const stateObj = c.stateCode
+            ? State.getStateByCodeAndCountry(c.stateCode, iso)
+            : undefined;
+          results.push({ city: c.name, postalCode: "", state: stateObj?.name });
         }
       }
     }

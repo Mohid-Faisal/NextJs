@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 import { CountryFlagSelect, StateSelect, CitySelect } from "@/components/ui/location-pickers";
+import { lookupLocationByPostal } from "@/lib/postalCodes";
 
 const AddRecipientDialog = ({ triggerLabel = "Add Recipient", onSuccess }: { triggerLabel?: React.ReactNode, onSuccess?: () => void }) => {
   const [open, setOpen] = useState(false);
@@ -39,6 +40,16 @@ const AddRecipientDialog = ({ triggerLabel = "Add Recipient", onSuccess }: { tri
   ) => {
     const { name, value } = e.target;
     setForm((prev) => ({ ...prev, [name]: value }));
+    if (name === "zip" && form.country && value.trim().length >= 3) {
+      lookupLocationByPostal(form.country, value).then((loc) => {
+        if (!loc) return;
+        setForm((prev) => ({
+          ...prev,
+          city: loc.city || prev.city,
+          state: loc.stateCode || prev.state,
+        }));
+      });
+    }
   };
 
   const handleRecipient = async (e: React.FormEvent) => {
@@ -178,7 +189,15 @@ const AddRecipientDialog = ({ triggerLabel = "Add Recipient", onSuccess }: { tri
                   onValueChange={(value) =>
                     setForm((prev) => ({ ...prev, city: value }))
                   }
-                  disabled={!form.state}
+                  onSelectWithPostal={({ city, postalCode, stateCode }) => {
+                    setForm((prev) => ({
+                      ...prev,
+                      city,
+                      ...(postalCode ? { zip: postalCode } : {}),
+                      ...(stateCode ? { state: stateCode } : {}),
+                    }));
+                  }}
+                  disabled={!form.country}
                   allowCustom
                   placeholder="Select a city"
                 />

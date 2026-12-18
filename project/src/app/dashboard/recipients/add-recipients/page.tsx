@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { useRouter, useSearchParams } from "next/navigation";
 import { State, City } from "country-state-city";
 import { CountryFlagSelect, StateSelect, CitySelect } from "@/components/ui/location-pickers";
+import { lookupLocationByPostal } from "@/lib/postalCodes";
 
 const RecipientsPage = () => {
   const router = useRouter();
@@ -34,6 +35,18 @@ const RecipientsPage = () => {
   ) => {
     const { name, value } = e.target;
     setForm((prev) => ({ ...prev, [name]: value }));
+    if (name === "zip" && form.country && value.trim().length >= 3) {
+      lookupLocationByPostal(form.country, value).then((loc) => {
+        if (!loc) return;
+        setForm((prev) => ({
+          ...prev,
+          city: loc.city || prev.city,
+          state: loc.stateCode || prev.state,
+        }));
+        if (loc.city) setSelectedCity(loc.city);
+        if (loc.stateCode) setSelectedState(loc.stateCode);
+      });
+    }
   };
 
   const [selectedCountry, setSelectedCountry] = useState<string>("");
@@ -347,7 +360,17 @@ const RecipientsPage = () => {
                     setForm((prev) => ({ ...prev, city: value }));
                     setSelectedCity(value);
                   }}
-                  disabled={(!selectedState && !form.state) || isLoadingRecipient}
+                  onSelectWithPostal={({ city, postalCode, stateCode }) => {
+                    setForm((prev) => ({
+                      ...prev,
+                      city,
+                      ...(postalCode ? { zip: postalCode } : {}),
+                      ...(stateCode ? { state: stateCode } : {}),
+                    }));
+                    setSelectedCity(city);
+                    if (stateCode) setSelectedState(stateCode);
+                  }}
+                  disabled={!form.country || isLoadingRecipient}
                   allowCustom
                   placeholder={isLoadingRecipient ? "Loading..." : "Select a city"}
                 />

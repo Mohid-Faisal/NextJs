@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 import { CountryFlagSelect, StateSelect, CitySelect } from "@/components/ui/location-pickers";
+import { lookupLocationByPostal } from "@/lib/postalCodes";
 import { useRouter, useSearchParams } from "next/navigation";
 
 const VendorsPage = () => {
@@ -33,6 +34,17 @@ const VendorsPage = () => {
   ) => {
     const { name, value } = e.target;
     setForm((prev) => ({ ...prev, [name]: value }));
+    if (name === "zip" && form.country && value.trim().length >= 3) {
+      lookupLocationByPostal(form.country, value).then((loc) => {
+        if (!loc) return;
+        setForm((prev) => ({
+          ...prev,
+          city: loc.city || prev.city,
+          state: loc.stateCode || prev.state,
+        }));
+        if (loc.stateCode) setSelectedState(loc.stateCode);
+      });
+    }
   };
 
   // Fetch vendor data when in edit mode
@@ -241,7 +253,16 @@ const VendorsPage = () => {
                   onValueChange={(value) =>
                     setForm((prev) => ({ ...prev, city: value }))
                   }
-                  disabled={!form.state}
+                  onSelectWithPostal={({ city, postalCode, stateCode }) => {
+                    setForm((prev) => ({
+                      ...prev,
+                      city,
+                      ...(postalCode ? { zip: postalCode } : {}),
+                      ...(stateCode ? { state: stateCode } : {}),
+                    }));
+                    if (stateCode) setSelectedState(stateCode);
+                  }}
+                  disabled={!form.country}
                   allowCustom
                   placeholder="Select a city"
                 />
