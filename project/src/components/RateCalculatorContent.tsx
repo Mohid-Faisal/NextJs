@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Country } from "country-state-city";
-import { Plane, Info, Printer, Clock, Home, Truck, PackageSearch, Shield, AlertTriangle, ArrowRight, Mail, Package, FileText, Check } from "lucide-react";
+import { Plane, Info, Printer, Clock, Home, Truck, PackageSearch, Shield, AlertTriangle, ArrowRight, Mail, Package, FileText, Check, RotateCcw } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import {
@@ -329,6 +329,28 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
     }
   };
 
+  const handleReset = () => {
+    setForm({
+      weight: "",
+      length: "",
+      width: "",
+      height: "",
+      origin: "Pakistan",
+      originCity: "",
+      destination: "",
+      destinationCity: "",
+      originZip: "",
+      destinationZip: "",
+      isBusinessAddress: false,
+      docType: "",
+      profitPercentage: publicView ? "5" : "",
+    });
+    setShowShipmentDetails(false);
+    setResults(null);
+    setError(null);
+    setOpenCityDropdown(null);
+  };
+
   const handleDescribeShipment = () => {
     if (!form.origin) {
       toast.error("Please select an origin country.");
@@ -425,41 +447,54 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
             <h2 className="text-base font-bold text-slate-900 dark:text-white">From</h2>
 
             {/* Country or Territory * */}
-            <div
-              className={`relative rounded-lg border bg-white dark:bg-slate-950 px-3 py-1.5 transition-colors ${
-                form.origin
-                  ? "border-[#5C8D3E] dark:border-emerald-500"
-                  : "border-slate-300 dark:border-slate-700"
-              }`}
-            >
-              <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
-                Country or Territory <span className="text-[#D40511]">*</span>
-              </span>
-              <div className="flex items-center justify-between gap-2">
-                <Select onValueChange={(value) => handleSelect(value, "origin")} value={form.origin}>
-                  <SelectTrigger className="w-full h-auto min-h-0 border-0 shadow-none ring-0 focus:ring-0 focus-visible:ring-0 focus-visible:border-transparent outline-none bg-transparent p-0 text-sm font-medium text-slate-900 dark:text-white [&>svg]:hidden">
-                    <SelectValue placeholder="Country or Territory" />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-60">
-                    {countries.map((country) => (
-                      <SelectItem key={country.isoCode} value={country.name} className="text-sm">
-                        <span className="flex items-center gap-2">
-                          <FlagIcon country={country} />
-                          <span>{country.name}</span>
-                        </span>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {form.origin && <GreenCheckIcon />}
-              </div>
-            </div>
+            {(() => {
+              const originCountryObj = countries.find((c) => c.name === form.origin);
+              return (
+                <div
+                  className={`relative h-[54px] rounded-lg border bg-white dark:bg-slate-950 px-3 flex items-center justify-between gap-3 transition-colors ${
+                    form.origin
+                      ? "border-[#5C8D3E] dark:border-emerald-500"
+                      : "border-slate-300 dark:border-slate-700"
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    {originCountryObj && (
+                      <FlagIcon
+                        country={originCountryObj}
+                        className="w-8 h-5.5 object-cover rounded-[3px] border border-slate-200 shrink-0"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
+                        Country or Territory <span className="text-[#D40511]">*</span>
+                      </span>
+                      <Select onValueChange={(value) => handleSelect(value, "origin")} value={form.origin}>
+                        <SelectTrigger className="w-full h-5 min-h-0 border-0 shadow-none ring-0 focus:ring-0 focus-visible:ring-0 focus-visible:border-transparent outline-none bg-transparent p-0 text-sm font-medium text-slate-900 dark:text-white [&>svg]:hidden [&_img]:hidden">
+                          <SelectValue placeholder="Country or Territory" />
+                        </SelectTrigger>
+                        <SelectContent className="max-h-60">
+                          {countries.map((country) => (
+                            <SelectItem key={country.isoCode} value={country.name} className="text-sm">
+                              <span className="flex items-center gap-2">
+                                <FlagIcon country={country} />
+                                <span>{country.name}</span>
+                              </span>
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  {form.origin && <GreenCheckIcon />}
+                </div>
+              );
+            })()}
 
             {/* City & Postal Code */}
             <div className="grid grid-cols-[1.35fr_1fr] gap-3">
               <div ref={originCityRef} className="relative">
                 <div
-                  className={`relative rounded-lg border bg-white dark:bg-slate-950 px-3 py-1.5 transition-colors ${
+                  className={`relative h-[54px] rounded-lg border bg-white dark:bg-slate-950 px-3 flex flex-col justify-center transition-colors ${
                     openCityDropdown === "origin"
                       ? "border-[#0057FF] ring-1 ring-[#0057FF]/30"
                       : form.originCity.trim()
@@ -507,7 +542,7 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
                 )}
               </div>
               <div
-                className={`relative rounded-lg border bg-white dark:bg-slate-950 px-3 py-1.5 transition-colors ${
+                className={`relative h-[54px] rounded-lg border bg-white dark:bg-slate-950 px-3 flex flex-col justify-center transition-colors ${
                   form.originZip.trim()
                     ? "border-[#5C8D3E] dark:border-emerald-500"
                     : "border-slate-300 dark:border-slate-700 focus-within:border-slate-500"
@@ -542,41 +577,54 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
             <h2 className="text-base font-bold text-slate-900 dark:text-white">To</h2>
 
             {/* Country or Territory * */}
-            <div
-              className={`relative rounded-lg border bg-white dark:bg-slate-950 px-3 py-1.5 transition-colors ${
-                form.destination
-                  ? "border-[#5C8D3E] dark:border-emerald-500"
-                  : "border-slate-300 dark:border-slate-700"
-              }`}
-            >
-              <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
-                Country or Territory <span className="text-[#D40511]">*</span>
-              </span>
-              <div className="flex items-center justify-between gap-2">
-                <Select onValueChange={(value) => handleSelect(value, "destination")} value={form.destination}>
-                  <SelectTrigger className="w-full h-auto min-h-0 border-0 shadow-none ring-0 focus:ring-0 focus-visible:ring-0 focus-visible:border-transparent outline-none bg-transparent p-0 text-sm font-medium text-slate-900 dark:text-white [&>svg]:hidden">
-                    <SelectValue placeholder="Country or Territory" />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-60">
-                    {countries.map((country) => (
-                      <SelectItem key={country.isoCode} value={country.name} className="text-sm">
-                        <span className="flex items-center gap-2">
-                          <FlagIcon country={country} />
-                          <span>{country.name}</span>
-                        </span>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {form.destination && <GreenCheckIcon />}
-              </div>
-            </div>
+            {(() => {
+              const destCountryObj = countries.find((c) => c.name === form.destination);
+              return (
+                <div
+                  className={`relative h-[54px] rounded-lg border bg-white dark:bg-slate-950 px-3 flex items-center justify-between gap-3 transition-colors ${
+                    form.destination
+                      ? "border-[#5C8D3E] dark:border-emerald-500"
+                      : "border-slate-300 dark:border-slate-700"
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    {destCountryObj && (
+                      <FlagIcon
+                        country={destCountryObj}
+                        className="w-8 h-5.5 object-cover rounded-[3px] border border-slate-200 shrink-0"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
+                        Country or Territory <span className="text-[#D40511]">*</span>
+                      </span>
+                      <Select onValueChange={(value) => handleSelect(value, "destination")} value={form.destination}>
+                        <SelectTrigger className="w-full h-5 min-h-0 border-0 shadow-none ring-0 focus:ring-0 focus-visible:ring-0 focus-visible:border-transparent outline-none bg-transparent p-0 text-sm font-medium text-slate-900 dark:text-white [&>svg]:hidden [&_img]:hidden">
+                          <SelectValue placeholder="Country or Territory" />
+                        </SelectTrigger>
+                        <SelectContent className="max-h-60">
+                          {countries.map((country) => (
+                            <SelectItem key={country.isoCode} value={country.name} className="text-sm">
+                              <span className="flex items-center gap-2">
+                                <FlagIcon country={country} />
+                                <span>{country.name}</span>
+                              </span>
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  {form.destination && <GreenCheckIcon />}
+                </div>
+              );
+            })()}
 
             {/* City & Postal Code */}
             <div className="grid grid-cols-[1.35fr_1fr] gap-3">
               <div ref={destCityRef} className="relative">
                 <div
-                  className={`rounded-lg border px-3 py-1.5 transition-colors ${
+                  className={`h-[54px] rounded-lg border px-3 flex flex-col justify-center transition-colors ${
                     !form.destination
                       ? "border-transparent bg-slate-100 dark:bg-slate-800/70"
                       : openCityDropdown === "destination"
@@ -627,7 +675,7 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
                 )}
               </div>
               <div
-                className={`rounded-lg border px-3 py-1.5 transition-colors ${
+                className={`h-[54px] rounded-lg border px-3 flex flex-col justify-center transition-colors ${
                   !form.destination
                     ? "border-transparent bg-slate-100 dark:bg-slate-800/70"
                     : form.destinationZip.trim()
@@ -671,8 +719,18 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
         </div>
       </div>
 
-      {/* Action button aligned right */}
-      <div className="flex justify-end">
+      {/* Action buttons aligned right */}
+      <div className="flex items-center justify-end gap-3">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={handleReset}
+          title="Reset"
+          className="h-11 px-4 rounded-lg border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-sm cursor-pointer"
+        >
+          <RotateCcw className="w-4 h-4 mr-1.5" />
+          Reset
+        </Button>
         <Button
           type="button"
           onClick={handleDescribeShipment}

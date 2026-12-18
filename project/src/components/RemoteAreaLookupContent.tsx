@@ -285,48 +285,61 @@ export default function RemoteAreaLookupContent({
 
         <div className="grid grid-cols-1 md:grid-cols-[1.2fr_1fr_0.85fr] gap-3.5 items-start">
           {/* Country or Territory * */}
-          <div
-            className={`relative rounded-lg border bg-white dark:bg-slate-950 px-3 py-1.5 transition-colors ${
-              country
-                ? "border-[#5C8D3E] dark:border-emerald-500"
-                : "border-slate-300 dark:border-slate-700"
-            }`}
-          >
-            <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
-              Country or Territory <span className="text-[#D40511]">*</span>
-            </span>
-            <div className="flex items-center justify-between gap-2">
-              <Select
-                value={country}
-                onValueChange={(v) => {
-                  setCountry(v);
-                  setCity("");
-                  setZipCode("");
-                  setResult(null);
-                }}
+          {(() => {
+            const selectedCountryObj = countries.find((c) => c.isoCode === country);
+            return (
+              <div
+                className={`relative h-[54px] rounded-lg border bg-white dark:bg-slate-950 px-3 flex items-center justify-between gap-3 transition-colors ${
+                  country
+                    ? "border-[#5C8D3E] dark:border-emerald-500"
+                    : "border-slate-300 dark:border-slate-700"
+                }`}
               >
-                <SelectTrigger className="w-full h-auto min-h-0 border-0 shadow-none ring-0 focus:ring-0 focus-visible:ring-0 focus-visible:border-transparent outline-none bg-transparent p-0 text-sm font-medium text-slate-900 dark:text-white [&>svg]:hidden">
-                  <SelectValue placeholder="Country or Territory" />
-                </SelectTrigger>
-                <SelectContent className="max-h-60">
-                  {countries.map((c) => (
-                    <SelectItem key={c.isoCode} value={c.isoCode} className="text-sm">
-                      <span className="flex items-center gap-2">
-                        <FlagIcon country={c} />
-                        <span>{c.name}</span>
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {country && <GreenCheckIcon />}
-            </div>
-          </div>
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  {selectedCountryObj && (
+                    <FlagIcon
+                      country={selectedCountryObj}
+                      className="w-8 h-5.5 object-cover rounded-[3px] border border-slate-200 shrink-0"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
+                      Country or Territory <span className="text-[#D40511]">*</span>
+                    </span>
+                    <Select
+                      value={country}
+                      onValueChange={(v) => {
+                        setCountry(v);
+                        setCity("");
+                        setZipCode("");
+                        setResult(null);
+                      }}
+                    >
+                      <SelectTrigger className="w-full h-5 min-h-0 border-0 shadow-none ring-0 focus:ring-0 focus-visible:ring-0 focus-visible:border-transparent outline-none bg-transparent p-0 text-sm font-medium text-slate-900 dark:text-white [&>svg]:hidden [&_img]:hidden">
+                        <SelectValue placeholder="Country or Territory" />
+                      </SelectTrigger>
+                      <SelectContent className="max-h-60">
+                        {countries.map((c) => (
+                          <SelectItem key={c.isoCode} value={c.isoCode} className="text-sm">
+                            <span className="flex items-center gap-2">
+                              <FlagIcon country={c} />
+                              <span>{c.name}</span>
+                            </span>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+                {country && <GreenCheckIcon />}
+              </div>
+            );
+          })()}
 
           {/* City with Dropdown */}
           <div ref={cityBoxRef} className="relative">
             <div
-              className={`rounded-lg border px-3 py-1.5 transition-colors ${
+              className={`h-[54px] rounded-lg border px-3 flex flex-col justify-center transition-colors ${
                 !country
                   ? "border-transparent bg-slate-100 dark:bg-slate-800/70"
                   : openCityDropdown
@@ -382,7 +395,7 @@ export default function RemoteAreaLookupContent({
 
           {/* Postal Code */}
           <div
-            className={`rounded-lg border px-3 py-1.5 transition-colors ${
+            className={`h-[54px] rounded-lg border px-3 flex flex-col justify-center transition-colors ${
               !country
                 ? "border-transparent bg-slate-100 dark:bg-slate-800/70"
                 : zipCode.trim()
