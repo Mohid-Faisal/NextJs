@@ -269,7 +269,7 @@ export default function RemoteAreaLookupContent({
       <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700/80 shadow-[0_6px_24px_-6px_rgba(15,23,42,0.12)] p-5 sm:p-7 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-[#D40511]/10 flex items-center justify-center text-[#D40511] shrink-0">
+            <div className="w-9 h-9 rounded-lg bg-sky-500/10 flex items-center justify-center text-sky-600 shrink-0">
               <MapPin className="w-5 h-5" />
             </div>
             <div>
@@ -487,7 +487,7 @@ export default function RemoteAreaLookupContent({
           type="button"
           onClick={handleSearch}
           disabled={isSearching || !country || (!zipCode.trim() && !city.trim())}
-          className="h-11 px-7 rounded-lg bg-[#D40511] hover:bg-[#B8040E] disabled:opacity-50 text-white font-bold text-sm shadow-sm cursor-pointer transition-colors"
+          className="h-11 px-7 rounded-lg bg-linear-to-r from-sky-400 to-blue-500 hover:from-sky-500 hover:to-blue-600 disabled:opacity-50 text-white font-bold text-sm shadow-sm cursor-pointer transition-all"
         >
           {isSearching ? (
             "Checking..."

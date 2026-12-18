@@ -23,7 +23,6 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Country } from "country-state-city";
 import { Plane, Info, Printer, Clock, Home, Truck, PackageSearch, Shield, AlertTriangle, ArrowRight, Mail, Package, FileText, Check, RotateCcw } from "lucide-react";
-import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -108,7 +107,6 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
     destinationCity: "",
     originZip: "",
     destinationZip: "",
-    isBusinessAddress: false,
     docType: "",
     profitPercentage: publicView ? "5" : "",
   });
@@ -353,7 +351,6 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
       destinationCity: "",
       originZip: "",
       destinationZip: "",
-      isBusinessAddress: false,
       docType: "",
       profitPercentage: publicView ? "5" : "",
     });
@@ -782,19 +779,6 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
               </div>
             </div>
 
-            {/* Business address checkbox */}
-            <label className="inline-flex items-center gap-2.5 pt-0.5 cursor-pointer select-none">
-              <Checkbox
-                checked={form.isBusinessAddress}
-                onCheckedChange={(checked) =>
-                  setForm((prev) => ({ ...prev, isBusinessAddress: !!checked }))
-                }
-                className="h-5 w-5 rounded-[4px] border-slate-300 data-[state=checked]:bg-[#D40511] data-[state=checked]:border-[#D40511]"
-              />
-              <span className="text-sm text-slate-800 dark:text-slate-200">
-                I&apos;m shipping to a business address
-              </span>
-            </label>
           </div>
         </div>
 
@@ -819,9 +803,9 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
                   key={pkg.value}
                   type="button"
                   onClick={() => handleSelect(pkg.value, "docType")}
-                  className={`flex items-center justify-center gap-2 rounded-lg h-11 text-sm font-medium transition-all border cursor-pointer ${
+                  className={`flex items-center justify-center gap-2 rounded-lg h-[54px] text-sm font-medium transition-all border cursor-pointer ${
                     selected
-                      ? "bg-white dark:bg-slate-900 border-[#D40511] text-[#D40511] shadow-sm ring-1 ring-[#D40511]"
+                      ? "bg-sky-50/70 dark:bg-sky-950/30 border-blue-500 text-blue-600 dark:text-sky-400 shadow-sm ring-1 ring-blue-500"
                       : "bg-slate-50 dark:bg-slate-800/60 border-gray-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-900"
                   }`}
                 >
@@ -838,7 +822,7 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
               <Input
                 id="weight" name="weight" type="number" min="0" step="0.1"
                 value={form.weight} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Weight"
-                className="h-11 bg-white dark:bg-slate-950 border-gray-300 dark:border-slate-600 rounded-lg text-sm pr-9"
+                className="h-[54px] bg-white dark:bg-slate-950 border-gray-300 dark:border-slate-600 rounded-lg text-sm pr-9"
               />
               <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">kg</span>
             </div>
@@ -846,7 +830,7 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
               <Input
                 id="length" name="length" type="number" min="0"
                 value={form.length} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Length"
-                className="h-11 bg-white dark:bg-slate-950 border-gray-300 dark:border-slate-600 rounded-lg text-sm pr-9"
+                className="h-[54px] bg-white dark:bg-slate-950 border-gray-300 dark:border-slate-600 rounded-lg text-sm pr-9"
               />
               <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">cm</span>
             </div>
@@ -854,7 +838,7 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
               <Input
                 id="width" name="width" type="number" min="0"
                 value={form.width} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Width"
-                className="h-11 bg-white dark:bg-slate-950 border-gray-300 dark:border-slate-600 rounded-lg text-sm pr-9"
+                className="h-[54px] bg-white dark:bg-slate-950 border-gray-300 dark:border-slate-600 rounded-lg text-sm pr-9"
               />
               <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">cm</span>
             </div>
@@ -862,7 +846,7 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
               <Input
                 id="height" name="height" type="number" min="0"
                 value={form.height} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Height"
-                className="h-11 bg-white dark:bg-slate-950 border-gray-300 dark:border-slate-600 rounded-lg text-sm pr-9"
+                className="h-[54px] bg-white dark:bg-slate-950 border-gray-300 dark:border-slate-600 rounded-lg text-sm pr-9"
               />
               <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">cm</span>
             </div>
@@ -871,7 +855,7 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
                 <Input
                   id="profitPercentage" name="profitPercentage" type="number" min="0" step="0.1"
                   value={form.profitPercentage} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Profit"
-                  className="h-11 bg-white dark:bg-slate-950 border-gray-300 dark:border-slate-600 rounded-lg text-sm pr-9"
+                  className="h-[54px] bg-white dark:bg-slate-950 border-gray-300 dark:border-slate-600 rounded-lg text-sm pr-9"
                 />
                 <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">%</span>
               </div>
@@ -910,7 +894,7 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
             type="button"
             onClick={handleCalculate}
             disabled={loading}
-            className="h-11 px-7 rounded-lg bg-[#D40511] hover:bg-[#B8040E] text-white font-bold text-sm shadow-sm cursor-pointer transition-colors"
+            className="h-11 px-7 rounded-lg bg-linear-to-r from-sky-400 to-blue-500 hover:from-sky-500 hover:to-blue-600 text-white font-bold text-sm shadow-sm cursor-pointer transition-all"
           >
             {loading ? "Calculating..." : publicView ? "Calculate the Price" : "Calculate Rate"}
             {!loading && <ArrowRight className="w-4 h-4 ml-2" />}
