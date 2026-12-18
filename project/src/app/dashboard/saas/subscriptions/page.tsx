@@ -3,29 +3,62 @@
 import { getClientSession } from "@/lib/clientSession";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { FileText, ShieldAlert, BadgePercent, Clock, Activity, RefreshCw, ArrowLeft, Info } from "lucide-react";
+import { FileText, ShieldAlert, BadgePercent, Clock, Activity, RefreshCw, ArrowLeft, Info, CreditCard, CheckCircle2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 
 type SubscriptionRecord = {
   id: number;
   orgName: string;
+  planCode: string;
   planName: string;
   planPrice: number;
   status: string;
+  orgStatus: string;
   startDate: string;
   nextRenewal: string;
   isDemo?: boolean;
 };
 
+type PlanOption = {
+  id: number;
+  code: string;
+  name: string;
+  priceMonthlyUsd: number;
+};
+
 export default function SaasSubscriptionsPage() {
   const [subscriptions, setSubscriptions] = useState<SubscriptionRecord[]>([]);
+  const [plans, setPlans] = useState<PlanOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [mounted, setMounted] = useState(false);
+
+  // Manage modal state
+  const [selectedSub, setSelectedSub] = useState<SubscriptionRecord | null>(null);
+  const [selectedPlanCode, setSelectedPlanCode] = useState<string>("");
+  const [selectedOrgStatus, setSelectedOrgStatus] = useState<string>("active");
+  const [extensionMonths, setExtensionMonths] = useState<string>("1");
+  const [savingManage, setSavingManage] = useState(false);
 
   useEffect(() => {
     setMounted(true);
@@ -63,9 +96,11 @@ export default function SaasSubscriptionsPage() {
           return {
             id: org.id,
             orgName: org.name,
+            planCode: org.plan?.code || "",
             planName: isDemo ? "Demo (No Subscription)" : (org.plan?.name || "Free Trial"),
             planPrice,
             status: isDemo ? "demo" : (org.subscriptionStatus || (org.status === "suspended" ? "suspended" : org.status === "trial" ? "trialing" : "inactive")),
+            orgStatus: org.status || "trial",
             startDate: new Date(org.createdAt).toLocaleDateString(),
             nextRenewal,
             isDemo,
@@ -82,11 +117,89 @@ export default function SaasSubscriptionsPage() {
     }
   };
 
+  const loadPlans = async () => {
+    try {
+      const res = await fetch("/api/plans");
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.plans)) {
+        setPlans(data.plans);
+      }
+    } catch {
+      // Non-blocking: plan dropdown will fallback to current plan if unavailable
+    }
+  };
+
   useEffect(() => {
     if (isSuperAdmin) {
       loadSubscriptions();
+      loadPlans();
     }
   }, [isSuperAdmin]);
+
+  const openManageDialog = (sub: SubscriptionRecord) => {
+    setSelectedSub(sub);
+    setSelectedPlanCode(sub.planCode || plans[0]?.code || "");
+    setSelectedOrgStatus(
+      sub.orgStatus === "active" || sub.orgStatus === "trial" || sub.orgStatus === "suspended"
+        ? sub.orgStatus
+        : "trial"
+    );
+    setExtensionMonths("1");
+  };
+
+  const handleActivateOrExtend = async () => {
+    if (!selectedSub) return;
+    setSavingManage(true);
+    try {
+      const monthsNum = parseInt(extensionMonths, 10) || 1;
+      const res = await fetch(`/api/saas/organizations/${selectedSub.id}/billing`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          months: monthsNum,
+          ...(selectedPlanCode ? { planCode: selectedPlanCode } : {}),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        toast.error(data.error || "Failed to update subscription");
+        return;
+      }
+      toast.success(
+        `Activated ${selectedSub.orgName} for ${monthsNum} month${monthsNum === 1 ? "" : "s"}`
+      );
+      setSelectedSub(null);
+      await loadSubscriptions();
+    } catch {
+      toast.error("Failed to update subscription");
+    } finally {
+      setSavingManage(false);
+    }
+  };
+
+  const handleUpdateOrgStatus = async () => {
+    if (!selectedSub) return;
+    setSavingManage(true);
+    try {
+      const res = await fetch(`/api/saas/organizations/${selectedSub.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: selectedOrgStatus }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        toast.error(data.error || "Failed to update organization status");
+        return;
+      }
+      toast.success(`Updated ${selectedSub.orgName} status to ${selectedOrgStatus}`);
+      setSelectedSub(null);
+      await loadSubscriptions();
+    } catch {
+      toast.error("Failed to update organization status");
+    } finally {
+      setSavingManage(false);
+    }
+  };
 
   if (!mounted) {
     return (
@@ -255,16 +368,10 @@ export default function SaasSubscriptionsPage() {
                     )}
                   </TableCell>
                   <TableCell className="text-right">
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
-                      onClick={() => {
-                        if (sub.isDemo) {
-                          toast.info(`${sub.orgName} is an internal demo workspace with no billing subscription.`);
-                        } else {
-                          toast.info(`Managing subscription for ${sub.orgName}`);
-                        }
-                      }}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openManageDialog(sub)}
                     >
                       {sub.isDemo ? "Demo Info" : "Manage"}
                     </Button>
@@ -275,6 +382,136 @@ export default function SaasSubscriptionsPage() {
           </Table>
         </CardContent>
       </Card>
+
+      {/* Manage Subscription / Demo Info Dialog */}
+      <Dialog open={!!selectedSub} onOpenChange={(open) => !open && setSelectedSub(null)}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              {selectedSub?.isDemo ? (
+                <>
+                  <Info className="h-5 w-5 text-blue-600" />
+                  Demo Workspace Info
+                </>
+              ) : (
+                <>
+                  <CreditCard className="h-5 w-5 text-indigo-600" />
+                  Manage Subscription
+                </>
+              )}
+            </DialogTitle>
+            <DialogDescription>
+              {selectedSub?.orgName}
+            </DialogDescription>
+          </DialogHeader>
+
+          {selectedSub?.isDemo ? (
+            <div className="space-y-3 py-2 text-sm text-muted-foreground">
+              <p>
+                <strong>{selectedSub.orgName}</strong> is an internal shared demo workspace. It is excluded from MRR and has no billing cycle or renewal date.
+              </p>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setSelectedSub(null)}>
+                  Close
+                </Button>
+              </DialogFooter>
+            </div>
+          ) : selectedSub ? (
+            <div className="space-y-5 py-2">
+              <div className="grid grid-cols-2 gap-3 rounded-lg border bg-muted/30 p-3 text-xs">
+                <div>
+                  <span className="text-muted-foreground block">Current Plan</span>
+                  <span className="font-semibold capitalize">{selectedSub.planName}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block">Subscription Status</span>
+                  <span className="font-semibold capitalize">{selectedSub.status}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block">Started On</span>
+                  <span className="font-semibold">{selectedSub.startDate}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block">Next Renewal</span>
+                  <span className="font-semibold">{selectedSub.nextRenewal}</span>
+                </div>
+              </div>
+
+              {/* Activate / Extend & Switch Plan */}
+              <div className="space-y-3 rounded-lg border p-4">
+                <div className="text-sm font-semibold flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                  Activate / Extend Subscription
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Plan</Label>
+                    <Select value={selectedPlanCode} onValueChange={setSelectedPlanCode}>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select plan" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {plans.map((p) => (
+                          <SelectItem key={p.code} value={p.code}>
+                            {p.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Duration</Label>
+                    <Select value={extensionMonths} onValueChange={setExtensionMonths}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="1">1 Month</SelectItem>
+                        <SelectItem value="3">3 Months</SelectItem>
+                        <SelectItem value="6">6 Months</SelectItem>
+                        <SelectItem value="12">12 Months</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  onClick={handleActivateOrExtend}
+                  disabled={savingManage}
+                  className="w-full bg-indigo-600 hover:bg-indigo-700 text-white"
+                >
+                  {savingManage ? "Updating..." : "Mark Paid & Activate / Extend"}
+                </Button>
+              </div>
+
+              {/* Organization Status */}
+              <div className="space-y-3 rounded-lg border p-4">
+                <Label className="text-sm font-semibold block">Organization Access Status</Label>
+                <div className="flex gap-2">
+                  <Select value={selectedOrgStatus} onValueChange={setSelectedOrgStatus}>
+                    <SelectTrigger className="flex-1">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="active">Active</SelectItem>
+                      <SelectItem value="trial">Trial</SelectItem>
+                      <SelectItem value="suspended">Suspended</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleUpdateOrgStatus}
+                    disabled={savingManage}
+                  >
+                    Save Status
+                  </Button>
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

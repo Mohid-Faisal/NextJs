@@ -3,11 +3,18 @@
 import { getClientSession } from "@/lib/clientSession";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Wallet, ShieldAlert, DollarSign, ArrowUpRight, ArrowDownRight, RefreshCw, ArrowLeft } from "lucide-react";
+import { Wallet, ShieldAlert, DollarSign, ArrowUpRight, RefreshCw, ArrowLeft, Receipt } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { toast } from "sonner";
 
 type WalletRecord = {
@@ -20,11 +27,32 @@ type WalletRecord = {
   lastUpdated: string;
 };
 
+type WalletTransaction = {
+  id: number;
+  amount: number;
+  currency: string;
+  method: string;
+  referenceId: string;
+  status: string;
+  notes?: string | null;
+  createdAt: string;
+  plan?: {
+    id: number;
+    name: string;
+    code: string;
+  };
+};
+
 export default function SaasWalletsPage() {
   const [wallets, setWallets] = useState<WalletRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [mounted, setMounted] = useState(false);
+
+  // Transactions modal state
+  const [selectedWallet, setSelectedWallet] = useState<WalletRecord | null>(null);
+  const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
+  const [loadingTx, setLoadingTx] = useState(false);
 
   useEffect(() => {
     setMounted(true);
@@ -44,7 +72,7 @@ export default function SaasWalletsPage() {
           const approvedProofs = org.paymentProofs || [];
           const balance = approvedProofs
             .filter((p: any) => p.status === "approved")
-            .reduce((sum: number, p: any) => sum + p.amount, 0);
+            .reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0);
 
           return {
             id: org.id,
@@ -72,6 +100,39 @@ export default function SaasWalletsPage() {
       loadWallets();
     }
   }, [isSuperAdmin]);
+
+  const openTransactionsDialog = async (wallet: WalletRecord) => {
+    setSelectedWallet(wallet);
+    setLoadingTx(true);
+    try {
+      const res = await fetch("/api/saas/payment-proofs");
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.proofs)) {
+        const orgTx = data.proofs
+          .filter((p: any) => p.organization?.id === wallet.id || p.organizationId === wallet.id)
+          .map((p: any) => ({
+            id: p.id,
+            amount: Number(p.amount || 0),
+            currency: p.currency || wallet.currency || "USD",
+            method: p.method || "MANUAL",
+            referenceId: p.referenceId || "—",
+            status: p.status || "pending",
+            notes: p.notes ?? null,
+            createdAt: p.createdAt,
+            plan: p.plan,
+          }));
+        setTransactions(orgTx);
+      } else {
+        setTransactions([]);
+        toast.error(data.error || "Failed to load transactions");
+      }
+    } catch {
+      setTransactions([]);
+      toast.error("Failed to load wallet transactions");
+    } finally {
+      setLoadingTx(false);
+    }
+  };
 
   if (!mounted) {
     return (
@@ -187,7 +248,11 @@ export default function SaasWalletsPage() {
                     ${wallet.balance.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                   </TableCell>
                   <TableCell className="text-right">
-                    <Button variant="outline" size="sm" onClick={() => toast.info(`Viewing transactions for ${wallet.orgName}`)}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openTransactionsDialog(wallet)}
+                    >
                       Transactions
                     </Button>
                   </TableCell>
@@ -197,6 +262,110 @@ export default function SaasWalletsPage() {
           </Table>
         </CardContent>
       </Card>
+
+      {/* Wallet Transactions Dialog */}
+      <Dialog open={!!selectedWallet} onOpenChange={(open) => !open && setSelectedWallet(null)}>
+        <DialogContent className="sm:max-w-3xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Receipt className="h-5 w-5 text-indigo-600" />
+              Wallet Transactions — {selectedWallet?.orgName}
+            </DialogTitle>
+            <DialogDescription>
+              Payment proofs and credit ledger history for <code>{selectedWallet?.slug}</code>.
+            </DialogDescription>
+          </DialogHeader>
+
+          {loadingTx ? (
+            <div className="py-10 text-center text-sm text-muted-foreground">
+              Loading transactions...
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="grid grid-cols-3 gap-3">
+                <div className="rounded-lg border bg-muted/30 p-3">
+                  <span className="text-xs text-muted-foreground block">Approved Total</span>
+                  <span className="text-lg font-bold">
+                    $
+                    {transactions
+                      .filter((t) => t.status === "approved")
+                      .reduce((s, t) => s + t.amount, 0)
+                      .toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+                <div className="rounded-lg border bg-muted/30 p-3">
+                  <span className="text-xs text-muted-foreground block">Pending Total</span>
+                  <span className="text-lg font-bold">
+                    $
+                    {transactions
+                      .filter((t) => t.status === "pending")
+                      .reduce((s, t) => s + t.amount, 0)
+                      .toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+                <div className="rounded-lg border bg-muted/30 p-3">
+                  <span className="text-xs text-muted-foreground block">Total Records</span>
+                  <span className="text-lg font-bold">{transactions.length}</span>
+                </div>
+              </div>
+
+              <div className="border rounded-lg overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Plan</TableHead>
+                      <TableHead>Method</TableHead>
+                      <TableHead>Reference</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="text-right">Amount</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {transactions.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
+                          No transactions recorded for this organization yet.
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      transactions.map((tx) => (
+                        <TableRow key={tx.id}>
+                          <TableCell className="whitespace-nowrap">
+                            {new Date(tx.createdAt).toLocaleDateString()}
+                          </TableCell>
+                          <TableCell className="font-medium">
+                            {tx.plan?.name || "Subscription"}
+                          </TableCell>
+                          <TableCell className="text-xs uppercase">{tx.method}</TableCell>
+                          <TableCell className="text-xs font-mono">{tx.referenceId}</TableCell>
+                          <TableCell>
+                            <Badge
+                              variant={
+                                tx.status === "approved"
+                                  ? "default"
+                                  : tx.status === "rejected"
+                                    ? "destructive"
+                                    : "secondary"
+                              }
+                              className="capitalize"
+                            >
+                              {tx.status}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-right font-semibold whitespace-nowrap">
+                            {tx.currency} {tx.amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
