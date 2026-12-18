@@ -1,6 +1,11 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import {
+  findCuratedByPostal,
+  searchCuratedByCity,
+  type CityPostalEntry,
+} from "@/lib/postalCodes";
 import Link from "next/link";
 import Image from "next/image";
 import { Input } from "@/components/ui/input";
@@ -165,21 +170,156 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
   const [publicResultsTab, setPublicResultsTab] = useState<"all" | "express" | "standard" | "economy">("express");
   const [infoModalOpen, setInfoModalOpen] = useState(false);
 
+  const [originSuggestions, setOriginSuggestions] = useState<CityPostalEntry[]>([]);
+  const [destSuggestions, setDestSuggestions] = useState<CityPostalEntry[]>([]);
+  const [openCityDropdown, setOpenCityDropdown] = useState<"origin" | "destination" | null>(null);
+  const originCityRef = useRef<HTMLDivElement>(null);
+  const destCityRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        originCityRef.current &&
+        !originCityRef.current.contains(target) &&
+        destCityRef.current &&
+        !destCityRef.current.contains(target)
+      ) {
+        setOpenCityDropdown(null);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
   useEffect(() => {
     const allCountries = Country.getAllCountries();
     setCountries(allCountries);
   }, []);
+
+  const getIsoForCountryName = (name: string) =>
+    countries.find((c) => c.name === name)?.isoCode || "";
+
+  // Fetch city + postal suggestions when typing or focusing City
+  useEffect(() => {
+    const iso = getIsoForCountryName(form.origin);
+    if (!iso) {
+      setOriginSuggestions([]);
+      return;
+    }
+    const instant = searchCuratedByCity(iso, form.originCity);
+    setOriginSuggestions(instant);
+
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/locations/postal-lookup?country=${encodeURIComponent(iso)}&city=${encodeURIComponent(form.originCity)}`
+        );
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.results)) setOriginSuggestions(data.results);
+        }
+      } catch {
+        // Keep instant curated suggestions
+      }
+    }, 220);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.origin, form.originCity, countries]);
+
+  useEffect(() => {
+    const iso = getIsoForCountryName(form.destination);
+    if (!iso) {
+      setDestSuggestions([]);
+      return;
+    }
+    const instant = searchCuratedByCity(iso, form.destinationCity);
+    setDestSuggestions(instant);
+
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/locations/postal-lookup?country=${encodeURIComponent(iso)}&city=${encodeURIComponent(form.destinationCity)}`
+        );
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.results)) setDestSuggestions(data.results);
+        }
+      } catch {
+        // Keep instant curated suggestions
+      }
+    }, 220);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.destination, form.destinationCity, countries]);
+
+  // Reverse lookup: when Postal Code is entered, auto-select matching City
+  const lookupCityByPostal = (side: "origin" | "destination", postalValue: string) => {
+    const countryName = side === "origin" ? form.origin : form.destination;
+    const iso = getIsoForCountryName(countryName);
+    const trimmed = postalValue.trim();
+    if (!iso || trimmed.length < 3) return;
+
+    const curated = findCuratedByPostal(iso, trimmed);
+    const exactCurated = curated.find(
+      (c) => c.postalCode.toLowerCase() === trimmed.toLowerCase()
+    );
+    if (exactCurated) {
+      setForm((prev) => ({
+        ...prev,
+        [side === "origin" ? "originCity" : "destinationCity"]: exactCurated.city,
+      }));
+      return;
+    }
+
+    fetch(
+      `/api/locations/postal-lookup?country=${encodeURIComponent(iso)}&postalCode=${encodeURIComponent(trimmed)}`
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const first = data?.results?.[0];
+        if (first?.city) {
+          setForm((prev) => ({
+            ...prev,
+            [side === "origin" ? "originCity" : "destinationCity"]: first.city,
+          }));
+        }
+      })
+      .catch(() => {});
+  };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value =
       e.target.type === "number"
         ? Math.max(0, Number(e.target.value)).toString()
         : e.target.value;
-    setForm({ ...form, [e.target.name]: value });
+    setForm((prev) => ({ ...prev, [e.target.name]: value }));
+    if (e.target.name === "originZip") {
+      lookupCityByPostal("origin", value);
+    } else if (e.target.name === "destinationZip") {
+      lookupCityByPostal("destination", value);
+    }
   };
 
   const handleSelect = (value: string, field: string) => {
-    setForm({ ...form, [field]: value });
+    if (field === "origin") {
+      setForm((prev) => ({ ...prev, origin: value, originCity: "", originZip: "" }));
+    } else if (field === "destination") {
+      setForm((prev) => ({ ...prev, destination: value, destinationCity: "", destinationZip: "" }));
+    } else {
+      setForm((prev) => ({ ...prev, [field]: value }));
+    }
+  };
+
+  const handleSelectCitySuggestion = (side: "origin" | "destination", entry: CityPostalEntry) => {
+    setForm((prev) => ({
+      ...prev,
+      [side === "origin" ? "originCity" : "destinationCity"]: entry.city,
+      ...(entry.postalCode
+        ? { [side === "origin" ? "originZip" : "destinationZip"]: entry.postalCode }
+        : {}),
+    }));
+    setOpenCityDropdown(null);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -319,28 +459,54 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
 
             {/* City & Postal Code */}
             <div className="grid grid-cols-[1.35fr_1fr] gap-3">
-              <div
-                className={`relative rounded-lg border bg-white dark:bg-slate-950 px-3 py-1.5 transition-colors ${
-                  form.originCity.trim()
-                    ? "border-[#5C8D3E] dark:border-emerald-500"
-                    : "border-slate-300 dark:border-slate-700 focus-within:border-slate-500"
-                }`}
-              >
-                <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
-                  City <span className="text-[#D40511]">*</span>
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    name="originCity"
-                    value={form.originCity}
-                    onChange={handleChange}
-                    onKeyDown={handleKeyDown}
-                    placeholder="City"
-                    className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
-                  />
-                  {form.originCity.trim() && <GreenCheckIcon />}
+              <div ref={originCityRef} className="relative">
+                <div
+                  className={`relative rounded-lg border bg-white dark:bg-slate-950 px-3 py-1.5 transition-colors ${
+                    openCityDropdown === "origin"
+                      ? "border-[#0057FF] ring-1 ring-[#0057FF]/30"
+                      : form.originCity.trim()
+                      ? "border-[#5C8D3E] dark:border-emerald-500"
+                      : "border-slate-300 dark:border-slate-700 focus-within:border-slate-500"
+                  }`}
+                >
+                  <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
+                    City <span className="text-[#D40511]">*</span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      name="originCity"
+                      value={form.originCity}
+                      onFocus={() => setOpenCityDropdown("origin")}
+                      onChange={(e) => {
+                        handleChange(e);
+                        setOpenCityDropdown("origin");
+                      }}
+                      onKeyDown={handleKeyDown}
+                      autoComplete="off"
+                      placeholder="City"
+                      className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
+                    />
+                    {form.originCity.trim() && <GreenCheckIcon />}
+                  </div>
                 </div>
+                {openCityDropdown === "origin" && originSuggestions.length > 0 && (
+                  <div className="absolute left-0 right-0 top-full mt-0.5 z-50 rounded-b-lg border border-slate-800 dark:border-slate-600 bg-white dark:bg-slate-900 shadow-lg max-h-56 overflow-y-auto">
+                    {originSuggestions.map((entry, idx) => (
+                      <button
+                        key={`${entry.city}-${entry.postalCode}-${idx}`}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          handleSelectCitySuggestion("origin", entry);
+                        }}
+                        className="w-full text-left px-3 py-2 text-sm text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                      >
+                        {entry.postalCode ? `${entry.city}, ${entry.postalCode}` : entry.city}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
               <div
                 className={`relative rounded-lg border bg-white dark:bg-slate-950 px-3 py-1.5 transition-colors ${
@@ -412,31 +578,57 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
 
             {/* City & Postal Code */}
             <div className="grid grid-cols-[1.35fr_1fr] gap-3">
-              <div
-                className={`rounded-lg border px-3 py-1.5 transition-colors ${
-                  !form.destination
-                    ? "border-transparent bg-slate-100 dark:bg-slate-800/70"
-                    : form.destinationCity.trim()
-                    ? "border-[#5C8D3E] dark:border-emerald-500 bg-white dark:bg-slate-950"
-                    : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-within:border-slate-500"
-                }`}
-              >
-                <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
-                  City <span className="text-[#D40511]">*</span>
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    name="destinationCity"
-                    value={form.destinationCity}
-                    onChange={handleChange}
-                    onKeyDown={handleKeyDown}
-                    disabled={!form.destination}
-                    placeholder="City"
-                    className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed"
-                  />
-                  {form.destination && form.destinationCity.trim() && <GreenCheckIcon />}
+              <div ref={destCityRef} className="relative">
+                <div
+                  className={`rounded-lg border px-3 py-1.5 transition-colors ${
+                    !form.destination
+                      ? "border-transparent bg-slate-100 dark:bg-slate-800/70"
+                      : openCityDropdown === "destination"
+                      ? "border-[#0057FF] ring-1 ring-[#0057FF]/30 bg-white dark:bg-slate-950"
+                      : form.destinationCity.trim()
+                      ? "border-[#5C8D3E] dark:border-emerald-500 bg-white dark:bg-slate-950"
+                      : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-within:border-slate-500"
+                  }`}
+                >
+                  <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
+                    City <span className="text-[#D40511]">*</span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      name="destinationCity"
+                      value={form.destinationCity}
+                      onFocus={() => form.destination && setOpenCityDropdown("destination")}
+                      onChange={(e) => {
+                        handleChange(e);
+                        if (form.destination) setOpenCityDropdown("destination");
+                      }}
+                      onKeyDown={handleKeyDown}
+                      disabled={!form.destination}
+                      autoComplete="off"
+                      placeholder="City"
+                      className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed"
+                    />
+                    {form.destination && form.destinationCity.trim() && <GreenCheckIcon />}
+                  </div>
                 </div>
+                {form.destination && openCityDropdown === "destination" && destSuggestions.length > 0 && (
+                  <div className="absolute left-0 right-0 top-full mt-0.5 z-50 rounded-b-lg border border-slate-800 dark:border-slate-600 bg-white dark:bg-slate-900 shadow-lg max-h-56 overflow-y-auto">
+                    {destSuggestions.map((entry, idx) => (
+                      <button
+                        key={`${entry.city}-${entry.postalCode}-${idx}`}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          handleSelectCitySuggestion("destination", entry);
+                        }}
+                        className="w-full text-left px-3 py-2 text-sm text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                      >
+                        {entry.postalCode ? `${entry.city}, ${entry.postalCode}` : entry.city}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
               <div
                 className={`rounded-lg border px-3 py-1.5 transition-colors ${
