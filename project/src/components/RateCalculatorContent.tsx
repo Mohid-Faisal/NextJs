@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Country } from "country-state-city";
-import { Plane, Info, Printer, Clock, Home, Truck, PackageSearch, Shield, AlertTriangle, ArrowRight, Mail, Package, FileText, CheckCircle2 } from "lucide-react";
+import { Plane, Info, Printer, Clock, Home, Truck, PackageSearch, Shield, AlertTriangle, ArrowRight, Mail, Package, FileText, Check } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import {
@@ -270,8 +270,11 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
     }
   };
 
-  const originCountryObj = countries.find((c) => c.name === form.origin);
-  const destCountryObj = countries.find((c) => c.name === form.destination);
+  const GreenCheckIcon = () => (
+    <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#4B7F2C] text-white shrink-0">
+      <Check className="h-2.5 w-2.5 stroke-[3]" />
+    </span>
+  );
 
   const renderRouteSelectorCard = () => (
     <div className="space-y-4">
@@ -295,13 +298,10 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
               <Select onValueChange={(value) => handleSelect(value, "origin")} value={form.origin}>
                 <SelectTrigger className="w-full h-9 border-0 shadow-none focus:ring-0 bg-transparent px-3 pb-1.5 pt-0.5 text-sm font-medium text-slate-900 dark:text-white [&>svg]:hidden">
                   <div className="flex items-center justify-between w-full gap-2">
-                    <div className="flex items-center gap-2 truncate">
-                      {originCountryObj && <FlagIcon country={originCountryObj} className="w-6 h-4 object-cover rounded-[2px] border border-slate-200 shrink-0" />}
+                    <div className="truncate">
                       <SelectValue placeholder="Country or Territory" />
                     </div>
-                    {form.origin && (
-                      <CheckCircle2 className="w-4 h-4 text-[#5C8D3E] dark:text-emerald-400 shrink-0" />
-                    )}
+                    {form.origin && <GreenCheckIcon />}
                   </div>
                 </SelectTrigger>
                 <SelectContent className="max-h-60">
@@ -319,33 +319,51 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
 
             {/* City & Postal Code */}
             <div className="grid grid-cols-[1.35fr_1fr] gap-3">
-              <div className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 focus-within:border-slate-500 transition-colors">
+              <div
+                className={`relative rounded-lg border bg-white dark:bg-slate-950 px-3 py-1.5 transition-colors ${
+                  form.originCity.trim()
+                    ? "border-[#5C8D3E] dark:border-emerald-500"
+                    : "border-slate-300 dark:border-slate-700 focus-within:border-slate-500"
+                }`}
+              >
                 <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
                   City <span className="text-[#D40511]">*</span>
                 </label>
-                <input
-                  type="text"
-                  name="originCity"
-                  value={form.originCity}
-                  onChange={handleChange}
-                  onKeyDown={handleKeyDown}
-                  placeholder="City"
-                  className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    name="originCity"
+                    value={form.originCity}
+                    onChange={handleChange}
+                    onKeyDown={handleKeyDown}
+                    placeholder="City"
+                    className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
+                  />
+                  {form.originCity.trim() && <GreenCheckIcon />}
+                </div>
               </div>
-              <div className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 focus-within:border-slate-500 transition-colors">
+              <div
+                className={`relative rounded-lg border bg-white dark:bg-slate-950 px-3 py-1.5 transition-colors ${
+                  form.originZip.trim()
+                    ? "border-[#5C8D3E] dark:border-emerald-500"
+                    : "border-slate-300 dark:border-slate-700 focus-within:border-slate-500"
+                }`}
+              >
                 <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
                   Postal Code <span className="text-[#D40511]">*</span>
                 </label>
-                <input
-                  type="text"
-                  name="originZip"
-                  value={form.originZip}
-                  onChange={handleChange}
-                  onKeyDown={handleKeyDown}
-                  placeholder="Postal Code"
-                  className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    name="originZip"
+                    value={form.originZip}
+                    onChange={handleChange}
+                    onKeyDown={handleKeyDown}
+                    placeholder="Postal Code"
+                    className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
+                  />
+                  {form.originZip.trim() && <GreenCheckIcon />}
+                </div>
               </div>
             </div>
           </div>
@@ -373,13 +391,10 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
               <Select onValueChange={(value) => handleSelect(value, "destination")} value={form.destination}>
                 <SelectTrigger className="w-full h-9 border-0 shadow-none focus:ring-0 bg-transparent px-3 pb-1.5 pt-0.5 text-sm font-medium text-slate-900 dark:text-white [&>svg]:hidden">
                   <div className="flex items-center justify-between w-full gap-2">
-                    <div className="flex items-center gap-2 truncate">
-                      {destCountryObj && <FlagIcon country={destCountryObj} className="w-6 h-4 object-cover rounded-[2px] border border-slate-200 shrink-0" />}
+                    <div className="truncate">
                       <SelectValue placeholder="Country or Territory" />
                     </div>
-                    {form.destination && (
-                      <CheckCircle2 className="w-4 h-4 text-[#5C8D3E] dark:text-emerald-400 shrink-0" />
-                    )}
+                    {form.destination && <GreenCheckIcon />}
                   </div>
                 </SelectTrigger>
                 <SelectContent className="max-h-60">
@@ -399,45 +414,55 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
             <div className="grid grid-cols-[1.35fr_1fr] gap-3">
               <div
                 className={`rounded-lg border px-3 py-1.5 transition-colors ${
-                  form.destination
-                    ? "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-within:border-slate-500"
-                    : "border-transparent bg-slate-100 dark:bg-slate-800/70"
+                  !form.destination
+                    ? "border-transparent bg-slate-100 dark:bg-slate-800/70"
+                    : form.destinationCity.trim()
+                    ? "border-[#5C8D3E] dark:border-emerald-500 bg-white dark:bg-slate-950"
+                    : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-within:border-slate-500"
                 }`}
               >
                 <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
                   City <span className="text-[#D40511]">*</span>
                 </label>
-                <input
-                  type="text"
-                  name="destinationCity"
-                  value={form.destinationCity}
-                  onChange={handleChange}
-                  onKeyDown={handleKeyDown}
-                  disabled={!form.destination}
-                  placeholder="City"
-                  className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed"
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    name="destinationCity"
+                    value={form.destinationCity}
+                    onChange={handleChange}
+                    onKeyDown={handleKeyDown}
+                    disabled={!form.destination}
+                    placeholder="City"
+                    className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed"
+                  />
+                  {form.destination && form.destinationCity.trim() && <GreenCheckIcon />}
+                </div>
               </div>
               <div
                 className={`rounded-lg border px-3 py-1.5 transition-colors ${
-                  form.destination
-                    ? "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-within:border-slate-500"
-                    : "border-transparent bg-slate-100 dark:bg-slate-800/70"
+                  !form.destination
+                    ? "border-transparent bg-slate-100 dark:bg-slate-800/70"
+                    : form.destinationZip.trim()
+                    ? "border-[#5C8D3E] dark:border-emerald-500 bg-white dark:bg-slate-950"
+                    : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-within:border-slate-500"
                 }`}
               >
                 <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
                   Postal Code <span className="text-[#D40511]">*</span>
                 </label>
-                <input
-                  type="text"
-                  name="destinationZip"
-                  value={form.destinationZip}
-                  onChange={handleChange}
-                  onKeyDown={handleKeyDown}
-                  disabled={!form.destination}
-                  placeholder="Postal Code"
-                  className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed"
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    name="destinationZip"
+                    value={form.destinationZip}
+                    onChange={handleChange}
+                    onKeyDown={handleKeyDown}
+                    disabled={!form.destination}
+                    placeholder="Postal Code"
+                    className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed"
+                  />
+                  {form.destination && form.destinationZip.trim() && <GreenCheckIcon />}
+                </div>
               </div>
             </div>
 
