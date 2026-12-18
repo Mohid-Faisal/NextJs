@@ -426,35 +426,33 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
 
             {/* Country or Territory * */}
             <div
-              className={`relative rounded-lg border bg-white dark:bg-slate-950 transition-colors ${
+              className={`relative rounded-lg border bg-white dark:bg-slate-950 px-3 py-1.5 transition-colors ${
                 form.origin
                   ? "border-[#5C8D3E] dark:border-emerald-500"
                   : "border-slate-300 dark:border-slate-700"
               }`}
             >
-              <span className="block px-3 pt-2 text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none">
+              <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
                 Country or Territory <span className="text-[#D40511]">*</span>
               </span>
-              <Select onValueChange={(value) => handleSelect(value, "origin")} value={form.origin}>
-                <SelectTrigger className="w-full h-9 border-0 shadow-none focus:ring-0 bg-transparent px-3 pb-1.5 pt-0.5 text-sm font-medium text-slate-900 dark:text-white [&>svg]:hidden">
-                  <div className="flex items-center justify-between w-full gap-2">
-                    <div className="truncate">
-                      <SelectValue placeholder="Country or Territory" />
-                    </div>
-                    {form.origin && <GreenCheckIcon />}
-                  </div>
-                </SelectTrigger>
-                <SelectContent className="max-h-60">
-                  {countries.map((country) => (
-                    <SelectItem key={country.isoCode} value={country.name} className="text-sm">
-                      <span className="flex items-center gap-2">
-                        <FlagIcon country={country} />
-                        <span>{country.name}</span>
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <div className="flex items-center justify-between gap-2">
+                <Select onValueChange={(value) => handleSelect(value, "origin")} value={form.origin}>
+                  <SelectTrigger className="w-full h-auto min-h-0 border-0 shadow-none ring-0 focus:ring-0 focus-visible:ring-0 focus-visible:border-transparent outline-none bg-transparent p-0 text-sm font-medium text-slate-900 dark:text-white [&>svg]:hidden">
+                    <SelectValue placeholder="Country or Territory" />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-60">
+                    {countries.map((country) => (
+                      <SelectItem key={country.isoCode} value={country.name} className="text-sm">
+                        <span className="flex items-center gap-2">
+                          <FlagIcon country={country} />
+                          <span>{country.name}</span>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {form.origin && <GreenCheckIcon />}
+              </div>
             </div>
 
             {/* City & Postal Code */}
@@ -545,35 +543,33 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
 
             {/* Country or Territory * */}
             <div
-              className={`relative rounded-lg border bg-white dark:bg-slate-950 transition-colors ${
+              className={`relative rounded-lg border bg-white dark:bg-slate-950 px-3 py-1.5 transition-colors ${
                 form.destination
                   ? "border-[#5C8D3E] dark:border-emerald-500"
                   : "border-slate-300 dark:border-slate-700"
               }`}
             >
-              <span className="block px-3 pt-2 text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none">
+              <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
                 Country or Territory <span className="text-[#D40511]">*</span>
               </span>
-              <Select onValueChange={(value) => handleSelect(value, "destination")} value={form.destination}>
-                <SelectTrigger className="w-full h-9 border-0 shadow-none focus:ring-0 bg-transparent px-3 pb-1.5 pt-0.5 text-sm font-medium text-slate-900 dark:text-white [&>svg]:hidden">
-                  <div className="flex items-center justify-between w-full gap-2">
-                    <div className="truncate">
-                      <SelectValue placeholder="Country or Territory" />
-                    </div>
-                    {form.destination && <GreenCheckIcon />}
-                  </div>
-                </SelectTrigger>
-                <SelectContent className="max-h-60">
-                  {countries.map((country) => (
-                    <SelectItem key={country.isoCode} value={country.name} className="text-sm">
-                      <span className="flex items-center gap-2">
-                        <FlagIcon country={country} />
-                        <span>{country.name}</span>
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <div className="flex items-center justify-between gap-2">
+                <Select onValueChange={(value) => handleSelect(value, "destination")} value={form.destination}>
+                  <SelectTrigger className="w-full h-auto min-h-0 border-0 shadow-none ring-0 focus:ring-0 focus-visible:ring-0 focus-visible:border-transparent outline-none bg-transparent p-0 text-sm font-medium text-slate-900 dark:text-white [&>svg]:hidden">
+                    <SelectValue placeholder="Country or Territory" />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-60">
+                    {countries.map((country) => (
+                      <SelectItem key={country.isoCode} value={country.name} className="text-sm">
+                        <span className="flex items-center gap-2">
+                          <FlagIcon country={country} />
+                          <span>{country.name}</span>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {form.destination && <GreenCheckIcon />}
+              </div>
             </div>
 
             {/* City & Postal Code */}
