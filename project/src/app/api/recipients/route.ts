@@ -68,6 +68,30 @@ export async function GET(req: Request) {
     prisma.recipients.count({ where: { ...where, isRemoteArea: true } }),
   ]);
 
-//   console.log("customers",customers);
-  return NextResponse.json({ recipients, total, remoteTotal });
+  const companyNames = recipients
+    .map((r) => r.CompanyName)
+    .filter((name): name is string => typeof name === "string" && name.length > 0);
+
+  const shipmentCounts = companyNames.length > 0
+    ? await prisma.shipment.groupBy({
+        by: ["recipientName"],
+        where: orgWhere(session, {
+          recipientName: { in: companyNames },
+        }),
+        _count: { _all: true },
+      })
+    : [];
+
+  const countByRecipient = new Map<string, number>(
+    shipmentCounts
+      .filter((row): row is typeof row & { recipientName: string } => typeof row.recipientName === "string")
+      .map((row) => [row.recipientName, row._count._all])
+  );
+
+  const recipientsWithCounts = recipients.map((recipient) => ({
+    ...recipient,
+    sentCount: (recipient.CompanyName && countByRecipient.get(recipient.CompanyName)) || 0,
+  }));
+
+  return NextResponse.json({ recipients: recipientsWithCounts, total, remoteTotal });
 }

@@ -13,7 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Plus, EllipsisVertical, Eye, Search, ArrowUpDown, ArrowUp, ArrowDown, Printer, FileText, Table, Upload, Check, User, Download, RefreshCw } from "lucide-react";
+import { Plus, EllipsisVertical, Eye, Search, ArrowUpDown, ArrowUp, ArrowDown, Printer, FileText, Table, Upload, Check, User, Download, RefreshCw, Send } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Country as country } from "country-state-city";
@@ -37,6 +37,7 @@ const recipientColumns: ColumnOption[] = [
   { id: "Phone", label: "Phone" },
   { id: "City", label: "City" },
   { id: "Country", label: "Country" },
+  { id: "sentCount", label: "Sent" },
   { id: "actions", label: "Actions" },
 ];
 
@@ -56,6 +57,7 @@ export default function RecipientsPage() {
     Phone: true,
     City: true,
     Country: true,
+    sentCount: true,
     actions: true,
   });
 
@@ -607,6 +609,11 @@ export default function RecipientsPage() {
                       </button>
                     </th>
                   )}
+                  {visibleColumns.sentCount !== false && (
+                    <th className="px-2 sm:px-3 lg:px-4 py-2 text-left">
+                      Sent
+                    </th>
+                  )}
                   {visibleColumns.actions !== false && (
                     <th className="px-2 sm:px-3 lg:px-4 py-2 text-left">
                       <span className="hidden sm:inline">Action</span>
@@ -684,6 +691,14 @@ export default function RecipientsPage() {
                         <td className="px-2 sm:px-3 lg:px-4 py-2 sm:py-3">
                           <span className="hidden sm:inline">{country.getCountryByCode(recipient.Country)?.name}</span>
                           <span className="sm:hidden">{country.getCountryByCode(recipient.Country)?.name?.substring(0, 10)}...</span>
+                        </td>
+                      )}
+                      {visibleColumns.sentCount !== false && (
+                        <td className="px-2 sm:px-3 lg:px-4 py-2 sm:py-3 whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border border-blue-200/80 dark:border-blue-800/60 tabular-nums">
+                            <Send className="w-3 h-3" />
+                            {(recipient as any).sentCount ?? 0}
+                          </span>
                         </td>
                       )}
                       {visibleColumns.actions !== false && (
