@@ -1,0 +1,530 @@
+"use client";
+
+import { useState, useEffect, useRef } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Search,
+  Check,
+  AlertTriangle,
+  CheckCircle2,
+  MapPin,
+  RotateCcw,
+  Building2,
+} from "lucide-react";
+import { toast } from "sonner";
+import { motion, AnimatePresence } from "framer-motion";
+import { Country } from "country-state-city";
+import {
+  findCuratedByPostal,
+  searchCuratedByCity,
+  type CityPostalEntry,
+} from "@/lib/postalCodes";
+import { useTopLoader } from "@/hooks/useTopLoader";
+
+function FlagIcon({
+  country,
+  className,
+}: {
+  country: { isoCode?: string; name?: string };
+  className?: string;
+}) {
+  if (!country?.isoCode) return null;
+  const code = country.isoCode.toLowerCase();
+  return (
+    <img
+      src={`https://flagcdn.com/w40/${code}.png`}
+      srcSet={`https://flagcdn.com/w80/${code}.png 2x`}
+      alt={country.name || code}
+      className={className ?? "w-5 h-3.5 object-cover rounded-sm inline-block"}
+      loading="lazy"
+    />
+  );
+}
+
+function GreenCheckIcon() {
+  return (
+    <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#4B7F2C] text-white shrink-0">
+      <Check className="h-2.5 w-2.5 stroke-[3]" />
+    </span>
+  );
+}
+
+interface RemoteAreaLookupContentProps {
+  publicView?: boolean;
+}
+
+export default function RemoteAreaLookupContent({
+  publicView = false,
+}: RemoteAreaLookupContentProps) {
+  const countries = Country.getAllCountries();
+  const [country, setCountry] = useState<string>("");
+  const [city, setCity] = useState<string>("");
+  const [zipCode, setZipCode] = useState<string>("");
+  const [isSearching, setIsSearching] = useState(false);
+  const [result, setResult] = useState<{
+    isRemote: boolean;
+    companies?: Array<{ company: string; area: any }>;
+  } | null>(null);
+
+  const [citySuggestions, setCitySuggestions] = useState<CityPostalEntry[]>([]);
+  const [openCityDropdown, setOpenCityDropdown] = useState(false);
+  const cityBoxRef = useRef<HTMLDivElement>(null);
+
+  useTopLoader(!publicView && isSearching);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (cityBoxRef.current && !cityBoxRef.current.contains(e.target as Node)) {
+        setOpenCityDropdown(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  // Forward lookup: City -> City + Postal Code dropdown
+  useEffect(() => {
+    if (!country) {
+      setCitySuggestions([]);
+      return;
+    }
+    const instant = searchCuratedByCity(country, city);
+    setCitySuggestions(instant);
+
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/locations/postal-lookup?country=${encodeURIComponent(country)}&city=${encodeURIComponent(city)}`
+        );
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.results)) setCitySuggestions(data.results);
+        }
+      } catch {
+        // Keep instant curated suggestions
+      }
+    }, 220);
+
+    return () => clearTimeout(timer);
+  }, [country, city]);
+
+  // Reverse lookup: Postal Code -> City auto-fill
+  const lookupCityByPostal = (postalValue: string) => {
+    const trimmed = postalValue.trim();
+    if (!country || trimmed.length < 3) return;
+
+    const curated = findCuratedByPostal(country, trimmed);
+    const exactCurated = curated.find(
+      (c) => c.postalCode.toLowerCase() === trimmed.toLowerCase()
+    );
+    if (exactCurated) {
+      setCity(exactCurated.city);
+      return;
+    }
+
+    fetch(
+      `/api/locations/postal-lookup?country=${encodeURIComponent(country)}&postalCode=${encodeURIComponent(trimmed)}`
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const first = data?.results?.[0];
+        if (first?.city) {
+          setCity(first.city);
+        }
+      })
+      .catch(() => {});
+  };
+
+  const handleSearch = async () => {
+    if (!country) {
+      toast.error("Please select a country or territory");
+      return;
+    }
+    if (!zipCode.trim() && !city.trim()) {
+      toast.error("Please enter a city or postal code");
+      return;
+    }
+
+    setIsSearching(true);
+    setResult(null);
+
+    try {
+      const response = await fetch("/api/remote-areas");
+      const data = await response.json();
+
+      if (data.success && data.data) {
+        const selectedCountry = countries.find((c) => c.isoCode === country);
+        const searchCountryName = (selectedCountry?.name || country).toLowerCase();
+        const searchCountryCodeLower = country.toLowerCase();
+
+        let matchingAreas = data.data.filter((area: any) => {
+          const areaCountry = (area.country?.toLowerCase() || "").trim();
+          const areaIataCode = (area.iataCode?.toLowerCase() || "").trim();
+          return (
+            areaCountry === searchCountryCodeLower ||
+            areaCountry === searchCountryName ||
+            areaIataCode === searchCountryCodeLower ||
+            areaCountry.includes(searchCountryName) ||
+            searchCountryName.includes(areaCountry)
+          );
+        });
+
+        if (matchingAreas.length === 0) {
+          matchingAreas = data.data.filter(
+            (area: any) => (area.iataCode?.toLowerCase() || "").trim() === searchCountryCodeLower
+          );
+        }
+
+        const matchedAreas: Array<{ company: string; area: any }> = [];
+        const addMatch = (area: any) => {
+          if (!matchedAreas.some((m) => m.company === area.company && m.area.id === area.id)) {
+            matchedAreas.push({ company: area.company, area });
+          }
+        };
+
+        const zipTrimmed = zipCode.trim();
+        if (zipTrimmed) {
+          const zipNumber = parseFloat(zipTrimmed);
+          if (!isNaN(zipNumber)) {
+            matchingAreas.forEach((area: any) => {
+              const low = parseFloat(String(area.low || "").trim());
+              const high = parseFloat(String(area.high || "").trim());
+              let inRange = false;
+              if (!isNaN(low) && !isNaN(high)) {
+                inRange = zipNumber >= low && zipNumber <= high;
+              } else if (!isNaN(low) && isNaN(high)) {
+                inRange = zipNumber === low;
+              } else if (isNaN(low) && !isNaN(high)) {
+                inRange = zipNumber === high;
+              }
+              if (inRange) addMatch(area);
+            });
+          }
+          matchingAreas.forEach((area: any) => {
+            const lowStr = String(area.low || "").trim().toLowerCase();
+            const highStr = String(area.high || "").trim().toLowerCase();
+            const q = zipTrimmed.toLowerCase();
+            if (lowStr.includes(q) || highStr.includes(q)) {
+              addMatch(area);
+            }
+          });
+        }
+
+        const cityTrimmed = city.trim().toLowerCase();
+        if (cityTrimmed) {
+          matchingAreas.forEach((area: any) => {
+            const areaCity = (area.city?.toLowerCase() || "").trim();
+            if (areaCity && (areaCity.includes(cityTrimmed) || cityTrimmed.includes(areaCity))) {
+              addMatch(area);
+            }
+          });
+        }
+
+        // Deduplicate by company so each carrier appears once with its match
+        const uniqueCompanies = Array.from(
+          new Map(matchedAreas.map((m) => [m.company, m])).values()
+        );
+
+        setResult({
+          isRemote: uniqueCompanies.length > 0,
+          companies: uniqueCompanies,
+        });
+      } else {
+        toast.error(data.error || "Failed to fetch remote areas");
+      }
+    } catch (error) {
+      console.error("Error searching remote areas:", error);
+      toast.error("An error occurred while searching");
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  const handleReset = () => {
+    setCountry("");
+    setZipCode("");
+    setCity("");
+    setResult(null);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      handleSearch();
+    }
+  };
+
+  const hasInputs = Boolean(country || city || zipCode || result !== null);
+
+  return (
+    <div className="space-y-5">
+      {/* Main Lookup Card */}
+      <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700/80 shadow-[0_6px_24px_-6px_rgba(15,23,42,0.12)] p-5 sm:p-7 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-lg bg-[#D40511]/10 flex items-center justify-center text-[#D40511] shrink-0">
+              <MapPin className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-tight">
+                Destination Verification
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Select a country and enter a city or postal code to check carrier remote area surcharges.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-[1.2fr_1fr_0.85fr] gap-3.5 items-start">
+          {/* Country or Territory * */}
+          <div
+            className={`relative rounded-lg border bg-white dark:bg-slate-950 px-3 py-1.5 transition-colors ${
+              country
+                ? "border-[#5C8D3E] dark:border-emerald-500"
+                : "border-slate-300 dark:border-slate-700"
+            }`}
+          >
+            <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
+              Country or Territory <span className="text-[#D40511]">*</span>
+            </span>
+            <div className="flex items-center justify-between gap-2">
+              <Select
+                value={country}
+                onValueChange={(v) => {
+                  setCountry(v);
+                  setCity("");
+                  setZipCode("");
+                  setResult(null);
+                }}
+              >
+                <SelectTrigger className="w-full h-auto min-h-0 border-0 shadow-none ring-0 focus:ring-0 focus-visible:ring-0 focus-visible:border-transparent outline-none bg-transparent p-0 text-sm font-medium text-slate-900 dark:text-white [&>svg]:hidden">
+                  <SelectValue placeholder="Country or Territory" />
+                </SelectTrigger>
+                <SelectContent className="max-h-60">
+                  {countries.map((c) => (
+                    <SelectItem key={c.isoCode} value={c.isoCode} className="text-sm">
+                      <span className="flex items-center gap-2">
+                        <FlagIcon country={c} />
+                        <span>{c.name}</span>
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {country && <GreenCheckIcon />}
+            </div>
+          </div>
+
+          {/* City with Dropdown */}
+          <div ref={cityBoxRef} className="relative">
+            <div
+              className={`rounded-lg border px-3 py-1.5 transition-colors ${
+                !country
+                  ? "border-transparent bg-slate-100 dark:bg-slate-800/70"
+                  : openCityDropdown
+                  ? "border-[#0057FF] ring-1 ring-[#0057FF]/30 bg-white dark:bg-slate-950"
+                  : city.trim()
+                  ? "border-[#5C8D3E] dark:border-emerald-500 bg-white dark:bg-slate-950"
+                  : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-within:border-slate-500"
+              }`}
+            >
+              <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
+                City
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={city}
+                  onFocus={() => country && setOpenCityDropdown(true)}
+                  onChange={(e) => {
+                    setCity(e.target.value);
+                    setResult(null);
+                    if (country) setOpenCityDropdown(true);
+                  }}
+                  onKeyDown={handleKeyDown}
+                  disabled={!country}
+                  autoComplete="off"
+                  placeholder="City"
+                  className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed"
+                />
+                {country && city.trim() && <GreenCheckIcon />}
+              </div>
+            </div>
+            {country && openCityDropdown && citySuggestions.length > 0 && (
+              <div className="absolute left-0 right-0 top-full mt-0.5 z-50 rounded-b-lg border border-slate-800 dark:border-slate-600 bg-white dark:bg-slate-900 shadow-lg max-h-56 overflow-y-auto">
+                {citySuggestions.map((entry, idx) => (
+                  <button
+                    key={`${entry.city}-${entry.postalCode}-${idx}`}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      setCity(entry.city);
+                      if (entry.postalCode) setZipCode(entry.postalCode);
+                      setResult(null);
+                      setOpenCityDropdown(false);
+                    }}
+                    className="w-full text-left px-3 py-2 text-sm text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  >
+                    {entry.postalCode ? `${entry.city}, ${entry.postalCode}` : entry.city}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Postal Code */}
+          <div
+            className={`rounded-lg border px-3 py-1.5 transition-colors ${
+              !country
+                ? "border-transparent bg-slate-100 dark:bg-slate-800/70"
+                : zipCode.trim()
+                ? "border-[#5C8D3E] dark:border-emerald-500 bg-white dark:bg-slate-950"
+                : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-within:border-slate-500"
+            }`}
+          >
+            <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
+              Postal / Zip Code
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={zipCode}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setZipCode(val);
+                  setResult(null);
+                  lookupCityByPostal(val);
+                }}
+                onKeyDown={handleKeyDown}
+                disabled={!country}
+                placeholder="Postal Code"
+                className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed"
+              />
+              {country && zipCode.trim() && <GreenCheckIcon />}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Action Buttons Row */}
+      <div className="flex items-center justify-end gap-3">
+        {hasInputs && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleReset}
+            className="h-11 px-5 rounded-lg border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-sm cursor-pointer"
+          >
+            <RotateCcw className="w-4 h-4 mr-1.5" />
+            Reset
+          </Button>
+        )}
+        <Button
+          type="button"
+          onClick={handleSearch}
+          disabled={isSearching || !country || (!zipCode.trim() && !city.trim())}
+          className="h-11 px-7 rounded-lg bg-[#D40511] hover:bg-[#B8040E] disabled:opacity-50 text-white font-bold text-sm shadow-sm cursor-pointer transition-colors"
+        >
+          {isSearching ? (
+            "Checking..."
+          ) : (
+            <>
+              <Search className="w-4 h-4 mr-2" />
+              Check Remote Area
+            </>
+          )}
+        </Button>
+      </div>
+
+      {/* Results Panel */}
+      <AnimatePresence>
+        {result !== null && (
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+          >
+            {result.isRemote && result.companies && result.companies.length > 0 ? (
+              <div className="rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700/70 shadow-sm p-5 sm:p-6 space-y-4">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-full bg-amber-100 dark:bg-amber-900/40 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
+                    <AlertTriangle className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+                      Remote Area Detected
+                    </h3>
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+                      Found{" "}
+                      <span className="font-semibold text-amber-700 dark:text-amber-400">
+                        {result.companies.length}
+                      </span>{" "}
+                      carrier{result.companies.length !== 1 ? "s" : ""} classifying this destination as a remote area (extra surcharge may apply).
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {result.companies.map((match, index) => (
+                    <div
+                      key={index}
+                      className="rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50/50 dark:bg-amber-950/20 p-4 flex items-start gap-3"
+                    >
+                      <div className="w-8 h-8 rounded-lg bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 flex items-center justify-center text-amber-600 shrink-0">
+                        <Building2 className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0 space-y-1">
+                        <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                          {match.company}
+                        </p>
+                        <span className="inline-block rounded-full bg-amber-100 dark:bg-amber-900/60 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                          Remote Area Surcharge
+                        </span>
+                        {match.area && (
+                          <div className="text-xs text-slate-600 dark:text-slate-400 space-y-0.5 pt-1">
+                            {match.area.low != null && match.area.high != null && (
+                              <p>
+                                Zip range: <span className="font-medium">{match.area.low} – {match.area.high}</span>
+                              </p>
+                            )}
+                            {match.area.city && (
+                              <p>
+                                City: <span className="font-medium">{match.area.city}</span>
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-700/70 p-5 sm:p-6 flex items-center gap-4">
+                <div className="w-10 h-10 rounded-full bg-emerald-100 dark:bg-emerald-900/60 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
+                  <CheckCircle2 className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="text-base sm:text-lg font-bold text-emerald-900 dark:text-emerald-100">
+                    Standard Delivery Area (Not a Remote Area)
+                  </h3>
+                  <p className="text-xs sm:text-sm text-emerald-800/80 dark:text-emerald-300/90 mt-0.5">
+                    This destination is not listed as a remote area in our carrier database. Standard shipping rates apply.
+                  </p>
+                </div>
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
