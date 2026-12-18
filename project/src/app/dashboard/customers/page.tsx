@@ -19,7 +19,7 @@ import {
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { Plus, MoreHorizontal, Eye, Search, ArrowUpDown, ArrowUp, ArrowDown, Printer, FileText, Table, Upload, Check, Users, Download, RefreshCw, Send, Inbox } from "lucide-react";
+import { Plus, PlusCircle, MoreHorizontal, Eye, Search, ArrowUpDown, ArrowUp, ArrowDown, Printer, FileText, Table, Upload, Check, Users, Download, RefreshCw, Send, Inbox } from "lucide-react";
 import { Country as country } from "country-state-city";
 import { useRouter } from "next/navigation";
 import DeleteDialog from "@/components/DeleteDialog";
@@ -41,12 +41,11 @@ const customerColumns: ColumnOption[] = [
   { id: "CompanyName", label: "Company Name" },
   { id: "PersonName", label: "Contact Person" },
   { id: "Phone", label: "Phone" },
-  { id: "City", label: "City" },
-  { id: "Country", label: "Country" },
-  { id: "ActiveStatus", label: "Status" },
-  { id: "currentBalance", label: "Balance" },
+  { id: "CityCountry", label: "City / Country" },
   { id: "sentCount", label: "Sent" },
   { id: "receivedCount", label: "Received" },
+  { id: "ActiveStatus", label: "Status" },
+  { id: "currentBalance", label: "Balance" },
   { id: "actions", label: "Actions" },
 ];
 
@@ -890,9 +889,14 @@ export default function CustomersPage() {
             </DropdownMenuContent>
           </DropdownMenu>
 
-          {/* Add Customer button */}
+          {/* Add New button */}
           <AddCustomerDialog
-            triggerLabel="Add Customer"
+            triggerLabel={
+              <span className="inline-flex items-center gap-1.5">
+                <PlusCircle className="w-4 h-4" />
+                <span>Add New</span>
+              </span>
+            }
             onSuccess={() => {
               fetchCustomers();
             }}
@@ -957,26 +961,25 @@ export default function CustomersPage() {
                       </button>
                     </th>
                   )}
-                  {visibleColumns.City !== false && (
+                  {visibleColumns.CityCountry !== false && (
                     <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
                       <button
                         onClick={() => handleSort("City")}
                         className="inline-flex items-center gap-1 hover:text-[#0057FF] cursor-pointer"
                       >
-                        <span>City</span>
+                        <span>City / Country</span>
                         {getSortIcon("City")}
                       </button>
                     </th>
                   )}
-                  {visibleColumns.Country !== false && (
+                  {visibleColumns.sentCount !== false && (
                     <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
-                      <button
-                        onClick={() => handleSort("Country")}
-                        className="inline-flex items-center gap-1 hover:text-[#0057FF] cursor-pointer"
-                      >
-                        <span>Country</span>
-                        {getSortIcon("Country")}
-                      </button>
+                      Sent
+                    </th>
+                  )}
+                  {visibleColumns.receivedCount !== false && (
+                    <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
+                      Received
                     </th>
                   )}
                   {visibleColumns.ActiveStatus !== false && (
@@ -999,16 +1002,6 @@ export default function CustomersPage() {
                         <span>Balance</span>
                         {getSortIcon("currentBalance")}
                       </button>
-                    </th>
-                  )}
-                  {visibleColumns.sentCount !== false && (
-                    <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
-                      Sent
-                    </th>
-                  )}
-                  {visibleColumns.receivedCount !== false && (
-                    <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
-                      Received
                     </th>
                   )}
                   {visibleColumns.actions !== false && (
@@ -1047,13 +1040,30 @@ export default function CustomersPage() {
                       {visibleColumns.Phone !== false && (
                         <td className="py-2.5 px-3 whitespace-nowrap">{customer.Phone}</td>
                       )}
-                      {visibleColumns.City !== false && (
-                        <td className="py-2.5 px-3 whitespace-nowrap">{customer.City}</td>
-                      )}
-                      {visibleColumns.Country !== false && (
+                      {visibleColumns.CityCountry !== false && (
                         <td className="py-2.5 px-3 whitespace-nowrap">
-                          <span className="hidden sm:inline">{country.getCountryByCode(customer.Country)?.name}</span>
-                          <span className="sm:hidden">{country.getCountryByCode(customer.Country)?.name?.substring(0, 10)}...</span>
+                          <div className="font-medium text-slate-800 dark:text-slate-100">
+                            {customer.City || "—"}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {country.getCountryByCode(customer.Country)?.name || customer.Country || "—"}
+                          </div>
+                        </td>
+                      )}
+                      {visibleColumns.sentCount !== false && (
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border border-blue-200/80 dark:border-blue-800/60 tabular-nums">
+                            <Send className="w-3 h-3" />
+                            {(customer as any).sentCount ?? (customer as any).shipmentCount ?? 0}
+                          </span>
+                        </td>
+                      )}
+                      {visibleColumns.receivedCount !== false && (
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 border border-purple-200/80 dark:border-purple-800/60 tabular-nums">
+                            <Inbox className="w-3 h-3" />
+                            {(customer as any).receivedCount ?? 0}
+                          </span>
                         </td>
                       )}
                       {visibleColumns.ActiveStatus !== false && (
@@ -1082,22 +1092,6 @@ export default function CustomersPage() {
                             }`}
                           >
                             {customer.currentBalance?.toLocaleString() || '0.00'}
-                          </span>
-                        </td>
-                      )}
-                      {visibleColumns.sentCount !== false && (
-                        <td className="py-2.5 px-3 whitespace-nowrap">
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border border-blue-200/80 dark:border-blue-800/60 tabular-nums">
-                            <Send className="w-3 h-3" />
-                            {(customer as any).sentCount ?? (customer as any).shipmentCount ?? 0}
-                          </span>
-                        </td>
-                      )}
-                      {visibleColumns.receivedCount !== false && (
-                        <td className="py-2.5 px-3 whitespace-nowrap">
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 border border-purple-200/80 dark:border-purple-800/60 tabular-nums">
-                            <Inbox className="w-3 h-3" />
-                            {(customer as any).receivedCount ?? 0}
                           </span>
                         </td>
                       )}
