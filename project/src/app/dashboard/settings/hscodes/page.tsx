@@ -410,9 +410,9 @@ export default function HsCodesPage() {
             </div>
           )}
 
-          {/* Table with equally distributed columns */}
+          {/* Table with auto-fitted column widths */}
           <div className="overflow-x-auto border border-gray-100 dark:border-zinc-850 rounded-xl">
-            <table className="w-full table-fixed text-left border-collapse">
+            <table className="w-full table-auto text-left border-collapse">
               <thead>
                 <tr className="bg-gray-50 dark:bg-zinc-800/40 text-[11px] font-bold text-gray-500 dark:text-zinc-400 border-b border-gray-100 dark:border-zinc-800">
                   <th className="w-12 px-4 py-4">
@@ -424,11 +424,11 @@ export default function HsCodesPage() {
                       onChange={handleToggleSelectAll}
                     />
                   </th>
-                  <th className="w-1/5 px-4 py-4">HS Code</th>
-                  <th className="w-1/5 px-4 py-4">Description</th>
-                  <th className="w-1/5 px-4 py-4">Category</th>
-                  <th className="w-1/5 px-4 py-4">Active</th>
-                  <th className="w-1/5 px-4 py-4 text-right">Actions</th>
+                  <th className="w-36 px-4 py-4 whitespace-nowrap">HS Code</th>
+                  <th className="min-w-[260px] px-4 py-4">Description</th>
+                  <th className="w-44 px-4 py-4 whitespace-nowrap">Category</th>
+                  <th className="w-28 px-4 py-4 whitespace-nowrap">Active</th>
+                  <th className="w-20 px-4 py-4 text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-zinc-800 text-xs text-gray-700 dark:text-zinc-300">
@@ -460,16 +460,16 @@ export default function HsCodesPage() {
                           onChange={() => handleToggleSelect(h.id)}
                         />
                       </td>
-                      <td className="px-4 py-4 font-mono font-bold text-gray-900 dark:text-white truncate">
+                      <td className="px-4 py-4 font-mono font-bold text-gray-900 dark:text-white whitespace-nowrap">
                         {h.code}
                       </td>
                       <td
-                        className="px-4 py-4 text-gray-650 dark:text-zinc-400 truncate"
+                        className="px-4 py-4 text-gray-650 dark:text-zinc-400"
                         title={h.description}
                       >
                         {h.description}
                       </td>
-                      <td className="px-4 py-4 font-medium truncate">
+                      <td className="px-4 py-4 font-medium whitespace-nowrap">
                         {h.category || "General"}
                       </td>
                       <td className="px-4 py-4">
