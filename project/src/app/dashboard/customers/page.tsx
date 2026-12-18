@@ -19,7 +19,7 @@ import {
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { Plus, EllipsisVertical, Eye, Search, ArrowUpDown, ArrowUp, ArrowDown, Printer, FileText, Table, Upload, Check, Users, Download, RefreshCw } from "lucide-react";
+import { Plus, MoreHorizontal, Eye, Search, ArrowUpDown, ArrowUp, ArrowDown, Printer, FileText, Table, Upload, Check, Users, Download, RefreshCw, Send, Inbox } from "lucide-react";
 import { Country as country } from "country-state-city";
 import { useRouter } from "next/navigation";
 import DeleteDialog from "@/components/DeleteDialog";
@@ -45,6 +45,8 @@ const customerColumns: ColumnOption[] = [
   { id: "Country", label: "Country" },
   { id: "ActiveStatus", label: "Status" },
   { id: "currentBalance", label: "Balance" },
+  { id: "sentCount", label: "Sent" },
+  { id: "receivedCount", label: "Received" },
   { id: "actions", label: "Actions" },
 ];
 
@@ -899,33 +901,32 @@ export default function CustomersPage() {
       </div>
 
       {/* Customers Table */}
-      <Card className="shadow-xl rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
-        <CardContent className="p-3 sm:p-4 lg:p-6 overflow-x-auto">
+      <Card className="rounded-2xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs overflow-hidden min-w-0 w-full">
+        <CardContent className="p-0 overflow-x-auto min-w-0">
           {customers.length === 0 ? (
-            <p className="text-gray-600 dark:text-gray-400 text-center py-10 text-lg">
+            <p className="text-slate-400 text-center py-10 text-sm">
               No customers found.
             </p>
           ) : (
-            <table className="min-w-full table-auto border-separate border-spacing-y-2 sm:border-spacing-y-4">
-              <thead>
-                <tr className="text-xs sm:text-sm text-gray-500 dark:text-gray-300">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50 dark:bg-zinc-950 border-b border-blue-100 dark:border-zinc-800 text-slate-600 dark:text-slate-300">
+                <tr>
                   {visibleColumns.id !== false && (
-                    <th className="px-2 sm:px-3 lg:px-4 py-2 text-left">
+                    <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
                       <button
                         onClick={() => handleSort("id")}
-                        className="flex items-center hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+                        className="inline-flex items-center gap-1 hover:text-[#0057FF] cursor-pointer"
                       >
-                        <span className="hidden sm:inline">ID</span>
-                        <span className="sm:hidden">ID</span>
+                        <span>ID</span>
                         {getSortIcon("id")}
                       </button>
                     </th>
                   )}
                   {visibleColumns.CompanyName !== false && (
-                    <th className="px-2 sm:px-3 lg:px-4 py-2 text-left">
+                    <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
                       <button
                         onClick={() => handleSort("CompanyName")}
-                        className="flex items-center hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+                        className="inline-flex items-center gap-1 hover:text-[#0057FF] cursor-pointer"
                       >
                         <span className="hidden sm:inline">Company Name</span>
                         <span className="sm:hidden">Company</span>
@@ -934,10 +935,10 @@ export default function CustomersPage() {
                     </th>
                   )}
                   {visibleColumns.PersonName !== false && (
-                    <th className="px-2 sm:px-3 lg:px-4 py-2 text-left">
+                    <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
                       <button
                         onClick={() => handleSort("PersonName")}
-                        className="flex items-center hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+                        className="inline-flex items-center gap-1 hover:text-[#0057FF] cursor-pointer"
                       >
                         <span className="hidden sm:inline">Contact Person</span>
                         <span className="sm:hidden">Contact</span>
@@ -946,118 +947,122 @@ export default function CustomersPage() {
                     </th>
                   )}
                   {visibleColumns.Phone !== false && (
-                    <th className="px-2 sm:px-3 lg:px-4 py-2 text-left">
+                    <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
                       <button
                         onClick={() => handleSort("Phone")}
-                        className="flex items-center hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+                        className="inline-flex items-center gap-1 hover:text-[#0057FF] cursor-pointer"
                       >
-                        <span className="hidden sm:inline">Phone</span>
-                        <span className="sm:hidden">Phone</span>
+                        <span>Phone</span>
                         {getSortIcon("Phone")}
                       </button>
                     </th>
                   )}
                   {visibleColumns.City !== false && (
-                    <th className="px-2 sm:px-3 lg:px-4 py-2 text-left">
+                    <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
                       <button
                         onClick={() => handleSort("City")}
-                        className="flex items-center hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+                        className="inline-flex items-center gap-1 hover:text-[#0057FF] cursor-pointer"
                       >
-                        <span className="hidden sm:inline">City</span>
-                        <span className="sm:hidden">City</span>
+                        <span>City</span>
                         {getSortIcon("City")}
                       </button>
                     </th>
                   )}
                   {visibleColumns.Country !== false && (
-                    <th className="px-2 sm:px-3 lg:px-4 py-2 text-left">
+                    <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
                       <button
                         onClick={() => handleSort("Country")}
-                        className="flex items-center hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+                        className="inline-flex items-center gap-1 hover:text-[#0057FF] cursor-pointer"
                       >
-                        <span className="hidden sm:inline">Country</span>
-                        <span className="sm:hidden">Country</span>
+                        <span>Country</span>
                         {getSortIcon("Country")}
                       </button>
                     </th>
                   )}
                   {visibleColumns.ActiveStatus !== false && (
-                    <th className="px-2 sm:px-3 lg:px-4 py-2 text-left">
+                    <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
                       <button
                         onClick={() => handleSort("ActiveStatus")}
-                        className="flex items-center hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+                        className="inline-flex items-center gap-1 hover:text-[#0057FF] cursor-pointer"
                       >
-                        <span className="hidden sm:inline">Status</span>
-                        <span className="sm:hidden">Status</span>
+                        <span>Status</span>
                         {getSortIcon("ActiveStatus")}
                       </button>
                     </th>
                   )}
                   {visibleColumns.currentBalance !== false && (
-                    <th className="px-2 sm:px-3 lg:px-4 py-2 text-left">
+                    <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
                       <button
                         onClick={() => handleSort("currentBalance")}
-                        className="flex items-center hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+                        className="inline-flex items-center gap-1 hover:text-[#0057FF] cursor-pointer"
                       >
-                        <span className="hidden sm:inline">Balance</span>
-                        <span className="sm:hidden">Balance</span>
+                        <span>Balance</span>
                         {getSortIcon("currentBalance")}
                       </button>
                     </th>
                   )}
+                  {visibleColumns.sentCount !== false && (
+                    <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
+                      Sent
+                    </th>
+                  )}
+                  {visibleColumns.receivedCount !== false && (
+                    <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
+                      Received
+                    </th>
+                  )}
                   {visibleColumns.actions !== false && (
-                    <th className="px-2 sm:px-3 lg:px-4 py-2 text-left">
-                      <span className="hidden sm:inline">Action</span>
-                      <span className="sm:hidden">Action</span>
+                    <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
+                      Actions
                     </th>
                   )}
                 </tr>
               </thead>
               <AnimatePresence>
-                <tbody className="text-xs sm:text-sm text-gray-700 dark:text-gray-200 font-light">
+                <tbody className="divide-y divide-blue-100/70 dark:divide-zinc-800 text-xs text-slate-700 dark:text-slate-200">
                   {customers.map((customer) => (
                     <motion.tr
                       key={customer.id}
-                      className="bg-white dark:bg-gray-800 rounded-lg shadow-sm hover:shadow-md transition-shadow duration-300"
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -10 }}
-                      transition={{ duration: 0.3 }}
+                      className="hover:bg-[#F5F9FF]/70 dark:hover:bg-zinc-800/40 transition-colors"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 0.2 }}
                     >
                       {visibleColumns.id !== false && (
-                        <td className="px-2 sm:px-3 lg:px-4 py-2 sm:py-3 font-medium">{customer.id}</td>
+                        <td className="py-2.5 px-3 font-semibold text-[#0057FF] dark:text-sky-400 whitespace-nowrap">{customer.id}</td>
                       )}
                       {visibleColumns.CompanyName !== false && (
-                        <td className="px-2 sm:px-3 lg:px-4 py-2 sm:py-3">
+                        <td className="py-2.5 px-3 font-semibold text-gray-900 dark:text-gray-100">
                           <span className="hidden sm:inline">{customer.CompanyName}</span>
                           <span className="sm:hidden">{customer.CompanyName?.substring(0, 15)}...</span>
                         </td>
                       )}
                       {visibleColumns.PersonName !== false && (
-                        <td className="px-2 sm:px-3 lg:px-4 py-2 sm:py-3">
+                        <td className="py-2.5 px-3">
                           <span className="hidden sm:inline">{customer.PersonName}</span>
                           <span className="sm:hidden">{customer.PersonName?.substring(0, 12)}...</span>
                         </td>
                       )}
                       {visibleColumns.Phone !== false && (
-                        <td className="px-2 sm:px-3 lg:px-4 py-2 sm:py-3">{customer.Phone}</td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">{customer.Phone}</td>
                       )}
                       {visibleColumns.City !== false && (
-                        <td className="px-2 sm:px-3 lg:px-4 py-2 sm:py-3">{customer.City}</td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">{customer.City}</td>
                       )}
                       {visibleColumns.Country !== false && (
-                        <td className="px-2 sm:px-3 lg:px-4 py-2 sm:py-3">
+                        <td className="py-2.5 px-3 whitespace-nowrap">
                           <span className="hidden sm:inline">{country.getCountryByCode(customer.Country)?.name}</span>
                           <span className="sm:hidden">{country.getCountryByCode(customer.Country)?.name?.substring(0, 10)}...</span>
                         </td>
                       )}
                       {visibleColumns.ActiveStatus !== false && (
-                        <td className="px-2 sm:px-3 lg:px-4 py-2 sm:py-3">
+                        <td className="py-2.5 px-3 whitespace-nowrap">
                           <span
-                            className={`px-1 sm:px-2 py-1 rounded-full text-xs font-medium ${
+                            className={`px-2 py-0.5 rounded-full text-xs font-medium ${
                               customer.ActiveStatus === "Active"
-                                ? "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200"
-                                : "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200"
+                                ? "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300"
+                                : "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300"
                             }`}
                           >
                             <span className="hidden sm:inline">{customer.ActiveStatus}</span>
@@ -1066,27 +1071,42 @@ export default function CustomersPage() {
                         </td>
                       )}
                       {visibleColumns.currentBalance !== false && (
-                        <td className="px-2 sm:px-3 lg:px-4 py-2 sm:py-3">
+                        <td className="py-2.5 px-3 whitespace-nowrap">
                           <span
-                            className={`px-1 sm:px-2 py-1 rounded-full text-xs font-medium ${
+                            className={`px-2 py-0.5 rounded-full text-xs font-medium tabular-nums ${
                               customer.currentBalance > 0
-                                ? "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200"
+                                ? "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300"
                                 : customer.currentBalance < 0
-                                ? "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200"
-                                : "bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200"
+                                ? "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300"
+                                : "bg-gray-100 text-gray-800 dark:bg-zinc-800 dark:text-gray-200"
                             }`}
                           >
-                            <span className="hidden sm:inline">{customer.currentBalance?.toLocaleString() || '0.00'}</span>
-                            <span className="sm:hidden">{customer.currentBalance?.toLocaleString() || '0.00'}</span>
+                            {customer.currentBalance?.toLocaleString() || '0.00'}
+                          </span>
+                        </td>
+                      )}
+                      {visibleColumns.sentCount !== false && (
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border border-blue-200/80 dark:border-blue-800/60 tabular-nums">
+                            <Send className="w-3 h-3" />
+                            {(customer as any).sentCount ?? (customer as any).shipmentCount ?? 0}
+                          </span>
+                        </td>
+                      )}
+                      {visibleColumns.receivedCount !== false && (
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 border border-purple-200/80 dark:border-purple-800/60 tabular-nums">
+                            <Inbox className="w-3 h-3" />
+                            {(customer as any).receivedCount ?? 0}
                           </span>
                         </td>
                       )}
                       {visibleColumns.actions !== false && (
-                        <td className="px-2 sm:px-3 lg:px-4 py-2 sm:py-3">
+                        <td className="py-2.5 px-3 whitespace-nowrap">
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                              <button className="p-2 hover:bg-gray-100 rounded">
-                                <EllipsisVertical />
+                              <button className="p-1.5 hover:bg-slate-100 dark:hover:bg-zinc-800 rounded-md cursor-pointer">
+                                <MoreHorizontal className="w-4 h-4 text-slate-600 dark:text-slate-300" />
                               </button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent className="w-36">
@@ -1134,25 +1154,6 @@ export default function CustomersPage() {
                               </DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
-                          <Dialog
-                            open={openDeleteDialog}
-                            onOpenChange={setOpenDeleteDialog}
-                          >
-                            <DialogContent className="max-w-md w-full">
-                              <DeleteDialog
-                                entityType="customer"
-                                entityId={customerToDelete?.id || 0}
-                                onDelete={() => {
-                                  fetchCustomers();
-                                  setCustomerToDelete(null);
-                                }}
-                                onClose={() => {
-                                  setOpenDeleteDialog(false);
-                                  setCustomerToDelete(null);
-                                }}
-                              />
-                            </DialogContent>
-                          </Dialog>
                         </td>
                       )}
                     </motion.tr>
@@ -1163,6 +1164,27 @@ export default function CustomersPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* Delete Customer Dialog */}
+      <Dialog
+        open={openDeleteDialog}
+        onOpenChange={setOpenDeleteDialog}
+      >
+        <DialogContent className="max-w-md w-full">
+          <DeleteDialog
+            entityType="customer"
+            entityId={customerToDelete?.id || 0}
+            onDelete={() => {
+              fetchCustomers();
+              setCustomerToDelete(null);
+            }}
+            onClose={() => {
+              setOpenDeleteDialog(false);
+              setCustomerToDelete(null);
+            }}
+          />
+        </DialogContent>
+      </Dialog>
 
       {/* View Customer Dialog */}
       <ViewCustomerDialog

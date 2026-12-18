@@ -82,7 +82,10 @@ export async function GET(req: Request) {
   const allShipments = companyNames.length > 0
     ? await prisma.shipment.findMany({
         where: orgWhere(session, {
-          senderName: { in: companyNames },
+          OR: [
+            { senderName: { in: companyNames } },
+            { recipientName: { in: companyNames } },
+          ],
         }),
         select: {
           id: true,
@@ -102,16 +105,26 @@ export async function GET(req: Request) {
     : [];
 
   const shipmentsBySender = new Map<string, typeof allShipments>();
+  const receivedCountByRecipient = new Map<string, number>();
   for (const shipment of allShipments) {
-    if (!shipment.senderName) continue;
-    const bucket = shipmentsBySender.get(shipment.senderName);
-    if (bucket) bucket.push(shipment);
-    else shipmentsBySender.set(shipment.senderName, [shipment]);
+    if (shipment.senderName) {
+      const bucket = shipmentsBySender.get(shipment.senderName);
+      if (bucket) bucket.push(shipment);
+      else shipmentsBySender.set(shipment.senderName, [shipment]);
+    }
+    if (shipment.recipientName) {
+      receivedCountByRecipient.set(
+        shipment.recipientName,
+        (receivedCountByRecipient.get(shipment.recipientName) ?? 0) + 1
+      );
+    }
   }
 
   const customersWithShipments = customers.map((customer) => {
     const shipments =
       (customer.CompanyName && shipmentsBySender.get(customer.CompanyName)) || [];
+    const receivedCount =
+      (customer.CompanyName && receivedCountByRecipient.get(customer.CompanyName)) || 0;
 
     // Get unique recipients
     const uniqueRecipients = [...new Set(shipments.map(s => s.recipientName))];
@@ -122,6 +135,8 @@ export async function GET(req: Request) {
     return {
       ...customer,
       shipmentCount: shipments.length,
+      sentCount: shipments.length,
+      receivedCount,
       uniqueRecipients: uniqueRecipients,
       totalShipmentValue: totalShipmentValue,
       recentShipments: shipments
