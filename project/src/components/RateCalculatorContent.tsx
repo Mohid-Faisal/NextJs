@@ -17,7 +17,8 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Country } from "country-state-city";
-import { Plane, Info, Printer, Clock, Home, Truck, PackageSearch, Shield, AlertTriangle, ArrowRight, Mail, Package, FileText } from "lucide-react";
+import { Plane, Info, Printer, Clock, Home, Truck, PackageSearch, Shield, AlertTriangle, ArrowRight, Mail, Package, FileText, CheckCircle2 } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -97,12 +98,16 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
     width: "",
     height: "",
     origin: "Pakistan",
+    originCity: "",
     destination: "",
+    destinationCity: "",
     originZip: "",
     destinationZip: "",
+    isBusinessAddress: false,
     docType: "",
     profitPercentage: publicView ? "5" : "",
   });
+  const [showShipmentDetails, setShowShipmentDetails] = useState(false);
 
   const [countries, setCountries] = useState<any[]>([]);
   const [results, setResults] = useState<{
@@ -184,6 +189,19 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
     }
   };
 
+  const handleDescribeShipment = () => {
+    if (!form.origin) {
+      toast.error("Please select an origin country.");
+      return;
+    }
+    if (!form.destination) {
+      toast.error("Please select a destination country or territory.");
+      return;
+    }
+    setError(null);
+    setShowShipmentDetails(true);
+  };
+
   const handleCalculate = async () => {
     const { weight, length, width, height, origin, destination, originZip, destinationZip, docType, profitPercentage } = form;
     const w = parseFloat(weight);
@@ -252,6 +270,207 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
     }
   };
 
+  const originCountryObj = countries.find((c) => c.name === form.origin);
+  const destCountryObj = countries.find((c) => c.name === form.destination);
+
+  const renderRouteSelectorCard = () => (
+    <div className="space-y-4">
+      <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700/80 shadow-[0_6px_24px_-6px_rgba(15,23,42,0.12)] p-5 sm:p-7">
+        <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] gap-5 items-start">
+          {/* ── FROM ── */}
+          <div className="space-y-3">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">From</h2>
+
+            {/* Country or Territory * */}
+            <div
+              className={`relative rounded-lg border bg-white dark:bg-slate-950 transition-colors ${
+                form.origin
+                  ? "border-[#5C8D3E] dark:border-emerald-500"
+                  : "border-slate-300 dark:border-slate-700"
+              }`}
+            >
+              <span className="block px-3 pt-2 text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none">
+                Country or Territory <span className="text-[#D40511]">*</span>
+              </span>
+              <Select onValueChange={(value) => handleSelect(value, "origin")} value={form.origin}>
+                <SelectTrigger className="w-full h-9 border-0 shadow-none focus:ring-0 bg-transparent px-3 pb-1.5 pt-0.5 text-sm font-medium text-slate-900 dark:text-white [&>svg]:hidden">
+                  <div className="flex items-center justify-between w-full gap-2">
+                    <div className="flex items-center gap-2 truncate">
+                      {originCountryObj && <FlagIcon country={originCountryObj} className="w-6 h-4 object-cover rounded-[2px] border border-slate-200 shrink-0" />}
+                      <SelectValue placeholder="Country or Territory" />
+                    </div>
+                    {form.origin && (
+                      <CheckCircle2 className="w-4 h-4 text-[#5C8D3E] dark:text-emerald-400 shrink-0" />
+                    )}
+                  </div>
+                </SelectTrigger>
+                <SelectContent className="max-h-60">
+                  {countries.map((country) => (
+                    <SelectItem key={country.isoCode} value={country.name} className="text-sm">
+                      <span className="flex items-center gap-2">
+                        <FlagIcon country={country} />
+                        <span>{country.name}</span>
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* City & Postal Code */}
+            <div className="grid grid-cols-[1.35fr_1fr] gap-3">
+              <div className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 focus-within:border-slate-500 transition-colors">
+                <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
+                  City <span className="text-[#D40511]">*</span>
+                </label>
+                <input
+                  type="text"
+                  name="originCity"
+                  value={form.originCity}
+                  onChange={handleChange}
+                  onKeyDown={handleKeyDown}
+                  placeholder="City"
+                  className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
+                />
+              </div>
+              <div className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 focus-within:border-slate-500 transition-colors">
+                <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
+                  Postal Code <span className="text-[#D40511]">*</span>
+                </label>
+                <input
+                  type="text"
+                  name="originZip"
+                  value={form.originZip}
+                  onChange={handleChange}
+                  onKeyDown={handleKeyDown}
+                  placeholder="Postal Code"
+                  className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* ── CENTER ARROW ── */}
+          <div className="flex items-center justify-center md:pt-11">
+            <ArrowRight className="w-5 h-5 text-slate-900 dark:text-white stroke-[2.5] rotate-90 md:rotate-0" />
+          </div>
+
+          {/* ── TO ── */}
+          <div className="space-y-3">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">To</h2>
+
+            {/* Country or Territory * */}
+            <div
+              className={`relative rounded-lg border bg-white dark:bg-slate-950 transition-colors ${
+                form.destination
+                  ? "border-[#5C8D3E] dark:border-emerald-500"
+                  : "border-slate-300 dark:border-slate-700"
+              }`}
+            >
+              <span className="block px-3 pt-2 text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none">
+                Country or Territory <span className="text-[#D40511]">*</span>
+              </span>
+              <Select onValueChange={(value) => handleSelect(value, "destination")} value={form.destination}>
+                <SelectTrigger className="w-full h-9 border-0 shadow-none focus:ring-0 bg-transparent px-3 pb-1.5 pt-0.5 text-sm font-medium text-slate-900 dark:text-white [&>svg]:hidden">
+                  <div className="flex items-center justify-between w-full gap-2">
+                    <div className="flex items-center gap-2 truncate">
+                      {destCountryObj && <FlagIcon country={destCountryObj} className="w-6 h-4 object-cover rounded-[2px] border border-slate-200 shrink-0" />}
+                      <SelectValue placeholder="Country or Territory" />
+                    </div>
+                    {form.destination && (
+                      <CheckCircle2 className="w-4 h-4 text-[#5C8D3E] dark:text-emerald-400 shrink-0" />
+                    )}
+                  </div>
+                </SelectTrigger>
+                <SelectContent className="max-h-60">
+                  {countries.map((country) => (
+                    <SelectItem key={country.isoCode} value={country.name} className="text-sm">
+                      <span className="flex items-center gap-2">
+                        <FlagIcon country={country} />
+                        <span>{country.name}</span>
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* City & Postal Code */}
+            <div className="grid grid-cols-[1.35fr_1fr] gap-3">
+              <div
+                className={`rounded-lg border px-3 py-1.5 transition-colors ${
+                  form.destination
+                    ? "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-within:border-slate-500"
+                    : "border-transparent bg-slate-100 dark:bg-slate-800/70"
+                }`}
+              >
+                <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
+                  City <span className="text-[#D40511]">*</span>
+                </label>
+                <input
+                  type="text"
+                  name="destinationCity"
+                  value={form.destinationCity}
+                  onChange={handleChange}
+                  onKeyDown={handleKeyDown}
+                  disabled={!form.destination}
+                  placeholder="City"
+                  className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed"
+                />
+              </div>
+              <div
+                className={`rounded-lg border px-3 py-1.5 transition-colors ${
+                  form.destination
+                    ? "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-within:border-slate-500"
+                    : "border-transparent bg-slate-100 dark:bg-slate-800/70"
+                }`}
+              >
+                <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
+                  Postal Code <span className="text-[#D40511]">*</span>
+                </label>
+                <input
+                  type="text"
+                  name="destinationZip"
+                  value={form.destinationZip}
+                  onChange={handleChange}
+                  onKeyDown={handleKeyDown}
+                  disabled={!form.destination}
+                  placeholder="Postal Code"
+                  className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed"
+                />
+              </div>
+            </div>
+
+            {/* Business address checkbox */}
+            <label className="inline-flex items-center gap-2.5 pt-0.5 cursor-pointer select-none">
+              <Checkbox
+                checked={form.isBusinessAddress}
+                onCheckedChange={(checked) =>
+                  setForm((prev) => ({ ...prev, isBusinessAddress: !!checked }))
+                }
+                className="h-5 w-5 rounded-[4px] border-slate-300 data-[state=checked]:bg-[#D40511] data-[state=checked]:border-[#D40511]"
+              />
+              <span className="text-sm text-slate-800 dark:text-slate-200">
+                I&apos;m shipping to a business address
+              </span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      {/* Action button aligned right */}
+      <div className="flex justify-end">
+        <Button
+          type="button"
+          onClick={handleDescribeShipment}
+          className="h-11 px-7 rounded-lg bg-[#D40511] hover:bg-[#B8040E] text-white font-bold text-sm shadow-sm cursor-pointer transition-colors"
+        >
+          Describe your Shipment
+        </Button>
+      </div>
+    </div>
+  );
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 40 }}
@@ -267,166 +486,112 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
             <span className="text-slate-800">for all your shipping needs</span>
           </h1>
 
-          <div className="rounded-2xl bg-slate-100 p-5 sm:p-7 space-y-5">
-            {/* Origin / Destination row */}
-            <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] gap-3 items-end">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-bold tracking-wide text-slate-600">Collection from</Label>
-                <div className="grid grid-cols-2 gap-2 items-center">
-                  <Select onValueChange={(value) => handleSelect(value, "origin")} value={form.origin}>
-                    <SelectTrigger className="w-full h-[42px] bg-white border-slate-200 rounded-xl text-sm">
-                      <SelectValue placeholder="Select origin" />
-                    </SelectTrigger>
-                    <SelectContent className="max-h-60">
-                      {countries.map((country) => (
-                        <SelectItem key={country.isoCode} value={country.name} className="text-sm">
-                          <span className="flex items-center gap-2">
-                            <FlagIcon country={country} />
-                            <span>{country.name}</span>
-                          </span>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Input
-                    name="originZip"
-                    value={form.originZip}
-                    onChange={handleChange}
-                    onKeyDown={handleKeyDown}
-                    placeholder="Zip/Area Code"
-                    className="h-[42px] w-full bg-white border-slate-200 rounded-xl text-sm"
-                  />
-                </div>
-              </div>
-              <div className="flex items-center justify-center h-11">
-                <div className="w-9 h-9 rounded-full bg-sky-100 flex items-center justify-center">
-                  <ArrowRight className="w-4 h-4 text-sky-500" />
-                </div>
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-bold tracking-wide text-slate-600">Delivery to</Label>
-                <div className="grid grid-cols-2 gap-2 items-center">
-                  <Select onValueChange={(value) => handleSelect(value, "destination")} value={form.destination}>
-                    <SelectTrigger className="w-full h-[42px] bg-white border-slate-200 rounded-xl text-sm">
-                      <SelectValue placeholder="Select destination" />
-                    </SelectTrigger>
-                    <SelectContent className="max-h-60">
-                      {countries.map((country) => (
-                        <SelectItem key={country.isoCode} value={country.name} className="text-sm">
-                          <span className="flex items-center gap-2">
-                            <FlagIcon country={country} />
-                            <span>{country.name}</span>
-                          </span>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Input
-                    name="destinationZip"
-                    value={form.destinationZip}
-                    onChange={handleChange}
-                    onKeyDown={handleKeyDown}
-                    placeholder="Zip/Area Code"
-                    className="h-[42px] w-full bg-white border-slate-200 rounded-xl text-sm"
-                  />
-                </div>
-              </div>
-            </div>
+          {renderRouteSelectorCard()}
 
-            {/* Package type selector */}
-            <div className="space-y-1.5">
-              <Label className="text-xs font-bold tracking-wide text-slate-600">Type</Label><div className="grid grid-cols-4 gap-2 sm:gap-3">
-                {([
-                  { value: "Document", label: "Document", icon: Mail },
-                  { value: "Non Document", label: "Non Document", icon: Package },
-                  { value: "FedEx Pak", label: "FedEx Pak", icon: FileText },
-                  { value: "Envelope", label: "Envelope", icon: Mail },
-                ] as const).map((pkg) => {
-                  const Icon = pkg.icon;
-                  const selected = form.docType === pkg.value;
-                  return (
-                    <button
-                      key={pkg.value}
-                      type="button"
-                      onClick={() => handleSelect(pkg.value, "docType")}
-                      className={`flex items-center justify-center gap-2 rounded-xl h-11 text-sm font-medium transition-all border ${
-                        selected
-                          ? "bg-white border-sky-400 text-sky-600 shadow-sm ring-1 ring-sky-400"
-                          : "bg-white/60 border-slate-200 text-slate-600 hover:bg-white hover:border-slate-300"
-                      }`}
-                    >
-                      <Icon className="w-4 h-4" />
-                      <span>{pkg.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+          {showShipmentDetails && (
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="space-y-5"
+            >
+              <div className="rounded-xl bg-white border border-slate-200/90 shadow-sm p-5 sm:p-7 space-y-5">
+                {/* Package type selector */}
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-bold tracking-wide text-slate-600">Type</Label>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+                    {([
+                      { value: "Document", label: "Document", icon: Mail },
+                      { value: "Non Document", label: "Non Document", icon: Package },
+                      { value: "FedEx Pak", label: "FedEx Pak", icon: FileText },
+                      { value: "Envelope", label: "Envelope", icon: Mail },
+                    ] as const).map((pkg) => {
+                      const Icon = pkg.icon;
+                      const selected = form.docType === pkg.value;
+                      return (
+                        <button
+                          key={pkg.value}
+                          type="button"
+                          onClick={() => handleSelect(pkg.value, "docType")}
+                          className={`flex items-center justify-center gap-2 rounded-xl h-11 text-sm font-medium transition-all border ${
+                            selected
+                              ? "bg-white border-[#D40511] text-[#D40511] shadow-sm ring-1 ring-[#D40511]"
+                              : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-white hover:border-slate-300"
+                          }`}
+                        >
+                          <Icon className="w-4 h-4" />
+                          <span>{pkg.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
-            {/* Weight and dimensions row */}
-            <div className="space-y-1.5">
-              <Label className="text-xs font-bold tracking-wide text-slate-600">Package</Label>
-              <div className="grid grid-cols-4 gap-2 sm:gap-3">
-                <div className="relative">
-                  <Input
-                    id="weight" name="weight" type="number" min="0" step="0.1"
-                    value={form.weight} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="5"
-                    className="h-11 bg-white border-slate-200 rounded-xl text-sm pr-9"
-                  />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">kg</span>
-                </div>
-                <div className="relative">
-                  <Input
-                    id="length" name="length" type="number" min="0"
-                    value={form.length} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="0"
-                    className="h-11 bg-white border-slate-200 rounded-xl text-sm pr-9"
-                  />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">cm</span>
-                </div>
-                <div className="relative">
-                  <Input
-                    id="width" name="width" type="number" min="0"
-                    value={form.width} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="0"
-                    className="h-11 bg-white border-slate-200 rounded-xl text-sm pr-9"
-                  />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">cm</span>
-                </div>
-                <div className="relative">
-                  <Input
-                    id="height" name="height" type="number" min="0"
-                    value={form.height} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="0"
-                    className="h-11 bg-white border-slate-200 rounded-xl text-sm pr-9"
-                  />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">cm</span>
+                {/* Weight and dimensions row */}
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-bold tracking-wide text-slate-600">Package</Label>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+                    <div className="relative">
+                      <Input
+                        id="weight" name="weight" type="number" min="0" step="0.1"
+                        value={form.weight} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="5"
+                        className="h-11 bg-white border-slate-200 rounded-xl text-sm pr-9"
+                      />
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">kg</span>
+                    </div>
+                    <div className="relative">
+                      <Input
+                        id="length" name="length" type="number" min="0"
+                        value={form.length} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="0"
+                        className="h-11 bg-white border-slate-200 rounded-xl text-sm pr-9"
+                      />
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">cm</span>
+                    </div>
+                    <div className="relative">
+                      <Input
+                        id="width" name="width" type="number" min="0"
+                        value={form.width} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="0"
+                        className="h-11 bg-white border-slate-200 rounded-xl text-sm pr-9"
+                      />
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">cm</span>
+                    </div>
+                    <div className="relative">
+                      <Input
+                        id="height" name="height" type="number" min="0"
+                        value={form.height} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="0"
+                        className="h-11 bg-white border-slate-200 rounded-xl text-sm pr-9"
+                      />
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">cm</span>
+                    </div>
+                  </div>
                 </div>
               </div>
-            </div>
-          </div>
 
-          {/* Calculate button */}
-          <div className="flex flex-col items-center gap-3 px-5 sm:px-7">
-            <div className="grid grid-cols-3 gap-2 sm:gap-3 w-full">
-              <div />
-              <Button
-                className="h-12 w-full rounded-full bg-linear-to-r from-sky-400 to-blue-500 hover:from-sky-500 hover:to-blue-600 text-white font-semibold text-sm sm:text-base shadow-lg shadow-sky-200/50 transition-all"
-                onClick={handleCalculate}
-                disabled={loading}
-              >
-                {loading ? "Calculating..." : "Calculate the Price"}
-                {!loading && <ArrowRight className="w-4 h-4 ml-2" />}
-              </Button>
-              <div />
-            </div>
-            <p className="text-xs sm:text-sm text-slate-500 text-center">
-              Delivery price is based on the greater of actual or volumetric weight. You can calculate the volumetric weight{" "}
-              <a
-                href="/tools/volumetric-calculator"
-                className="underline text-sky-500 hover:text-sky-600 font-medium"
-              >
-                here
-              </a>.
-            </p>
-          </div>
+              {/* Calculate button */}
+              <div className="flex flex-col items-center gap-3 px-5 sm:px-7">
+                <div className="grid grid-cols-3 gap-2 sm:gap-3 w-full">
+                  <div />
+                  <Button
+                    className="h-12 w-full rounded-full bg-linear-to-r from-sky-400 to-blue-500 hover:from-sky-500 hover:to-blue-600 text-white font-semibold text-sm sm:text-base shadow-lg shadow-sky-200/50 transition-all"
+                    onClick={handleCalculate}
+                    disabled={loading}
+                  >
+                    {loading ? "Calculating..." : "Calculate the Price"}
+                    {!loading && <ArrowRight className="w-4 h-4 ml-2" />}
+                  </Button>
+                  <div />
+                </div>
+                <p className="text-xs sm:text-sm text-slate-500 text-center">
+                  Delivery price is based on the greater of actual or volumetric weight. You can calculate the volumetric weight{" "}
+                  <a
+                    href="/tools/volumetric-calculator"
+                    className="underline text-sky-500 hover:text-sky-600 font-medium"
+                  >
+                    here
+                  </a>.
+                </p>
+              </div>
+            </motion.div>
+          )}
 
           {error && (
             <div className="text-red-500 text-center mt-2 font-medium text-xs sm:text-sm">{error}</div>
@@ -614,158 +779,105 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
             <span className="bg-linear-to-r from-sky-400 to-blue-500 bg-clip-text text-transparent">Rate Calculator</span>
           </h1>
 
-          <div className="rounded-2xl bg-gray-50 dark:bg-slate-800/50 border border-gray-200 dark:border-gray-700 p-5 sm:p-7 space-y-5">
-            {/* Origin / Destination row */}
-            <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] gap-3 items-end">
-              <div className="space-y-1.5">
-                <div className="grid grid-cols-2 gap-2 items-center">
-                  <Select onValueChange={(value) => handleSelect(value, "origin")} value={form.origin}>
-                    <SelectTrigger className="w-full h-[42px] bg-white dark:bg-slate-900 border-gray-200 dark:border-gray-600 rounded-xl text-sm">
-                      <SelectValue placeholder="Select origin" />
-                    </SelectTrigger>
-                    <SelectContent className="max-h-60">
-                      {countries.map((country) => (
-                        <SelectItem key={country.isoCode} value={country.name} className="text-sm">
-                          <span className="flex items-center gap-2">
-                            <FlagIcon country={country} />
-                            <span>{country.name}</span>
-                          </span>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Input
-                    name="originZip"
-                    value={form.originZip}
-                    onChange={handleChange}
-                    onKeyDown={handleKeyDown}
-                    placeholder="Zip/Area Code"
-                    className="h-[42px] w-full bg-white dark:bg-slate-900 border-gray-200 dark:border-gray-600 rounded-xl text-sm"
-                  />
-                </div>
-              </div>
-              <div className="flex items-center justify-center h-11">
-                <div className="w-9 h-9 rounded-full bg-sky-100 dark:bg-sky-900/40 flex items-center justify-center">
-                  <ArrowRight className="w-4 h-4 text-sky-500" />
-                </div>
-              </div>
-              <div className="space-y-1.5">
-                <div className="grid grid-cols-2 gap-2 items-center">
-                  <Select onValueChange={(value) => handleSelect(value, "destination")} value={form.destination}>
-                    <SelectTrigger className="w-full h-[42px] bg-white dark:bg-slate-900 border-gray-200 dark:border-gray-600 rounded-xl text-sm">
-                      <SelectValue placeholder="Select destination" />
-                    </SelectTrigger>
-                    <SelectContent className="max-h-60">
-                      {countries.map((country) => (
-                        <SelectItem key={country.isoCode} value={country.name} className="text-sm">
-                          <span className="flex items-center gap-2">
-                            <FlagIcon country={country} />
-                            <span>{country.name}</span>
-                          </span>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Input
-                    name="destinationZip"
-                    value={form.destinationZip}
-                    onChange={handleChange}
-                    onKeyDown={handleKeyDown}
-                    placeholder="Zip/Area Code"
-                    className="h-[42px] w-full bg-white dark:bg-slate-900 border-gray-200 dark:border-gray-600 rounded-xl text-sm"
-                  />
-                </div>
-              </div>
-            </div>
+          {renderRouteSelectorCard()}
 
-            {/* Package type selector */}
-            <div className="space-y-1.5">
-              <div className="grid grid-cols-4 gap-2 sm:gap-3">
-                {([
-                  { value: "Document", label: "Document", icon: Mail },
-                  { value: "Non Document", label: "Non Document", icon: Package },
-                  { value: "FedEx Pak", label: "FedEx Pak", icon: FileText },
-                  { value: "Envelope", label: "Envelope", icon: Mail },
-                ] as const).map((pkg) => {
-                  const Icon = pkg.icon;
-                  const selected = form.docType === pkg.value;
-                  return (
-                    <button
-                      key={pkg.value}
-                      type="button"
-                      onClick={() => handleSelect(pkg.value, "docType")}
-                      className={`flex items-center justify-center gap-2 rounded-xl h-11 text-sm font-medium transition-all border ${
-                        selected
-                          ? "bg-white dark:bg-slate-900 border-sky-400 text-sky-600 dark:text-sky-400 shadow-sm ring-1 ring-sky-400"
-                          : "bg-white/60 dark:bg-slate-900/60 border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-white dark:hover:bg-slate-900 hover:border-gray-300"
-                      }`}
-                    >
-                      <Icon className="w-4 h-4" />
-                      <span>{pkg.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Weight and dimensions row */}
-            <div className="space-y-1.5">
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-3">
-                <div className="relative">
-                  <Input
-                    id="weight" name="weight" type="number" min="0" step="0.1"
-                    value={form.weight} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Weight"
-                    className="h-11 bg-white dark:bg-slate-900 border-gray-200 dark:border-gray-600 rounded-xl text-sm pr-9"
-                  />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 pointer-events-none">kg</span>
-                </div>
-                <div className="relative">
-                  <Input
-                    id="length" name="length" type="number" min="0"
-                    value={form.length} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Length"
-                    className="h-11 bg-white dark:bg-slate-900 border-gray-200 dark:border-gray-600 rounded-xl text-sm pr-9"
-                  />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 pointer-events-none">cm</span>
-                </div>
-                <div className="relative">
-                  <Input
-                    id="width" name="width" type="number" min="0"
-                    value={form.width} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Width"
-                    className="h-11 bg-white dark:bg-slate-900 border-gray-200 dark:border-gray-600 rounded-xl text-sm pr-9"
-                  />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 pointer-events-none">cm</span>
-                </div>
-                <div className="relative">
-                  <Input
-                    id="height" name="height" type="number" min="0"
-                    value={form.height} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Height"
-                    className="h-11 bg-white dark:bg-slate-900 border-gray-200 dark:border-gray-600 rounded-xl text-sm pr-9"
-                  />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 pointer-events-none">cm</span>
-                </div>
-                <div className="relative">
-                  <Input
-                    id="profitPercentage" name="profitPercentage" type="number" min="0" step="0.1"
-                    value={form.profitPercentage} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Profit"
-                    className="h-11 bg-white dark:bg-slate-900 border-gray-200 dark:border-gray-600 rounded-xl text-sm pr-9"
-                  />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 pointer-events-none">%</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Calculate button */}
-          <div className="flex flex-col items-center gap-3">
-            <Button
-              className="h-12 w-full sm:w-auto sm:min-w-[280px] rounded-full bg-linear-to-r from-sky-400 to-blue-500 hover:from-sky-500 hover:to-blue-600 text-white font-semibold text-sm sm:text-base shadow-lg shadow-sky-200/50 dark:shadow-sky-900/30 transition-all"
-              onClick={handleCalculate}
-              disabled={loading}
+          {showShipmentDetails && (
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="space-y-5"
             >
-              {loading ? "Calculating..." : "Calculate Rate"}
-              {!loading && <ArrowRight className="w-4 h-4 ml-2" />}
-            </Button>
-          </div>
+              <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-5 sm:p-7 space-y-5 shadow-sm">
+                {/* Package type selector */}
+                <div className="space-y-1.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+                    {([
+                      { value: "Document", label: "Document", icon: Mail },
+                      { value: "Non Document", label: "Non Document", icon: Package },
+                      { value: "FedEx Pak", label: "FedEx Pak", icon: FileText },
+                      { value: "Envelope", label: "Envelope", icon: Mail },
+                    ] as const).map((pkg) => {
+                      const Icon = pkg.icon;
+                      const selected = form.docType === pkg.value;
+                      return (
+                        <button
+                          key={pkg.value}
+                          type="button"
+                          onClick={() => handleSelect(pkg.value, "docType")}
+                          className={`flex items-center justify-center gap-2 rounded-xl h-11 text-sm font-medium transition-all border ${
+                            selected
+                              ? "bg-white dark:bg-slate-900 border-[#D40511] text-[#D40511] shadow-sm ring-1 ring-[#D40511]"
+                              : "bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-900 hover:border-slate-300"
+                          }`}
+                        >
+                          <Icon className="w-4 h-4" />
+                          <span>{pkg.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Weight and dimensions row */}
+                <div className="space-y-1.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-3">
+                    <div className="relative">
+                      <Input
+                        id="weight" name="weight" type="number" min="0" step="0.1"
+                        value={form.weight} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Weight"
+                        className="h-11 bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700 rounded-xl text-sm pr-9"
+                      />
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">kg</span>
+                    </div>
+                    <div className="relative">
+                      <Input
+                        id="length" name="length" type="number" min="0"
+                        value={form.length} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Length"
+                        className="h-11 bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700 rounded-xl text-sm pr-9"
+                      />
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">cm</span>
+                    </div>
+                    <div className="relative">
+                      <Input
+                        id="width" name="width" type="number" min="0"
+                        value={form.width} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Width"
+                        className="h-11 bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700 rounded-xl text-sm pr-9"
+                      />
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">cm</span>
+                    </div>
+                    <div className="relative">
+                      <Input
+                        id="height" name="height" type="number" min="0"
+                        value={form.height} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Height"
+                        className="h-11 bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700 rounded-xl text-sm pr-9"
+                      />
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">cm</span>
+                    </div>
+                    <div className="relative">
+                      <Input
+                        id="profitPercentage" name="profitPercentage" type="number" min="0" step="0.1"
+                        value={form.profitPercentage} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Profit"
+                        className="h-11 bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700 rounded-xl text-sm pr-9"
+                      />
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">%</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Calculate button */}
+              <div className="flex flex-col items-center gap-3">
+                <Button
+                  className="h-12 w-full sm:w-auto sm:min-w-[280px] rounded-full bg-linear-to-r from-sky-400 to-blue-500 hover:from-sky-500 hover:to-blue-600 text-white font-semibold text-sm sm:text-base shadow-lg shadow-sky-200/50 dark:shadow-sky-900/30 transition-all"
+                  onClick={handleCalculate}
+                  disabled={loading}
+                >
+                  {loading ? "Calculating..." : "Calculate Rate"}
+                  {!loading && <ArrowRight className="w-4 h-4 ml-2" />}
+                </Button>
+              </div>
+            </motion.div>
+          )}
 
           {error && (
             <div className="text-red-500 text-center font-medium text-xs sm:text-sm">{error}</div>
