@@ -213,7 +213,17 @@ function BillingPageInner() {
         body: JSON.stringify({ planCode, billingCycle: cycle }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not start checkout");
+      if (!res.ok) {
+        if (data.code === "STRIPE_NOT_CONFIGURED") {
+          setManualPlan(planCode);
+          setManualCycle(cycle);
+          toast.info("Online card payment is not enabled yet. Please complete your upgrade using the transfer form below.");
+          document.getElementById("manual-payment-section")?.scrollIntoView({ behavior: "smooth" });
+          setCheckoutPlan(null);
+          return;
+        }
+        throw new Error(data.error || "Could not start checkout");
+      }
       if (data.url) {
         window.location.href = data.url;
         return;
@@ -575,7 +585,7 @@ function BillingPageInner() {
       </div>
 
       {canManage && (
-        <Card className="border-slate-200 dark:border-slate-800/60 bg-white dark:bg-slate-900 shadow-sm rounded-2xl overflow-hidden">
+        <Card id="manual-payment-section" className="border-slate-200 dark:border-slate-800/60 bg-white dark:bg-slate-900 shadow-sm rounded-2xl overflow-hidden">
           <CardHeader className="pb-4">
             <CardTitle className="text-xl font-bold flex items-center gap-2 text-slate-900 dark:text-white">
               <Landmark className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />

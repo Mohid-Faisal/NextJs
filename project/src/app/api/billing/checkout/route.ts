@@ -24,7 +24,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         success: false,
-        error: "Stripe payment gateway is not configured yet. Please set STRIPE_SECRET_KEY.",
+        code: "STRIPE_NOT_CONFIGURED",
+        error: "Online card payment is not enabled yet. Please use another payment method or contact support.",
       },
       { status: 503 }
     );

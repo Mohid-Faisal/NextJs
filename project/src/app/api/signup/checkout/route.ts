@@ -17,7 +17,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         success: false,
-        message: "Online card payment is not configured yet. Please set STRIPE_SECRET_KEY or use another payment method.",
+        code: "STRIPE_NOT_CONFIGURED",
+        message: "Online card payment is not enabled yet. Please select Bank Transfer, Easypaisa, or JazzCash.",
       },
       { status: 503 }
     );
