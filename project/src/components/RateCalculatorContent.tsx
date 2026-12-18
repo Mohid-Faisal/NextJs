@@ -357,7 +357,6 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
       docType: "",
       profitPercentage: publicView ? "5" : "",
     });
-    setShowShipmentDetails(false);
     setResults(null);
     setError(null);
     setOpenCityDropdown(null);
