@@ -112,7 +112,6 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
     docType: "",
     profitPercentage: publicView ? "5" : "",
   });
-  const [showShipmentDetails, setShowShipmentDetails] = useState(false);
 
   const [countries, setCountries] = useState<any[]>([]);
   const [results, setResults] = useState<{
@@ -364,19 +363,6 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
     setOpenCityDropdown(null);
   };
 
-  const handleDescribeShipment = () => {
-    if (!form.origin) {
-      toast.error("Please select an origin country.");
-      return;
-    }
-    if (!form.destination) {
-      toast.error("Please select a destination country or territory.");
-      return;
-    }
-    setError(null);
-    setShowShipmentDetails(true);
-  };
-
   const handleCalculate = async () => {
     const { weight, length, width, height, origin, destination, originZip, destinationZip, docType, profitPercentage } = form;
     const w = parseFloat(weight);
@@ -482,9 +468,7 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
                     className={`w-full text-left h-[54px] rounded-lg border bg-white dark:bg-slate-950 px-3 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
                       isOpen
                         ? "border-[#0057FF] ring-1 ring-[#0057FF]/30"
-                        : form.origin
-                        ? "border-[#5C8D3E] dark:border-emerald-500"
-                        : "border-slate-300 dark:border-slate-700"
+                        : "border-gray-300 dark:border-slate-600"
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -562,9 +546,7 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
                   className={`relative h-[54px] rounded-lg border bg-white dark:bg-slate-950 px-3 flex flex-col justify-center transition-colors ${
                     openCityDropdown === "origin"
                       ? "border-[#0057FF] ring-1 ring-[#0057FF]/30"
-                      : form.originCity.trim()
-                      ? "border-[#5C8D3E] dark:border-emerald-500"
-                      : "border-slate-300 dark:border-slate-700 focus-within:border-slate-500"
+                      : "border-gray-300 dark:border-slate-600 focus-within:border-gray-500"
                   }`}
                 >
                   <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
@@ -606,11 +588,7 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
                 )}
               </div>
               <div
-                className={`relative h-[54px] rounded-lg border bg-white dark:bg-slate-950 px-3 flex flex-col justify-center transition-colors ${
-                  form.originZip.trim()
-                    ? "border-[#5C8D3E] dark:border-emerald-500"
-                    : "border-slate-300 dark:border-slate-700 focus-within:border-slate-500"
-                }`}
+                className="relative h-[54px] rounded-lg border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-950 px-3 flex flex-col justify-center focus-within:border-gray-500 transition-colors"
               >
                 <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
                   Postal Code <span className="text-[#D40511]">*</span>
@@ -655,9 +633,7 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
                     className={`w-full text-left h-[54px] rounded-lg border bg-white dark:bg-slate-950 px-3 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
                       isOpen
                         ? "border-[#0057FF] ring-1 ring-[#0057FF]/30"
-                        : form.destination
-                        ? "border-[#5C8D3E] dark:border-emerald-500"
-                        : "border-slate-300 dark:border-slate-700"
+                        : "border-gray-300 dark:border-slate-600"
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -734,12 +710,10 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
                 <div
                   className={`h-[54px] rounded-lg border px-3 flex flex-col justify-center transition-colors ${
                     !form.destination
-                      ? "border-transparent bg-slate-100 dark:bg-slate-800/70"
+                      ? "border-gray-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/70"
                       : openCityDropdown === "destination"
                       ? "border-[#0057FF] ring-1 ring-[#0057FF]/30 bg-white dark:bg-slate-950"
-                      : form.destinationCity.trim()
-                      ? "border-[#5C8D3E] dark:border-emerald-500 bg-white dark:bg-slate-950"
-                      : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-within:border-slate-500"
+                      : "border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-950 focus-within:border-gray-500"
                   }`}
                 >
                   <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
@@ -786,10 +760,8 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
               <div
                 className={`h-[54px] rounded-lg border px-3 flex flex-col justify-center transition-colors ${
                   !form.destination
-                    ? "border-transparent bg-slate-100 dark:bg-slate-800/70"
-                    : form.destinationZip.trim()
-                    ? "border-[#5C8D3E] dark:border-emerald-500 bg-white dark:bg-slate-950"
-                    : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-within:border-slate-500"
+                    ? "border-gray-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/70"
+                    : "border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-950 focus-within:border-gray-500"
                 }`}
               >
                 <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
@@ -826,27 +798,125 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
             </label>
           </div>
         </div>
+
+        {/* ── DESCRIBE YOUR SHIPMENT (Combined inside the same card) ── */}
+        <div className="mt-6 pt-5 border-t border-gray-200 dark:border-slate-700/80 space-y-4">
+          <h2 className="text-base font-bold text-slate-900 dark:text-white">
+            Describe your Shipment
+          </h2>
+
+          {/* Package type selector */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+            {([
+              { value: "Document", label: "Document", icon: Mail },
+              { value: "Non Document", label: "Non Document", icon: Package },
+              { value: "FedEx Pak", label: "FedEx Pak", icon: FileText },
+              { value: "Envelope", label: "Envelope", icon: Mail },
+            ] as const).map((pkg) => {
+              const Icon = pkg.icon;
+              const selected = form.docType === pkg.value;
+              return (
+                <button
+                  key={pkg.value}
+                  type="button"
+                  onClick={() => handleSelect(pkg.value, "docType")}
+                  className={`flex items-center justify-center gap-2 rounded-lg h-11 text-sm font-medium transition-all border cursor-pointer ${
+                    selected
+                      ? "bg-white dark:bg-slate-900 border-[#D40511] text-[#D40511] shadow-sm ring-1 ring-[#D40511]"
+                      : "bg-slate-50 dark:bg-slate-800/60 border-gray-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-900"
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  <span>{pkg.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Weight and dimensions row */}
+          <div className={`grid grid-cols-2 ${publicView ? "sm:grid-cols-4" : "sm:grid-cols-5"} gap-2 sm:gap-3`}>
+            <div className="relative">
+              <Input
+                id="weight" name="weight" type="number" min="0" step="0.1"
+                value={form.weight} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Weight"
+                className="h-11 bg-white dark:bg-slate-950 border-gray-300 dark:border-slate-600 rounded-lg text-sm pr-9"
+              />
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">kg</span>
+            </div>
+            <div className="relative">
+              <Input
+                id="length" name="length" type="number" min="0"
+                value={form.length} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Length"
+                className="h-11 bg-white dark:bg-slate-950 border-gray-300 dark:border-slate-600 rounded-lg text-sm pr-9"
+              />
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">cm</span>
+            </div>
+            <div className="relative">
+              <Input
+                id="width" name="width" type="number" min="0"
+                value={form.width} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Width"
+                className="h-11 bg-white dark:bg-slate-950 border-gray-300 dark:border-slate-600 rounded-lg text-sm pr-9"
+              />
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">cm</span>
+            </div>
+            <div className="relative">
+              <Input
+                id="height" name="height" type="number" min="0"
+                value={form.height} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Height"
+                className="h-11 bg-white dark:bg-slate-950 border-gray-300 dark:border-slate-600 rounded-lg text-sm pr-9"
+              />
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">cm</span>
+            </div>
+            {!publicView && (
+              <div className="relative">
+                <Input
+                  id="profitPercentage" name="profitPercentage" type="number" min="0" step="0.1"
+                  value={form.profitPercentage} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Profit"
+                  className="h-11 bg-white dark:bg-slate-950 border-gray-300 dark:border-slate-600 rounded-lg text-sm pr-9"
+                />
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">%</span>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* Action buttons aligned right */}
-      <div className="flex items-center justify-end gap-3">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={handleReset}
-          title="Reset"
-          className="h-11 px-4 rounded-lg border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-sm cursor-pointer"
-        >
-          <RotateCcw className="w-4 h-4 mr-1.5" />
-          Reset
-        </Button>
-        <Button
-          type="button"
-          onClick={handleDescribeShipment}
-          className="h-11 px-7 rounded-lg bg-[#D40511] hover:bg-[#B8040E] text-white font-bold text-sm shadow-sm cursor-pointer transition-colors"
-        >
-          Describe your Shipment
-        </Button>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          {publicView && (
+            <p className="text-xs sm:text-sm text-slate-500">
+              Delivery price is based on the greater of actual or volumetric weight.{" "}
+              <a
+                href="/tools/volumetric-calculator"
+                className="underline text-sky-500 hover:text-sky-600 font-medium"
+              >
+                Calculate volumetric weight
+              </a>.
+            </p>
+          )}
+        </div>
+        <div className="flex items-center justify-end gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleReset}
+            title="Reset"
+            className="h-11 px-4 rounded-lg border-gray-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 font-semibold text-sm cursor-pointer"
+          >
+            <RotateCcw className="w-4 h-4 mr-1.5" />
+            Reset
+          </Button>
+          <Button
+            type="button"
+            onClick={handleCalculate}
+            disabled={loading}
+            className="h-11 px-7 rounded-lg bg-[#D40511] hover:bg-[#B8040E] text-white font-bold text-sm shadow-sm cursor-pointer transition-colors"
+          >
+            {loading ? "Calculating..." : publicView ? "Calculate the Price" : "Calculate Rate"}
+            {!loading && <ArrowRight className="w-4 h-4 ml-2" />}
+          </Button>
+        </div>
       </div>
     </div>
   );
@@ -867,111 +937,6 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
           </h1>
 
           {renderRouteSelectorCard()}
-
-          {showShipmentDetails && (
-            <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="space-y-5"
-            >
-              <div className="rounded-xl bg-white border border-slate-200/90 shadow-sm p-5 sm:p-7 space-y-5">
-                {/* Package type selector */}
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-bold tracking-wide text-slate-600">Type</Label>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
-                    {([
-                      { value: "Document", label: "Document", icon: Mail },
-                      { value: "Non Document", label: "Non Document", icon: Package },
-                      { value: "FedEx Pak", label: "FedEx Pak", icon: FileText },
-                      { value: "Envelope", label: "Envelope", icon: Mail },
-                    ] as const).map((pkg) => {
-                      const Icon = pkg.icon;
-                      const selected = form.docType === pkg.value;
-                      return (
-                        <button
-                          key={pkg.value}
-                          type="button"
-                          onClick={() => handleSelect(pkg.value, "docType")}
-                          className={`flex items-center justify-center gap-2 rounded-xl h-11 text-sm font-medium transition-all border ${
-                            selected
-                              ? "bg-white border-[#D40511] text-[#D40511] shadow-sm ring-1 ring-[#D40511]"
-                              : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-white hover:border-slate-300"
-                          }`}
-                        >
-                          <Icon className="w-4 h-4" />
-                          <span>{pkg.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Weight and dimensions row */}
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-bold tracking-wide text-slate-600">Package</Label>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
-                    <div className="relative">
-                      <Input
-                        id="weight" name="weight" type="number" min="0" step="0.1"
-                        value={form.weight} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="5"
-                        className="h-11 bg-white border-slate-200 rounded-xl text-sm pr-9"
-                      />
-                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">kg</span>
-                    </div>
-                    <div className="relative">
-                      <Input
-                        id="length" name="length" type="number" min="0"
-                        value={form.length} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="0"
-                        className="h-11 bg-white border-slate-200 rounded-xl text-sm pr-9"
-                      />
-                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">cm</span>
-                    </div>
-                    <div className="relative">
-                      <Input
-                        id="width" name="width" type="number" min="0"
-                        value={form.width} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="0"
-                        className="h-11 bg-white border-slate-200 rounded-xl text-sm pr-9"
-                      />
-                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">cm</span>
-                    </div>
-                    <div className="relative">
-                      <Input
-                        id="height" name="height" type="number" min="0"
-                        value={form.height} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="0"
-                        className="h-11 bg-white border-slate-200 rounded-xl text-sm pr-9"
-                      />
-                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">cm</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Calculate button */}
-              <div className="flex flex-col items-center gap-3 px-5 sm:px-7">
-                <div className="grid grid-cols-3 gap-2 sm:gap-3 w-full">
-                  <div />
-                  <Button
-                    className="h-12 w-full rounded-full bg-linear-to-r from-sky-400 to-blue-500 hover:from-sky-500 hover:to-blue-600 text-white font-semibold text-sm sm:text-base shadow-lg shadow-sky-200/50 transition-all"
-                    onClick={handleCalculate}
-                    disabled={loading}
-                  >
-                    {loading ? "Calculating..." : "Calculate the Price"}
-                    {!loading && <ArrowRight className="w-4 h-4 ml-2" />}
-                  </Button>
-                  <div />
-                </div>
-                <p className="text-xs sm:text-sm text-slate-500 text-center">
-                  Delivery price is based on the greater of actual or volumetric weight. You can calculate the volumetric weight{" "}
-                  <a
-                    href="/tools/volumetric-calculator"
-                    className="underline text-sky-500 hover:text-sky-600 font-medium"
-                  >
-                    here
-                  </a>.
-                </p>
-              </div>
-            </motion.div>
-          )}
 
           {error && (
             <div className="text-red-500 text-center mt-2 font-medium text-xs sm:text-sm">{error}</div>
@@ -1160,104 +1125,6 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
           </h1>
 
           {renderRouteSelectorCard()}
-
-          {showShipmentDetails && (
-            <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="space-y-5"
-            >
-              <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-5 sm:p-7 space-y-5 shadow-sm">
-                {/* Package type selector */}
-                <div className="space-y-1.5">
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
-                    {([
-                      { value: "Document", label: "Document", icon: Mail },
-                      { value: "Non Document", label: "Non Document", icon: Package },
-                      { value: "FedEx Pak", label: "FedEx Pak", icon: FileText },
-                      { value: "Envelope", label: "Envelope", icon: Mail },
-                    ] as const).map((pkg) => {
-                      const Icon = pkg.icon;
-                      const selected = form.docType === pkg.value;
-                      return (
-                        <button
-                          key={pkg.value}
-                          type="button"
-                          onClick={() => handleSelect(pkg.value, "docType")}
-                          className={`flex items-center justify-center gap-2 rounded-xl h-11 text-sm font-medium transition-all border ${
-                            selected
-                              ? "bg-white dark:bg-slate-900 border-[#D40511] text-[#D40511] shadow-sm ring-1 ring-[#D40511]"
-                              : "bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-900 hover:border-slate-300"
-                          }`}
-                        >
-                          <Icon className="w-4 h-4" />
-                          <span>{pkg.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Weight and dimensions row */}
-                <div className="space-y-1.5">
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-3">
-                    <div className="relative">
-                      <Input
-                        id="weight" name="weight" type="number" min="0" step="0.1"
-                        value={form.weight} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Weight"
-                        className="h-11 bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700 rounded-xl text-sm pr-9"
-                      />
-                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">kg</span>
-                    </div>
-                    <div className="relative">
-                      <Input
-                        id="length" name="length" type="number" min="0"
-                        value={form.length} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Length"
-                        className="h-11 bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700 rounded-xl text-sm pr-9"
-                      />
-                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">cm</span>
-                    </div>
-                    <div className="relative">
-                      <Input
-                        id="width" name="width" type="number" min="0"
-                        value={form.width} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Width"
-                        className="h-11 bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700 rounded-xl text-sm pr-9"
-                      />
-                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">cm</span>
-                    </div>
-                    <div className="relative">
-                      <Input
-                        id="height" name="height" type="number" min="0"
-                        value={form.height} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Height"
-                        className="h-11 bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700 rounded-xl text-sm pr-9"
-                      />
-                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">cm</span>
-                    </div>
-                    <div className="relative">
-                      <Input
-                        id="profitPercentage" name="profitPercentage" type="number" min="0" step="0.1"
-                        value={form.profitPercentage} onChange={handleChange} onKeyDown={handleKeyDown} placeholder="Profit"
-                        className="h-11 bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700 rounded-xl text-sm pr-9"
-                      />
-                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">%</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Calculate button */}
-              <div className="flex flex-col items-center gap-3">
-                <Button
-                  className="h-12 w-full sm:w-auto sm:min-w-[280px] rounded-full bg-linear-to-r from-sky-400 to-blue-500 hover:from-sky-500 hover:to-blue-600 text-white font-semibold text-sm sm:text-base shadow-lg shadow-sky-200/50 dark:shadow-sky-900/30 transition-all"
-                  onClick={handleCalculate}
-                  disabled={loading}
-                >
-                  {loading ? "Calculating..." : "Calculate Rate"}
-                  {!loading && <ArrowRight className="w-4 h-4 ml-2" />}
-                </Button>
-              </div>
-            </motion.div>
-          )}
 
           {error && (
             <div className="text-red-500 text-center font-medium text-xs sm:text-sm">{error}</div>

@@ -306,9 +306,7 @@ export default function RemoteAreaLookupContent({
                   className={`w-full text-left h-[54px] rounded-lg border bg-white dark:bg-slate-950 px-3 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
                     openCountryDropdown
                       ? "border-[#0057FF] ring-1 ring-[#0057FF]/30"
-                      : country
-                      ? "border-[#5C8D3E] dark:border-emerald-500"
-                      : "border-slate-300 dark:border-slate-700"
+                      : "border-gray-300 dark:border-slate-600"
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -389,12 +387,10 @@ export default function RemoteAreaLookupContent({
               <div
                 className={`h-[54px] rounded-lg border px-3 flex flex-col justify-center transition-colors ${
                   !country
-                    ? "border-transparent bg-slate-100 dark:bg-slate-800/70"
+                    ? "border-gray-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/70"
                     : openCityDropdown
                     ? "border-[#0057FF] ring-1 ring-[#0057FF]/30 bg-white dark:bg-slate-950"
-                    : city.trim()
-                    ? "border-[#5C8D3E] dark:border-emerald-500 bg-white dark:bg-slate-950"
-                    : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-within:border-slate-500"
+                    : "border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-950 focus-within:border-gray-500"
                 }`}
               >
                 <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
@@ -445,10 +441,8 @@ export default function RemoteAreaLookupContent({
             <div
               className={`h-[54px] rounded-lg border px-3 flex flex-col justify-center transition-colors ${
                 !country
-                  ? "border-transparent bg-slate-100 dark:bg-slate-800/70"
-                  : zipCode.trim()
-                  ? "border-[#5C8D3E] dark:border-emerald-500 bg-white dark:bg-slate-950"
-                  : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-within:border-slate-500"
+                  ? "border-gray-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/70"
+                  : "border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-950 focus-within:border-gray-500"
               }`}
             >
               <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
