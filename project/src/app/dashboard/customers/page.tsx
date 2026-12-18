@@ -855,7 +855,7 @@ export default function CustomersPage() {
           <Button
             size="sm"
             onClick={() => setImportDialogOpen(true)}
-            className="h-9 px-3 justify-center bg-white text-gray-800 hover:bg-gray-100 border border-gray-300 dark:bg-gray-800 dark:text-gray-200 dark:border-gray-600 dark:hover:bg-gray-700 flex items-center gap-1.5 rounded-lg text-xs font-semibold shadow-sm shrink-0"
+            className="h-9 px-3 justify-center bg-white text-gray-800 hover:bg-gray-100 border border-gray-300 dark:bg-gray-800 dark:text-gray-200 dark:border-gray-600 dark:hover:bg-gray-700 flex items-center gap-1.5 rounded-lg text-xs sm:text-sm font-semibold shadow-sm shrink-0"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Import</span>
@@ -864,7 +864,7 @@ export default function CustomersPage() {
           {/* Export Dropdown */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button size="sm" className="h-9 px-3 justify-center bg-white text-gray-800 hover:bg-gray-100 border border-gray-300 dark:bg-gray-800 dark:text-gray-200 dark:border-gray-600 dark:hover:bg-gray-700 flex items-center gap-1.5 rounded-lg text-xs font-semibold shrink-0 shadow-sm">
+              <Button size="sm" className="h-9 px-3 justify-center bg-white text-gray-800 hover:bg-gray-100 border border-gray-300 dark:bg-gray-800 dark:text-gray-200 dark:border-gray-600 dark:hover:bg-gray-700 flex items-center gap-1.5 rounded-lg text-xs sm:text-sm font-semibold shrink-0 shadow-sm">
                 <Upload className="w-3.5 h-3.5" />
                 <span>Export</span>
               </Button>
@@ -1023,36 +1023,36 @@ export default function CustomersPage() {
                       transition={{ duration: 0.2 }}
                     >
                       {visibleColumns.id !== false && (
-                        <td className="py-2.5 px-3 font-semibold text-[#0057FF] dark:text-sky-400 whitespace-nowrap">{customer.id}</td>
+                        <td className="py-2.5 px-3 font-bold text-[#0057FF] dark:text-sky-400 whitespace-nowrap tabular-nums">{customer.id}</td>
                       )}
                       {visibleColumns.CompanyName !== false && (
-                        <td className="py-2.5 px-3 font-semibold text-gray-900 dark:text-gray-100">
+                        <td className="py-2.5 px-3 font-semibold text-[#0B1F3A] dark:text-slate-100">
                           <span className="hidden sm:inline">{customer.CompanyName}</span>
                           <span className="sm:hidden">{customer.CompanyName?.substring(0, 15)}...</span>
                         </td>
                       )}
                       {visibleColumns.PersonName !== false && (
-                        <td className="py-2.5 px-3">
+                        <td className="py-2.5 px-3 text-slate-700 dark:text-slate-200">
                           <span className="hidden sm:inline">{customer.PersonName}</span>
                           <span className="sm:hidden">{customer.PersonName?.substring(0, 12)}...</span>
                         </td>
                       )}
                       {visibleColumns.Phone !== false && (
-                        <td className="py-2.5 px-3 whitespace-nowrap">{customer.Phone}</td>
+                        <td className="py-2.5 px-3 whitespace-nowrap tabular-nums text-slate-700 dark:text-slate-200">{customer.Phone}</td>
                       )}
                       {visibleColumns.CityCountry !== false && (
                         <td className="py-2.5 px-3 whitespace-nowrap">
-                          <div className="font-medium text-slate-800 dark:text-slate-100">
+                          <div className="font-semibold text-[#0B1F3A] dark:text-slate-100">
                             {customer.City || "—"}
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                             {country.getCountryByCode(customer.Country)?.name || customer.Country || "—"}
                           </div>
                         </td>
                       )}
                       {visibleColumns.sentCount !== false && (
                         <td className="py-2.5 px-3 whitespace-nowrap">
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border border-blue-200/80 dark:border-blue-800/60 tabular-nums">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border border-blue-200/80 dark:border-blue-800/60 tabular-nums">
                             <Send className="w-3 h-3" />
                             {(customer as any).sentCount ?? (customer as any).shipmentCount ?? 0}
                           </span>
@@ -1060,7 +1060,7 @@ export default function CustomersPage() {
                       )}
                       {visibleColumns.receivedCount !== false && (
                         <td className="py-2.5 px-3 whitespace-nowrap">
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 border border-purple-200/80 dark:border-purple-800/60 tabular-nums">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 border border-purple-200/80 dark:border-purple-800/60 tabular-nums">
                             <Inbox className="w-3 h-3" />
                             {(customer as any).receivedCount ?? 0}
                           </span>
@@ -1069,7 +1069,7 @@ export default function CustomersPage() {
                       {visibleColumns.ActiveStatus !== false && (
                         <td className="py-2.5 px-3 whitespace-nowrap">
                           <span
-                            className={`px-2 py-0.5 rounded-full text-xs font-medium ${
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                               customer.ActiveStatus === "Active"
                                 ? "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300"
                                 : "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300"
@@ -1083,7 +1083,7 @@ export default function CustomersPage() {
                       {visibleColumns.currentBalance !== false && (
                         <td className="py-2.5 px-3 whitespace-nowrap">
                           <span
-                            className={`px-2 py-0.5 rounded-full text-xs font-medium tabular-nums ${
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums ${
                               customer.currentBalance > 0
                                 ? "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300"
                                 : customer.currentBalance < 0
