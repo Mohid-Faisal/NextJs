@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { formatPlanPrice } from "@/lib/planPricing";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
@@ -190,9 +191,17 @@ function BillingPageInner() {
 
   useEffect(() => {
     const status = searchParams.get("checkout");
-    if (status === "success") toast.success("Payment successful — your plan is being activated.");
+    const sessionId = searchParams.get("session_id");
+    if (status === "success") {
+      if (sessionId) {
+        fetch(`/api/signup/checkout/verify?session_id=${encodeURIComponent(sessionId)}`)
+          .then(() => load())
+          .catch(() => {});
+      }
+      toast.success("Payment successful — your plan has been activated.");
+    }
     if (status === "cancelled") toast("Checkout cancelled.");
-  }, [searchParams]);
+  }, [searchParams, load]);
 
   const upgrade = async (planCode: string, period?: "monthly" | "yearly") => {
     const cycle = period || billingPeriod;

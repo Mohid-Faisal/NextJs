@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { prisma } from "@/lib/prisma";
-import { getStripe, mapStripeStatus, applySubscriptionStatus } from "@/lib/billing/stripe";
+import {
+  activateOrganizationFromCheckout,
+  applySubscriptionStatus,
+  getStripe,
+  mapStripeStatus,
+} from "@/lib/billing/stripe";
 
 // Stripe needs the raw, unparsed request body to verify the signature.
 export const runtime = "nodejs";
@@ -100,21 +105,7 @@ export async function POST(req: NextRequest) {
     switch (event.type) {
       case "checkout.session.completed": {
         const cs = event.data.object as Stripe.Checkout.Session;
-        if (cs.subscription) {
-          const subId = typeof cs.subscription === "string" ? cs.subscription : cs.subscription.id;
-          const sub = await stripe.subscriptions.retrieve(subId);
-          // Carry checkout metadata onto the subscription sync if missing.
-          sub.metadata = {
-            ...(sub.metadata ?? {}),
-            organizationId:
-              sub.metadata?.organizationId ||
-              cs.metadata?.organizationId ||
-              cs.client_reference_id ||
-              "",
-            planCode: sub.metadata?.planCode || cs.metadata?.planCode || "",
-          };
-          await syncSubscription(sub);
-        }
+        await activateOrganizationFromCheckout(stripe, cs);
         break;
       }
       case "customer.subscription.created":

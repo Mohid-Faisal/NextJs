@@ -15,6 +15,7 @@ import { FaEye, FaEyeSlash } from "react-icons/fa";
 import { FcGoogle } from "react-icons/fc";
 import {
   ArrowLeft,
+  ArrowRight,
   Check,
   Building2,
   Mail,
@@ -56,11 +57,11 @@ const getPasswordStrength = (password: string) => {
 };
 
 const PAYMENT_METHODS = [
+  { value: "CARD", label: "Credit / Debit Card", icon: CreditCard, desc: "Visa, Mastercard, Apple Pay (Stripe)", disabled: false },
   { value: "BANK_TRANSFER", label: "Bank Transfer", icon: Landmark, desc: "Wire or bank deposit" },
   { value: "EASYPAISA", label: "Easypaisa", icon: Smartphone, desc: "Mobile wallet" },
   { value: "JAZZCASH", label: "JazzCash", icon: Smartphone, desc: "Mobile wallet" },
   { value: "CASH", label: "Cash", icon: Banknote, desc: "Cash payment" },
-  { value: "CARD", label: "Credit / Debit Card", icon: CreditCard, desc: "Visa, Mastercard (Not Enabled)", disabled: true },
 ];
 
 export default function SignupClient() {
@@ -95,10 +96,36 @@ export default function SignupClient() {
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [receiptPreview, setReceiptPreview] = useState<string>("");
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
+  const [activatedViaCard, setActivatedViaCard] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => setMounted(true), []);
   const isDark = mounted && resolvedTheme === "dark";
+
+  useEffect(() => {
+    const checkoutParam = searchParams.get("checkout");
+    const sessionId = searchParams.get("session_id");
+    if (checkoutParam === "success" && sessionId) {
+      setIsLoading(true);
+      fetch(`/api/signup/checkout/verify?session_id=${encodeURIComponent(sessionId)}`)
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.success) {
+            setActivatedViaCard(true);
+            setStep("pending");
+            toast.success("Payment verified! Your workspace is now active.");
+          } else {
+            toast.error(data.message || "Could not verify payment session.");
+          }
+        })
+        .catch(() => {
+          toast.error("Failed to verify card payment.");
+        })
+        .finally(() => setIsLoading(false));
+    } else if (checkoutParam === "cancelled") {
+      toast("Card payment cancelled. You can try again or select another method.");
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     const emailParam = searchParams.get("email");
@@ -106,9 +133,59 @@ export default function SignupClient() {
   }, [searchParams]);
 
   useEffect(() => {
+    const checkoutParam = searchParams.get("checkout");
+    const sessionId = searchParams.get("session_id");
+    if (checkoutParam === "success" && sessionId) {
+      setIsLoading(true);
+      fetch(`/api/signup/checkout/verify?session_id=${encodeURIComponent(sessionId)}`)
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.success) {
+            setActivatedViaCard(true);
+            setStep("pending");
+            toast.success("Payment verified! Your workspace is now active.");
+          } else {
+            toast.error(data.message || "Could not verify payment session.");
+          }
+        })
+        .catch(() => {
+          toast.error("Failed to verify card payment.");
+        })
+        .finally(() => setIsLoading(false));
+    } else if (checkoutParam === "cancelled") {
+      toast("Card payment cancelled. You can try again or select another method.");
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
     const errorParam = searchParams.get("error");
     if (errorParam) {
       toast.error(decodeURIComponent(errorParam));
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    const checkoutParam = searchParams.get("checkout");
+    const sessionId = searchParams.get("session_id");
+    if (checkoutParam === "success" && sessionId) {
+      setIsLoading(true);
+      fetch(`/api/signup/checkout/verify?session_id=${encodeURIComponent(sessionId)}`)
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.success) {
+            setActivatedViaCard(true);
+            setStep("pending");
+            toast.success("Payment verified! Your workspace is now active.");
+          } else {
+            toast.error(data.message || "Could not verify payment session.");
+          }
+        })
+        .catch(() => {
+          toast.error("Failed to verify card payment.");
+        })
+        .finally(() => setIsLoading(false));
+    } else if (checkoutParam === "cancelled") {
+      toast("Card payment cancelled. You can try again or select another method.");
     }
   }, [searchParams]);
 
@@ -120,6 +197,31 @@ export default function SignupClient() {
       setUserId(parseInt(userIdParam));
       setOrgId(parseInt(orgIdParam));
       setStep("plan");
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    const checkoutParam = searchParams.get("checkout");
+    const sessionId = searchParams.get("session_id");
+    if (checkoutParam === "success" && sessionId) {
+      setIsLoading(true);
+      fetch(`/api/signup/checkout/verify?session_id=${encodeURIComponent(sessionId)}`)
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.success) {
+            setActivatedViaCard(true);
+            setStep("pending");
+            toast.success("Payment verified! Your workspace is now active.");
+          } else {
+            toast.error(data.message || "Could not verify payment session.");
+          }
+        })
+        .catch(() => {
+          toast.error("Failed to verify card payment.");
+        })
+        .finally(() => setIsLoading(false));
+    } else if (checkoutParam === "cancelled") {
+      toast("Card payment cancelled. You can try again or select another method.");
     }
   }, [searchParams]);
 
@@ -313,6 +415,34 @@ export default function SignupClient() {
       toast.error("Please select a payment method.");
       return;
     }
+
+    if (paymentMethod === "CARD") {
+      setIsLoading(true);
+      try {
+        const res = await fetch("/api/signup/checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            userId,
+            planCode: selectedPlan,
+            billingCycle: isAnnual ? "yearly" : "monthly",
+            planSelectionToken,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.url) {
+          toast.error(data.message || "Failed to start card checkout");
+          setIsLoading(false);
+          return;
+        }
+        window.location.href = data.url;
+      } catch {
+        toast.error("An unexpected error occurred.");
+        setIsLoading(false);
+      }
+      return;
+    }
+
     if (!referenceId.trim()) {
       toast.error("Please enter a transaction/reference ID.");
       return;
@@ -509,36 +639,51 @@ export default function SignupClient() {
           <Card className="backdrop-blur-xl bg-white/45 dark:bg-slate-950/45 border border-white/60 dark:border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.03)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.25)] rounded-3xl">
             <CardContent className="p-10 space-y-6">
               <div className="w-20 h-20 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-full flex items-center justify-center mx-auto mb-2 shadow-lg shadow-indigo-500/20">
-                <Clock className="w-10 h-10 text-white" />
+                {activatedViaCard ? (
+                  <CheckCircle2 className="w-10 h-10 text-white" />
+                ) : (
+                  <Clock className="w-10 h-10 text-white" />
+                )}
               </div>
               <h1 className={`text-2xl font-extrabold tracking-tight ${isDark ? "text-white" : "text-gray-900"}`}>
-                Account Pending Approval
+                {activatedViaCard ? "Workspace Activated!" : "Account Pending Approval"}
               </h1>
               <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
-                Thank you for signing up! Your payment and reference details are being reviewed by our finance department.
-                Approval usually takes between 1-3 business hours.
+                {activatedViaCard
+                  ? "Your international card payment has been confirmed and your workspace is ready. Sign in to start managing shipments."
+                  : "Thank you for signing up! Your payment and reference details are being reviewed by our finance department. Approval usually takes between 1-3 business hours."}
               </p>
               <div className="bg-white/50 dark:bg-slate-950/40 rounded-2xl p-5 border border-slate-100 dark:border-slate-800 text-left space-y-2 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-slate-400 font-semibold">Workspace:</span>
-                  <span className="font-bold text-slate-700 dark:text-slate-350">{form.companyName}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-400 font-semibold">Owner Name:</span>
-                  <span className="font-bold text-slate-700 dark:text-slate-350">{form.name}</span>
-                </div>
+                {form.companyName && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-400 font-semibold">Workspace:</span>
+                    <span className="font-bold text-slate-700 dark:text-slate-350">{form.companyName}</span>
+                  </div>
+                )}
+                {form.name && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-400 font-semibold">Owner Name:</span>
+                    <span className="font-bold text-slate-700 dark:text-slate-350">{form.name}</span>
+                  </div>
+                )}
                 <div className="flex justify-between">
                   <span className="text-slate-400 font-semibold">Status:</span>
-                  <span className="px-2 py-0.5 rounded bg-yellow-100 text-yellow-800 font-bold uppercase tracking-wider text-[10px]">
-                    Under Review
-                  </span>
+                  {activatedViaCard ? (
+                    <span className="px-2 py-0.5 rounded bg-green-100 text-green-800 font-bold uppercase tracking-wider text-[10px]">
+                      Active
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded bg-yellow-100 text-yellow-800 font-bold uppercase tracking-wider text-[10px]">
+                      Under Review
+                    </span>
+                  )}
                 </div>
               </div>
               <Button
                 onClick={() => router.push("/auth/login")}
                 className="w-full py-5 rounded-xl font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-500/10 cursor-pointer"
               >
-                Back to Login
+                {activatedViaCard ? "Sign In to Workspace" : "Back to Login"}
               </Button>
             </CardContent>
           </Card>
@@ -1092,71 +1237,94 @@ export default function SignupClient() {
                 </motion.div>
               )}
 
-              <div className="space-y-1.5">
-                <Label htmlFor="referenceId" className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  Transaction Reference ID
-                </Label>
-                <div className="relative group">
-                  <CreditCard className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 group-focus-within:text-indigo-500 transition-colors" />
-                  <Input
-                    id="referenceId"
-                    value={referenceId}
-                    onChange={(e) => setReferenceId(e.target.value)}
-                    placeholder="Enter 12-digit transaction ID"
-                    className="pl-9 h-9 bg-white/50 dark:bg-slate-950/40 border-slate-200 dark:border-slate-800 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/25 rounded-xl transition-all text-sm"
-                  />
+              {paymentMethod === "CARD" ? (
+                <div className="bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900/60 rounded-2xl p-4 space-y-1.5 text-xs">
+                  <p className="font-bold text-indigo-700 dark:text-indigo-300 flex items-center gap-2">
+                    <CreditCard className="w-4 h-4" />
+                    Secure International Card Checkout (Stripe)
+                  </p>
+                  <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                    You will be redirected to Stripe&apos;s encrypted checkout page to pay in your local currency with Visa, Mastercard, or Apple Pay. Your workspace activates immediately upon payment.
+                  </p>
                 </div>
-              </div>
+              ) : (
+                <>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="referenceId" className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                      Transaction Reference ID
+                    </Label>
+                    <div className="relative group">
+                      <CreditCard className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 group-focus-within:text-indigo-500 transition-colors" />
+                      <Input
+                        id="referenceId"
+                        value={referenceId}
+                        onChange={(e) => setReferenceId(e.target.value)}
+                        placeholder="Enter 12-digit transaction ID"
+                        className="pl-9 h-9 bg-white/50 dark:bg-slate-950/40 border-slate-200 dark:border-slate-800 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/25 rounded-xl transition-all text-sm"
+                      />
+                    </div>
+                  </div>
 
-              <div className="space-y-1.5">
-                <Label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  Upload Receipt Screenshot{" "}
-                  <span className="text-slate-400 dark:text-slate-500">(Optional)</span>
-                </Label>
-                <div
-                  onClick={() => fileInputRef.current?.click()}
-                  className={`border border-dashed rounded-xl p-3 text-center cursor-pointer transition-all hover:border-indigo-400/80 bg-white/40 dark:bg-slate-950/20 ${
-                    receiptPreview
-                      ? "border-green-400 bg-green-50/20 dark:bg-green-950/10"
-                      : "border-slate-205 dark:border-slate-800"
-                  }`}
-                >
-                  {receiptPreview ? (
-                    <div className="space-y-1">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={receiptPreview} alt="Receipt preview" className="max-h-12 mx-auto rounded-lg shadow-sm" />
-                      <p className="text-xs text-green-600 dark:text-green-400 font-bold flex items-center justify-center gap-1.5">
-                        <CheckCircle2 className="w-4 h-4" /> Receipt Attached
-                      </p>
+                  <div className="space-y-1.5">
+                    <Label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                      Upload Receipt Screenshot{" "}
+                      <span className="text-slate-400 dark:text-slate-500">(Optional)</span>
+                    </Label>
+                    <div
+                      onClick={() => fileInputRef.current?.click()}
+                      className={`border border-dashed rounded-xl p-3 text-center cursor-pointer transition-all hover:border-indigo-400/80 bg-white/40 dark:bg-slate-950/20 ${
+                        receiptPreview
+                          ? "border-green-400 bg-green-50/20 dark:bg-green-950/10"
+                          : "border-slate-205 dark:border-slate-800"
+                      }`}
+                    >
+                      {receiptPreview ? (
+                        <div className="space-y-1">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={receiptPreview} alt="Receipt preview" className="max-h-12 mx-auto rounded-lg shadow-sm" />
+                          <p className="text-xs text-green-600 dark:text-green-400 font-bold flex items-center justify-center gap-1.5">
+                            <CheckCircle2 className="w-4 h-4" /> Receipt Attached
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="space-y-1">
+                          <Upload className="w-5 h-5 text-slate-350 dark:text-slate-700 mx-auto" />
+                          <p className="text-xs font-semibold text-slate-550 dark:text-slate-400">
+                            Click to upload screenshot
+                          </p>
+                          <p className="text-[9px] text-slate-400">PNG, JPG up to 5MB</p>
+                        </div>
+                      )}
                     </div>
-                  ) : (
-                    <div className="space-y-1">
-                      <Upload className="w-5 h-5 text-slate-350 dark:text-slate-700 mx-auto" />
-                      <p className="text-xs font-semibold text-slate-550 dark:text-slate-400">
-                        Click to upload screenshot
-                      </p>
-                      <p className="text-[9px] text-slate-400">PNG, JPG up to 5MB</p>
-                    </div>
-                  )}
-                </div>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handleReceiptChange}
-                  className="hidden"
-                />
-              </div>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleReceiptChange}
+                      className="hidden"
+                    />
+                  </div>
+                </>
+              )}
 
               <Button
                 onClick={handlePaymentSubmit}
-                disabled={!paymentMethod || !referenceId.trim() || isLoading || uploadingReceipt}
+                disabled={
+                  !paymentMethod ||
+                  (paymentMethod !== "CARD" && !referenceId.trim()) ||
+                  isLoading ||
+                  uploadingReceipt
+                }
                 className="w-full h-10 text-sm bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-600 text-white font-bold rounded-xl shadow-md shadow-indigo-500/10 active:scale-[0.98] transition-all cursor-pointer flex items-center justify-center gap-2"
               >
                 {isLoading || uploadingReceipt ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    {uploadingReceipt ? "Uploading..." : "Processing..."}
+                    {uploadingReceipt ? "Uploading..." : paymentMethod === "CARD" ? "Redirecting to Stripe..." : "Processing..."}
+                  </>
+                ) : paymentMethod === "CARD" ? (
+                  <>
+                    Pay Securely with Card <ArrowRight className="w-4 h-4" />
                   </>
                 ) : (
                   <>

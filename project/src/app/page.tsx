@@ -1,6 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import {
   Clock,
   Cloud,
@@ -29,6 +30,7 @@ import OperationsWorkbench from "@/components/landing/OperationsWorkbench";
 import { ReviewsSection } from "@/components/landing/ReviewsSection";
 import { getLandingReviews } from "@/lib/reviews";
 import { syncPlanFeaturesList } from "@/lib/planFeatures";
+import { getLocalPricingContext, resolveVisitorCountry } from "@/lib/planPricing";
 
 export const dynamic = "force-dynamic";
 
@@ -281,13 +283,29 @@ async function getLandingPlans(): Promise<{
   trialDescription?: string;
   trialFeatures?: string[];
 }> {
+  let pricing = { currency: "PKR", pkrToLocalRate: 1.0 };
+  try {
+    const reqHeaders = await headers();
+    const country = resolveVisitorCountry(reqHeaders);
+    pricing = await getLocalPricingContext(country);
+  } catch {
+    // Fallback to PKR if headers/rates are unavailable
+  }
+
+  const convertFallback = () =>
+    FALLBACK_PLANS.map((p) => ({
+      ...p,
+      priceMonthly: p.priceMonthly * pricing.pkrToLocalRate,
+      currency: pricing.currency,
+    }));
+
   try {
     const dbPlans = await prisma.plan.findMany({
       orderBy: { priceMonthlyUsd: "asc" },
     });
 
     if (!dbPlans.length) {
-      return { plans: FALLBACK_PLANS, trialDays: 14 };
+      return { plans: convertFallback(), trialDays: 7 };
     }
 
     const trialRow =
@@ -321,7 +339,8 @@ async function getLandingPlans(): Promise<{
       .map((plan) => {
         const featuresObj = parsePlanFeatures(plan.features);
         const rawPrice = Number(plan.priceMonthlyUsd);
-        const monthlyPrice = Number.isFinite(rawPrice) ? rawPrice : 0;
+        const baseMonthlyPrice = Number.isFinite(rawPrice) ? rawPrice : 0;
+        const monthlyPrice = baseMonthlyPrice * pricing.pkrToLocalRate;
         const maxBranchesRaw = Number(featuresObj.maxBranches);
         const maxBranches =
           Number.isFinite(maxBranchesRaw) && maxBranchesRaw > 0
@@ -344,18 +363,14 @@ async function getLandingPlans(): Promise<{
 
         const yearlyDiscountPercent = getYearlyDiscountPercent(
           featuresObj,
-          monthlyPrice
+          baseMonthlyPrice
         );
         const annualRaw = featuresObj.annualPrice;
         const annualPrice =
           annualRaw !== undefined && Number.isFinite(Number(annualRaw))
-            ? Number(annualRaw)
+            ? Number(annualRaw) * pricing.pkrToLocalRate
             : undefined;
-        const currency =
-          typeof featuresObj.currency === "string" &&
-          featuresObj.currency.trim().length > 0
-            ? featuresObj.currency.trim()
-            : "PKR";
+        const currency = pricing.currency;
 
         return {
           id: plan.id,
@@ -377,13 +392,13 @@ async function getLandingPlans(): Promise<{
       });
 
     return {
-      plans: paidPlans.length > 0 ? paidPlans : FALLBACK_PLANS,
+      plans: paidPlans.length > 0 ? paidPlans : convertFallback(),
       trialDays,
       trialDescription,
       trialFeatures,
     };
   } catch {
-    return { plans: FALLBACK_PLANS, trialDays: 14 };
+    return { plans: convertFallback(), trialDays: 7 };
   }
 }
 

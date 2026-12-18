@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Search, Check, Plus, Send, ArrowRight, Sparkles, Loader2 } from "lucide-react";
+import { formatPlanPrice } from "@/lib/planPricing";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -146,13 +147,8 @@ export function PricingSectionClient({
 }) {
   const [annual, setAnnual] = useState(false);
 
-  const formatMoney = (amount: number, currency: string) => {
-    const rounded = Math.round(amount);
-    if (currency === "USD") return `$${rounded.toLocaleString()}`;
-    if (currency === "EUR") return `€${rounded.toLocaleString()}`;
-    if (currency === "GBP") return `£${rounded.toLocaleString()}`;
-    return `${currency} ${rounded.toLocaleString()}`;
-  };
+  const formatMoney = (amount: number, currency: string) =>
+    formatPlanPrice(amount, currency);
 
   const positiveDiscounts = plans
     .map((p) => p.yearlyDiscountPercent)

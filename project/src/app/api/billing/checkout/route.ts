@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/auth/requireApiSession";
-import { getStripe, resolvePriceId } from "@/lib/billing/stripe";
+import { createPlanCheckoutSession, getStripe } from "@/lib/billing/stripe";
 
 const MANAGE_ROLES = ["OWNER", "ADMIN"];
 
@@ -22,7 +22,10 @@ export async function POST(req: NextRequest) {
   const stripe = getStripe();
   if (!stripe) {
     return NextResponse.json(
-      { success: false, error: "Billing is not configured. Set STRIPE_SECRET_KEY." },
+      {
+        success: false,
+        error: "Stripe payment gateway is not configured yet. Please set STRIPE_SECRET_KEY.",
+      },
       { status: 503 }
     );
   }
@@ -40,16 +43,6 @@ export async function POST(req: NextRequest) {
     }
 
     const billingCycle = String(body?.billingCycle || "monthly").trim();
-    const priceId = resolvePriceId(plan.code, plan.features, billingCycle);
-    if (!priceId) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: `No Stripe price configured for plan "${plan.code}" (${billingCycle}). Set features.stripePriceId or STRIPE_PRICE_${plan.code.toUpperCase()}.`,
-        },
-        { status: 400 }
-      );
-    }
 
     const org = await prisma.organization.findUnique({
       where: { id: session.organizationId },
@@ -59,33 +52,19 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    // Reuse a Stripe customer if we have one, else create one tied to the org.
-    let customerId = org?.subscription?.stripeCustomerId ?? null;
-    if (!customerId) {
-      const customer = await stripe.customers.create({
-        email: session.email,
-        name: org?.name ?? session.email,
-        metadata: { organizationId: String(session.organizationId) },
-      });
-      customerId = customer.id;
-      await prisma.subscription.update({
-        where: { organizationId: session.organizationId },
-        data: { stripeCustomerId: customerId },
-      });
-    }
-
     const origin = req.nextUrl.origin;
-    const checkout = await stripe.checkout.sessions.create({
-      mode: "subscription",
-      customer: customerId,
-      line_items: [{ price: priceId, quantity: 1 }],
-      success_url: `${origin}/dashboard/settings/billing?checkout=success`,
-      cancel_url: `${origin}/dashboard/settings/billing?checkout=cancelled`,
-      client_reference_id: String(session.organizationId),
-      subscription_data: {
-        metadata: { organizationId: String(session.organizationId), planCode: plan.code },
-      },
-      metadata: { organizationId: String(session.organizationId), planCode: plan.code },
+    const checkout = await createPlanCheckoutSession({
+      stripe,
+      headers: req.headers,
+      origin,
+      plan,
+      billingCycle,
+      organizationId: session.organizationId,
+      customerEmail: session.email,
+      customerName: org?.name ?? session.email,
+      existingCustomerId: org?.subscription?.stripeCustomerId ?? null,
+      successUrl: `${origin}/dashboard/settings/billing?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancelUrl: `${origin}/dashboard/settings/billing?checkout=cancelled`,
     });
 
     return NextResponse.json({ success: true, url: checkout.url });
