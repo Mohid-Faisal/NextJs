@@ -65,9 +65,9 @@ export default function SaasInvoicesPage() {
               amount: 0,
               currency: "USD",
               status: "paid",
-              dueDate: new Date(new Date(org.createdAt).setDate(new Date(org.createdAt).getDate() + 14)).toLocaleDateString(),
+              dueDate: new Date(new Date(org.createdAt).setDate(new Date(org.createdAt).getDate() + 7)).toLocaleDateString(),
               createdDate: new Date(org.createdAt).toLocaleDateString(),
-              planName: "Free Trial (14 Days)",
+              planName: "Free Trial (7 Days)",
             });
           }
         });

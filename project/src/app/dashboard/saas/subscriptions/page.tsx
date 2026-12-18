@@ -289,7 +289,7 @@ export default function SaasSubscriptionsPage() {
           <CardContent>
             <div className="text-2xl font-bold">{trialSubs.length}</div>
             <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
-              Currently in 14-day trials
+              Currently in 7-day trials
             </p>
           </CardContent>
         </Card>
