@@ -9,7 +9,7 @@ import {
   CheckCircle2,
   MapPin,
   RotateCcw,
-  Building2,
+  ArrowLeft,
 } from "lucide-react";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
@@ -20,6 +20,20 @@ import {
   type CityPostalEntry,
 } from "@/lib/postalCodes";
 import { useTopLoader } from "@/hooks/useTopLoader";
+
+const TARGET_CARRIERS = [
+  { key: "DHL", name: "DHL Express", logo: "/logo/DHL.png" },
+  { key: "FEDEX", name: "FedEx", logo: "/logo/FedEx.png" },
+  { key: "UPS", name: "UPS", logo: "/logo/UPS.png" },
+] as const;
+
+type CarrierResult = {
+  key: string;
+  name: string;
+  logo: string;
+  isRemote: boolean;
+  area?: any;
+};
 
 function FlagIcon({
   country,
@@ -51,10 +65,12 @@ function GreenCheckIcon() {
 
 interface RemoteAreaLookupContentProps {
   publicView?: boolean;
+  onBack?: () => void;
 }
 
 export default function RemoteAreaLookupContent({
   publicView = false,
+  onBack,
 }: RemoteAreaLookupContentProps) {
   const countries = Country.getAllCountries();
   const [country, setCountry] = useState<string>("");
@@ -63,7 +79,8 @@ export default function RemoteAreaLookupContent({
   const [isSearching, setIsSearching] = useState(false);
   const [result, setResult] = useState<{
     isRemote: boolean;
-    companies?: Array<{ company: string; area: any }>;
+    carriers: CarrierResult[];
+    extraMatches: Array<{ company: string; area: any }>;
   } | null>(null);
 
   const [citySuggestions, setCitySuggestions] = useState<CityPostalEntry[]>([]);
@@ -227,14 +244,35 @@ export default function RemoteAreaLookupContent({
           });
         }
 
-        // Deduplicate by company so each carrier appears once with its match
-        const uniqueCompanies = Array.from(
-          new Map(matchedAreas.map((m) => [m.company, m])).values()
+        // Map matches specifically to DHL, FedEx, and UPS
+        const carriers: CarrierResult[] = TARGET_CARRIERS.map((carrier) => {
+          const match = matchedAreas.find((m) =>
+            (m.company || "").toUpperCase().includes(carrier.key)
+          );
+          return {
+            key: carrier.key,
+            name: carrier.name,
+            logo: carrier.logo,
+            isRemote: Boolean(match),
+            area: match?.area,
+          };
+        });
+
+        const extraMatches = Array.from(
+          new Map(
+            matchedAreas
+              .filter((m) => {
+                const upper = (m.company || "").toUpperCase();
+                return !TARGET_CARRIERS.some((c) => upper.includes(c.key));
+              })
+              .map((m) => [m.company, m])
+          ).values()
         );
 
         setResult({
-          isRemote: uniqueCompanies.length > 0,
-          companies: uniqueCompanies,
+          isRemote: carriers.some((c) => c.isRemote) || extraMatches.length > 0,
+          carriers,
+          extraMatches,
         });
       } else {
         toast.error(data.error || "Failed to fetch remote areas");
@@ -267,7 +305,7 @@ export default function RemoteAreaLookupContent({
     <div className="space-y-5">
       {/* Main Lookup Card */}
       <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700/80 shadow-[0_6px_24px_-6px_rgba(15,23,42,0.12)] p-5 sm:p-7 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3.5 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-lg bg-sky-500/10 flex items-center justify-center text-sky-600 shrink-0">
               <MapPin className="w-5 h-5" />
@@ -277,13 +315,29 @@ export default function RemoteAreaLookupContent({
                 Destination Verification
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Select a country and enter a city or postal code to check carrier remote area surcharges.
+                Check remote area status across DHL, FedEx, and UPS.
               </p>
             </div>
           </div>
+          <div className="flex items-center gap-2.5 shrink-0">
+            {TARGET_CARRIERS.map((c) => (
+              <div
+                key={c.key}
+                className="h-7 px-2 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-center"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={c.logo}
+                  alt={c.name}
+                  className="h-4 w-auto object-contain"
+                />
+              </div>
+            ))}
+          </div>
         </div>
 
-        <div className="space-y-3">
+        {/* Single-row Country, City & Postal Code */}
+        <div className="grid grid-cols-1 md:grid-cols-[1.35fr_1fr_0.85fr] gap-3 items-start">
           {/* Country or Territory * (Searchable) */}
           {(() => {
             const selectedCountryObj = countries.find((c) => c.isoCode === country);
@@ -380,202 +434,219 @@ export default function RemoteAreaLookupContent({
             );
           })()}
 
-          {/* City & Postal Code */}
-          <div className="grid grid-cols-1 sm:grid-cols-[1.35fr_1fr] gap-3">
-            {/* City with Dropdown */}
-            <div ref={cityBoxRef} className="relative">
-              <div
-                className={`h-[54px] rounded-lg border px-3 flex flex-col justify-center transition-colors ${
-                  !country
-                    ? "border-gray-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/70"
-                    : openCityDropdown
-                    ? "border-[#0057FF] ring-1 ring-[#0057FF]/30 bg-white dark:bg-slate-950"
-                    : "border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-950 focus-within:border-gray-500"
-                }`}
-              >
-                <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
-                  City <span className="text-[#D40511]">*</span>
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={city}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setCity(val);
-                      setResult(null);
-                      setOpenCityDropdown(Boolean(country && val.trim()));
-                    }}
-                    onKeyDown={handleKeyDown}
-                    disabled={!country}
-                    autoComplete="off"
-                    placeholder="City"
-                    className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed"
-                  />
-                  {country && city.trim() && <GreenCheckIcon />}
-                </div>
-              </div>
-              {country && openCityDropdown && city.trim().length > 0 && citySuggestions.length > 0 && (
-                <div className="absolute left-0 right-0 top-full mt-0.5 z-50 rounded-b-lg border border-slate-800 dark:border-slate-600 bg-white dark:bg-slate-900 shadow-lg max-h-56 overflow-y-auto">
-                  {citySuggestions.map((entry, idx) => (
-                    <button
-                      key={`${entry.city}-${entry.postalCode}-${idx}`}
-                      type="button"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        setCity(entry.city);
-                        if (entry.postalCode) setZipCode(entry.postalCode);
-                        setResult(null);
-                        setOpenCityDropdown(false);
-                      }}
-                      className="w-full text-left px-3 py-2 text-sm text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                    >
-                      {entry.postalCode ? `${entry.city}, ${entry.postalCode}` : entry.city}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Postal Code */}
+          {/* City with Dropdown */}
+          <div ref={cityBoxRef} className="relative">
             <div
               className={`h-[54px] rounded-lg border px-3 flex flex-col justify-center transition-colors ${
                 !country
                   ? "border-gray-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/70"
+                  : openCityDropdown
+                  ? "border-[#0057FF] ring-1 ring-[#0057FF]/30 bg-white dark:bg-slate-950"
                   : "border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-950 focus-within:border-gray-500"
               }`}
             >
               <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
-                Postal Code <span className="text-[#D40511]">*</span>
+                City <span className="text-[#D40511]">*</span>
               </label>
               <div className="flex items-center gap-2">
                 <input
                   type="text"
-                  value={zipCode}
+                  value={city}
                   onChange={(e) => {
                     const val = e.target.value;
-                    setZipCode(val);
+                    setCity(val);
                     setResult(null);
-                    lookupCityByPostal(val);
+                    setOpenCityDropdown(Boolean(country && val.trim()));
                   }}
                   onKeyDown={handleKeyDown}
                   disabled={!country}
-                  placeholder="Postal Code"
+                  autoComplete="off"
+                  placeholder="City"
                   className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed"
                 />
-                {country && zipCode.trim() && <GreenCheckIcon />}
+                {country && city.trim() && <GreenCheckIcon />}
               </div>
+            </div>
+            {country && openCityDropdown && city.trim().length > 0 && citySuggestions.length > 0 && (
+              <div className="absolute left-0 right-0 top-full mt-0.5 z-50 rounded-b-lg border border-slate-800 dark:border-slate-600 bg-white dark:bg-slate-900 shadow-lg max-h-56 overflow-y-auto">
+                {citySuggestions.map((entry, idx) => (
+                  <button
+                    key={`${entry.city}-${entry.postalCode}-${idx}`}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      setCity(entry.city);
+                      if (entry.postalCode) setZipCode(entry.postalCode);
+                      setResult(null);
+                      setOpenCityDropdown(false);
+                    }}
+                    className="w-full text-left px-3 py-2 text-sm text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  >
+                    {entry.postalCode ? `${entry.city}, ${entry.postalCode}` : entry.city}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Postal Code */}
+          <div
+            className={`h-[54px] rounded-lg border px-3 flex flex-col justify-center transition-colors ${
+              !country
+                ? "border-gray-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/70"
+                : "border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-950 focus-within:border-gray-500"
+            }`}
+          >
+            <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
+              Postal Code <span className="text-[#D40511]">*</span>
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={zipCode}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setZipCode(val);
+                  setResult(null);
+                  lookupCityByPostal(val);
+                }}
+                onKeyDown={handleKeyDown}
+                disabled={!country}
+                placeholder="Postal Code"
+                className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed"
+              />
+              {country && zipCode.trim() && <GreenCheckIcon />}
             </div>
           </div>
         </div>
       </div>
 
-      {/* Action Buttons Row */}
-      <div className="flex items-center justify-end gap-3">
-        {hasInputs && (
+      {/* Action Buttons Row (Back at bottom-left, Reset & Check Remote Area at bottom-right) */}
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          {onBack && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onBack}
+              className="h-11 px-4 rounded-lg border-gray-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 font-semibold text-sm cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4 mr-1.5" />
+              Back
+            </Button>
+          )}
+        </div>
+        <div className="flex items-center gap-3">
+          {hasInputs && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleReset}
+              className="h-11 px-5 rounded-lg border-gray-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 font-semibold text-sm cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4 mr-1.5" />
+              Reset
+            </Button>
+          )}
           <Button
             type="button"
-            variant="outline"
-            onClick={handleReset}
-            className="h-11 px-5 rounded-lg border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-sm cursor-pointer"
+            onClick={handleSearch}
+            disabled={isSearching || !country || (!zipCode.trim() && !city.trim())}
+            className="h-11 px-7 rounded-lg bg-linear-to-r from-sky-400 to-blue-500 hover:from-sky-500 hover:to-blue-600 disabled:opacity-50 text-white font-bold text-sm shadow-sm cursor-pointer transition-all"
           >
-            <RotateCcw className="w-4 h-4 mr-1.5" />
-            Reset
+            {isSearching ? (
+              "Checking..."
+            ) : (
+              <>
+                <Search className="w-4 h-4 mr-2" />
+                Check Remote Area
+              </>
+            )}
           </Button>
-        )}
-        <Button
-          type="button"
-          onClick={handleSearch}
-          disabled={isSearching || !country || (!zipCode.trim() && !city.trim())}
-          className="h-11 px-7 rounded-lg bg-linear-to-r from-sky-400 to-blue-500 hover:from-sky-500 hover:to-blue-600 disabled:opacity-50 text-white font-bold text-sm shadow-sm cursor-pointer transition-all"
-        >
-          {isSearching ? (
-            "Checking..."
-          ) : (
-            <>
-              <Search className="w-4 h-4 mr-2" />
-              Check Remote Area
-            </>
-          )}
-        </Button>
+        </div>
       </div>
 
-      {/* Results Panel */}
+      {/* Carrier Results Panel (DHL, FedEx, UPS) */}
       <AnimatePresence>
         {result !== null && (
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
+            className="space-y-4"
           >
-            {result.isRemote && result.companies && result.companies.length > 0 ? (
-              <div className="rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700/70 shadow-sm p-5 sm:p-6 space-y-4">
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-full bg-amber-100 dark:bg-amber-900/40 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
-                    <AlertTriangle className="w-5 h-5" />
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {result.carriers.map((carrier) => (
+                <div
+                  key={carrier.key}
+                  className={`rounded-xl border p-4 sm:p-5 bg-white dark:bg-slate-900 shadow-sm flex flex-col justify-between gap-3 ${
+                    carrier.isRemote
+                      ? "border-amber-300 dark:border-amber-700/70"
+                      : "border-emerald-300 dark:border-emerald-700/70"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="h-10 px-2.5 rounded-lg border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 flex items-center justify-center">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={carrier.logo}
+                        alt={carrier.name}
+                        className="h-6 w-auto object-contain"
+                      />
+                    </div>
+                    {carrier.isRemote ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-900/50 px-2.5 py-1 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                        Remote Area
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-900/50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Standard Area
+                      </span>
+                    )}
                   </div>
-                  <div>
-                    <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
-                      Remote Area Detected
-                    </h3>
-                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-                      Found{" "}
-                      <span className="font-semibold text-amber-700 dark:text-amber-400">
-                        {result.companies.length}
-                      </span>{" "}
-                      carrier{result.companies.length !== 1 ? "s" : ""} classifying this destination as a remote area (extra surcharge may apply).
-                    </p>
-                  </div>
-                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {result.companies.map((match, index) => (
-                    <div
-                      key={index}
-                      className="rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50/50 dark:bg-amber-950/20 p-4 flex items-start gap-3"
-                    >
-                      <div className="w-8 h-8 rounded-lg bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 flex items-center justify-center text-amber-600 shrink-0">
-                        <Building2 className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0 space-y-1">
-                        <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                          {match.company}
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      {carrier.name}
+                    </h3>
+                    {carrier.isRemote ? (
+                      <div className="mt-1.5 text-xs text-slate-600 dark:text-slate-300 space-y-0.5">
+                        <p className="text-amber-700 dark:text-amber-400 font-medium">
+                          Remote area surcharge applies
                         </p>
-                        <span className="inline-block rounded-full bg-amber-100 dark:bg-amber-900/60 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
-                          Remote Area Surcharge
-                        </span>
-                        {match.area && (
-                          <div className="text-xs text-slate-600 dark:text-slate-400 space-y-0.5 pt-1">
-                            {match.area.low != null && match.area.high != null && (
-                              <p>
-                                Zip range: <span className="font-medium">{match.area.low} – {match.area.high}</span>
-                              </p>
-                            )}
-                            {match.area.city && (
-                              <p>
-                                City: <span className="font-medium">{match.area.city}</span>
-                              </p>
-                            )}
-                          </div>
+                        {carrier.area?.low != null && carrier.area?.high != null && (
+                          <p>
+                            Zip range:{" "}
+                            <span className="font-semibold">
+                              {carrier.area.low} – {carrier.area.high}
+                            </span>
+                          </p>
+                        )}
+                        {carrier.area?.city && (
+                          <p>
+                            Matched city:{" "}
+                            <span className="font-semibold">{carrier.area.city}</span>
+                          </p>
                         )}
                       </div>
-                    </div>
-                  ))}
+                    ) : (
+                      <p className="mt-1.5 text-xs text-emerald-700 dark:text-emerald-400">
+                        No remote area surcharge. Standard delivery applies.
+                      </p>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-700/70 p-5 sm:p-6 flex items-center gap-4">
-                <div className="w-10 h-10 rounded-full bg-emerald-100 dark:bg-emerald-900/60 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
-                  <CheckCircle2 className="w-6 h-6" />
-                </div>
-                <div>
-                  <h3 className="text-base sm:text-lg font-bold text-emerald-900 dark:text-emerald-100">
-                    Standard Delivery Area (Not a Remote Area)
-                  </h3>
-                  <p className="text-xs sm:text-sm text-emerald-800/80 dark:text-emerald-300/90 mt-0.5">
-                    This destination is not listed as a remote area in our carrier database. Standard shipping rates apply.
-                  </p>
-                </div>
+              ))}
+            </div>
+
+            {result.extraMatches.length > 0 && (
+              <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-4 text-xs text-slate-600 dark:text-slate-300">
+                <span className="font-bold text-slate-800 dark:text-white mr-2">
+                  Other matching carriers:
+                </span>
+                {result.extraMatches.map((m) => m.company).join(", ")}
               </div>
             )}
           </motion.div>
