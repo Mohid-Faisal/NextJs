@@ -3,13 +3,6 @@
 import { useState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   Search,
   Check,
   AlertTriangle,
@@ -290,7 +283,7 @@ export default function RemoteAreaLookupContent({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-[1.2fr_1fr_0.85fr] gap-3.5 items-start">
+        <div className="space-y-3">
           {/* Country or Territory * (Searchable) */}
           {(() => {
             const selectedCountryObj = countries.find((c) => c.isoCode === country);
@@ -389,92 +382,95 @@ export default function RemoteAreaLookupContent({
             );
           })()}
 
-          {/* City with Dropdown */}
-          <div ref={cityBoxRef} className="relative">
+          {/* City & Postal Code */}
+          <div className="grid grid-cols-1 sm:grid-cols-[1.35fr_1fr] gap-3">
+            {/* City with Dropdown */}
+            <div ref={cityBoxRef} className="relative">
+              <div
+                className={`h-[54px] rounded-lg border px-3 flex flex-col justify-center transition-colors ${
+                  !country
+                    ? "border-transparent bg-slate-100 dark:bg-slate-800/70"
+                    : openCityDropdown
+                    ? "border-[#0057FF] ring-1 ring-[#0057FF]/30 bg-white dark:bg-slate-950"
+                    : city.trim()
+                    ? "border-[#5C8D3E] dark:border-emerald-500 bg-white dark:bg-slate-950"
+                    : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-within:border-slate-500"
+                }`}
+              >
+                <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
+                  City <span className="text-[#D40511]">*</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={city}
+                    onFocus={() => country && setOpenCityDropdown(true)}
+                    onChange={(e) => {
+                      setCity(e.target.value);
+                      setResult(null);
+                      if (country) setOpenCityDropdown(true);
+                    }}
+                    onKeyDown={handleKeyDown}
+                    disabled={!country}
+                    autoComplete="off"
+                    placeholder="City"
+                    className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed"
+                  />
+                  {country && city.trim() && <GreenCheckIcon />}
+                </div>
+              </div>
+              {country && openCityDropdown && citySuggestions.length > 0 && (
+                <div className="absolute left-0 right-0 top-full mt-0.5 z-50 rounded-b-lg border border-slate-800 dark:border-slate-600 bg-white dark:bg-slate-900 shadow-lg max-h-56 overflow-y-auto">
+                  {citySuggestions.map((entry, idx) => (
+                    <button
+                      key={`${entry.city}-${entry.postalCode}-${idx}`}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setCity(entry.city);
+                        if (entry.postalCode) setZipCode(entry.postalCode);
+                        setResult(null);
+                        setOpenCityDropdown(false);
+                      }}
+                      className="w-full text-left px-3 py-2 text-sm text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                    >
+                      {entry.postalCode ? `${entry.city}, ${entry.postalCode}` : entry.city}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Postal Code */}
             <div
               className={`h-[54px] rounded-lg border px-3 flex flex-col justify-center transition-colors ${
                 !country
                   ? "border-transparent bg-slate-100 dark:bg-slate-800/70"
-                  : openCityDropdown
-                  ? "border-[#0057FF] ring-1 ring-[#0057FF]/30 bg-white dark:bg-slate-950"
-                  : city.trim()
+                  : zipCode.trim()
                   ? "border-[#5C8D3E] dark:border-emerald-500 bg-white dark:bg-slate-950"
                   : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-within:border-slate-500"
               }`}
             >
               <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
-                City
+                Postal Code <span className="text-[#D40511]">*</span>
               </label>
               <div className="flex items-center gap-2">
                 <input
                   type="text"
-                  value={city}
-                  onFocus={() => country && setOpenCityDropdown(true)}
+                  value={zipCode}
                   onChange={(e) => {
-                    setCity(e.target.value);
+                    const val = e.target.value;
+                    setZipCode(val);
                     setResult(null);
-                    if (country) setOpenCityDropdown(true);
+                    lookupCityByPostal(val);
                   }}
                   onKeyDown={handleKeyDown}
                   disabled={!country}
-                  autoComplete="off"
-                  placeholder="City"
+                  placeholder="Postal Code"
                   className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed"
                 />
-                {country && city.trim() && <GreenCheckIcon />}
+                {country && zipCode.trim() && <GreenCheckIcon />}
               </div>
-            </div>
-            {country && openCityDropdown && citySuggestions.length > 0 && (
-              <div className="absolute left-0 right-0 top-full mt-0.5 z-50 rounded-b-lg border border-slate-800 dark:border-slate-600 bg-white dark:bg-slate-900 shadow-lg max-h-56 overflow-y-auto">
-                {citySuggestions.map((entry, idx) => (
-                  <button
-                    key={`${entry.city}-${entry.postalCode}-${idx}`}
-                    type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      setCity(entry.city);
-                      if (entry.postalCode) setZipCode(entry.postalCode);
-                      setResult(null);
-                      setOpenCityDropdown(false);
-                    }}
-                    className="w-full text-left px-3 py-2 text-sm text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                  >
-                    {entry.postalCode ? `${entry.city}, ${entry.postalCode}` : entry.city}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Postal Code */}
-          <div
-            className={`h-[54px] rounded-lg border px-3 flex flex-col justify-center transition-colors ${
-              !country
-                ? "border-transparent bg-slate-100 dark:bg-slate-800/70"
-                : zipCode.trim()
-                ? "border-[#5C8D3E] dark:border-emerald-500 bg-white dark:bg-slate-950"
-                : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-within:border-slate-500"
-            }`}
-          >
-            <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
-              Postal / Zip Code
-            </label>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={zipCode}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setZipCode(val);
-                  setResult(null);
-                  lookupCityByPostal(val);
-                }}
-                onKeyDown={handleKeyDown}
-                disabled={!country}
-                placeholder="Postal Code"
-                className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed"
-              />
-              {country && zipCode.trim() && <GreenCheckIcon />}
             </div>
           </div>
         </div>
