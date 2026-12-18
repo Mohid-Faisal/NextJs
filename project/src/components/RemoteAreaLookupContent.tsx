@@ -404,11 +404,11 @@ export default function RemoteAreaLookupContent({
                   <input
                     type="text"
                     value={city}
-                    onFocus={() => country && setOpenCityDropdown(true)}
                     onChange={(e) => {
-                      setCity(e.target.value);
+                      const val = e.target.value;
+                      setCity(val);
                       setResult(null);
-                      if (country) setOpenCityDropdown(true);
+                      setOpenCityDropdown(Boolean(country && val.trim()));
                     }}
                     onKeyDown={handleKeyDown}
                     disabled={!country}
@@ -419,7 +419,7 @@ export default function RemoteAreaLookupContent({
                   {country && city.trim() && <GreenCheckIcon />}
                 </div>
               </div>
-              {country && openCityDropdown && citySuggestions.length > 0 && (
+              {country && openCityDropdown && city.trim().length > 0 && citySuggestions.length > 0 && (
                 <div className="absolute left-0 right-0 top-full mt-0.5 z-50 rounded-b-lg border border-slate-800 dark:border-slate-600 bg-white dark:bg-slate-900 shadow-lg max-h-56 overflow-y-auto">
                   {citySuggestions.map((entry, idx) => (
                     <button

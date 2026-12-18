@@ -575,10 +575,9 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
                       type="text"
                       name="originCity"
                       value={form.originCity}
-                      onFocus={() => setOpenCityDropdown("origin")}
                       onChange={(e) => {
                         handleChange(e);
-                        setOpenCityDropdown("origin");
+                        setOpenCityDropdown(e.target.value.trim() ? "origin" : null);
                       }}
                       onKeyDown={handleKeyDown}
                       autoComplete="off"
@@ -588,7 +587,7 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
                     {form.originCity.trim() && <GreenCheckIcon />}
                   </div>
                 </div>
-                {openCityDropdown === "origin" && originSuggestions.length > 0 && (
+                {openCityDropdown === "origin" && form.originCity.trim().length > 0 && originSuggestions.length > 0 && (
                   <div className="absolute left-0 right-0 top-full mt-0.5 z-50 rounded-b-lg border border-slate-800 dark:border-slate-600 bg-white dark:bg-slate-900 shadow-lg max-h-56 overflow-y-auto">
                     {originSuggestions.map((entry, idx) => (
                       <button
@@ -751,10 +750,11 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
                       type="text"
                       name="destinationCity"
                       value={form.destinationCity}
-                      onFocus={() => form.destination && setOpenCityDropdown("destination")}
                       onChange={(e) => {
                         handleChange(e);
-                        if (form.destination) setOpenCityDropdown("destination");
+                        setOpenCityDropdown(
+                          form.destination && e.target.value.trim() ? "destination" : null
+                        );
                       }}
                       onKeyDown={handleKeyDown}
                       disabled={!form.destination}
@@ -765,7 +765,7 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
                     {form.destination && form.destinationCity.trim() && <GreenCheckIcon />}
                   </div>
                 </div>
-                {form.destination && openCityDropdown === "destination" && destSuggestions.length > 0 && (
+                {form.destination && openCityDropdown === "destination" && form.destinationCity.trim().length > 0 && destSuggestions.length > 0 && (
                   <div className="absolute left-0 right-0 top-full mt-0.5 z-50 rounded-b-lg border border-slate-800 dark:border-slate-600 bg-white dark:bg-slate-900 shadow-lg max-h-56 overflow-y-auto">
                     {destSuggestions.map((entry, idx) => (
                       <button
