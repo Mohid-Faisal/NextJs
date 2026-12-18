@@ -173,8 +173,12 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
   const [originSuggestions, setOriginSuggestions] = useState<CityPostalEntry[]>([]);
   const [destSuggestions, setDestSuggestions] = useState<CityPostalEntry[]>([]);
   const [openCityDropdown, setOpenCityDropdown] = useState<"origin" | "destination" | null>(null);
+  const [openCountryDropdown, setOpenCountryDropdown] = useState<"origin" | "destination" | null>(null);
+  const [countrySearch, setCountrySearch] = useState("");
   const originCityRef = useRef<HTMLDivElement>(null);
   const destCityRef = useRef<HTMLDivElement>(null);
+  const originCountryRef = useRef<HTMLDivElement>(null);
+  const destCountryRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -186,6 +190,15 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
         !destCityRef.current.contains(target)
       ) {
         setOpenCityDropdown(null);
+      }
+      if (
+        originCountryRef.current &&
+        !originCountryRef.current.contains(target) &&
+        destCountryRef.current &&
+        !destCountryRef.current.contains(target)
+      ) {
+        setOpenCountryDropdown(null);
+        setCountrySearch("");
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
@@ -438,6 +451,14 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
     </span>
   );
 
+  const filteredCountries = countrySearch.trim()
+    ? countries.filter(
+        (c) =>
+          c.name.toLowerCase().includes(countrySearch.trim().toLowerCase()) ||
+          c.isoCode.toLowerCase().includes(countrySearch.trim().toLowerCase())
+      )
+    : countries;
+
   const renderRouteSelectorCard = () => (
     <div className="space-y-4">
       <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700/80 shadow-[0_6px_24px_-6px_rgba(15,23,42,0.12)] p-5 sm:p-7">
@@ -446,46 +467,90 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
           <div className="space-y-3">
             <h2 className="text-base font-bold text-slate-900 dark:text-white">From</h2>
 
-            {/* Country or Territory * */}
+            {/* Country or Territory * (Searchable) */}
             {(() => {
               const originCountryObj = countries.find((c) => c.name === form.origin);
+              const isOpen = openCountryDropdown === "origin";
               return (
-                <div
-                  className={`relative h-[54px] rounded-lg border bg-white dark:bg-slate-950 px-3 flex items-center justify-between gap-3 transition-colors ${
-                    form.origin
-                      ? "border-[#5C8D3E] dark:border-emerald-500"
-                      : "border-slate-300 dark:border-slate-700"
-                  }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    {originCountryObj && (
-                      <FlagIcon
-                        country={originCountryObj}
-                        className="w-8 h-5.5 object-cover rounded-[3px] border border-slate-200 shrink-0"
-                      />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
-                        Country or Territory <span className="text-[#D40511]">*</span>
-                      </span>
-                      <Select onValueChange={(value) => handleSelect(value, "origin")} value={form.origin}>
-                        <SelectTrigger className="w-full h-5 min-h-0 border-0 shadow-none ring-0 focus:ring-0 focus-visible:ring-0 focus-visible:border-transparent outline-none bg-transparent p-0 text-sm font-medium text-slate-900 dark:text-white [&>svg]:hidden [&_img]:hidden">
-                          <SelectValue placeholder="Country or Territory" />
-                        </SelectTrigger>
-                        <SelectContent className="max-h-60">
-                          {countries.map((country) => (
-                            <SelectItem key={country.isoCode} value={country.name} className="text-sm">
-                              <span className="flex items-center gap-2">
-                                <FlagIcon country={country} />
-                                <span>{country.name}</span>
-                              </span>
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                <div ref={originCountryRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCountrySearch("");
+                      setOpenCountryDropdown(isOpen ? null : "origin");
+                    }}
+                    className={`w-full text-left h-[54px] rounded-lg border bg-white dark:bg-slate-950 px-3 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                      isOpen
+                        ? "border-[#0057FF] ring-1 ring-[#0057FF]/30"
+                        : form.origin
+                        ? "border-[#5C8D3E] dark:border-emerald-500"
+                        : "border-slate-300 dark:border-slate-700"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      {originCountryObj && (
+                        <FlagIcon
+                          country={originCountryObj}
+                          className="w-8 h-5.5 object-cover rounded-[3px] border border-slate-200 shrink-0"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1 flex flex-col justify-center">
+                        <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
+                          Country or Territory <span className="text-[#D40511]">*</span>
+                        </span>
+                        <span
+                          className={`block text-sm leading-5 truncate ${
+                            form.origin
+                              ? "font-medium text-slate-900 dark:text-white"
+                              : "text-slate-400"
+                          }`}
+                        >
+                          {form.origin || "Country or Territory"}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                  {form.origin && <GreenCheckIcon />}
+                    {form.origin && <GreenCheckIcon />}
+                  </button>
+
+                  {isOpen && (
+                    <div className="absolute left-0 right-0 top-full mt-1 z-50 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 shadow-lg overflow-hidden">
+                      <div className="p-2 border-b border-slate-200 dark:border-slate-700">
+                        <input
+                          type="text"
+                          autoFocus
+                          value={countrySearch}
+                          onChange={(e) => setCountrySearch(e.target.value)}
+                          placeholder="Search country or territory..."
+                          className="w-full px-2.5 py-1.5 text-sm rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#0057FF]"
+                        />
+                      </div>
+                      <div className="max-h-56 overflow-y-auto">
+                        {filteredCountries.length === 0 ? (
+                          <div className="px-3 py-2.5 text-sm text-slate-400">No country found</div>
+                        ) : (
+                          filteredCountries.map((country) => (
+                            <button
+                              key={country.isoCode}
+                              type="button"
+                              onClick={() => {
+                                handleSelect(country.name, "origin");
+                                setOpenCountryDropdown(null);
+                                setCountrySearch("");
+                              }}
+                              className={`w-full text-left px-3 py-2 text-sm flex items-center gap-2.5 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer ${
+                                form.origin === country.name
+                                  ? "bg-emerald-50/70 dark:bg-emerald-950/30 font-semibold text-slate-900 dark:text-white"
+                                  : "text-slate-800 dark:text-slate-200"
+                              }`}
+                            >
+                              <FlagIcon country={country} />
+                              <span className="truncate">{country.name}</span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })()}
@@ -567,55 +632,99 @@ export default function RateCalculatorContent({ publicView = false }: RateCalcul
             </div>
           </div>
 
-          {/* ── CENTER ARROW ── */}
-          <div className="flex items-center justify-center md:pt-11">
-            <ArrowRight className="w-5 h-5 text-slate-900 dark:text-white stroke-[2.5] rotate-90 md:rotate-0" />
+          {/* ── CENTER ARROW (centered across both rows in bold) ── */}
+          <div className="flex items-center justify-center md:self-center md:mt-3">
+            <ArrowRight className="w-6 h-6 text-slate-900 dark:text-white stroke-[3] rotate-90 md:rotate-0" />
           </div>
 
           {/* ── TO ── */}
           <div className="space-y-3">
             <h2 className="text-base font-bold text-slate-900 dark:text-white">To</h2>
 
-            {/* Country or Territory * */}
+            {/* Country or Territory * (Searchable) */}
             {(() => {
               const destCountryObj = countries.find((c) => c.name === form.destination);
+              const isOpen = openCountryDropdown === "destination";
               return (
-                <div
-                  className={`relative h-[54px] rounded-lg border bg-white dark:bg-slate-950 px-3 flex items-center justify-between gap-3 transition-colors ${
-                    form.destination
-                      ? "border-[#5C8D3E] dark:border-emerald-500"
-                      : "border-slate-300 dark:border-slate-700"
-                  }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    {destCountryObj && (
-                      <FlagIcon
-                        country={destCountryObj}
-                        className="w-8 h-5.5 object-cover rounded-[3px] border border-slate-200 shrink-0"
-                      />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
-                        Country or Territory <span className="text-[#D40511]">*</span>
-                      </span>
-                      <Select onValueChange={(value) => handleSelect(value, "destination")} value={form.destination}>
-                        <SelectTrigger className="w-full h-5 min-h-0 border-0 shadow-none ring-0 focus:ring-0 focus-visible:ring-0 focus-visible:border-transparent outline-none bg-transparent p-0 text-sm font-medium text-slate-900 dark:text-white [&>svg]:hidden [&_img]:hidden">
-                          <SelectValue placeholder="Country or Territory" />
-                        </SelectTrigger>
-                        <SelectContent className="max-h-60">
-                          {countries.map((country) => (
-                            <SelectItem key={country.isoCode} value={country.name} className="text-sm">
-                              <span className="flex items-center gap-2">
-                                <FlagIcon country={country} />
-                                <span>{country.name}</span>
-                              </span>
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                <div ref={destCountryRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCountrySearch("");
+                      setOpenCountryDropdown(isOpen ? null : "destination");
+                    }}
+                    className={`w-full text-left h-[54px] rounded-lg border bg-white dark:bg-slate-950 px-3 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                      isOpen
+                        ? "border-[#0057FF] ring-1 ring-[#0057FF]/30"
+                        : form.destination
+                        ? "border-[#5C8D3E] dark:border-emerald-500"
+                        : "border-slate-300 dark:border-slate-700"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      {destCountryObj && (
+                        <FlagIcon
+                          country={destCountryObj}
+                          className="w-8 h-5.5 object-cover rounded-[3px] border border-slate-200 shrink-0"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1 flex flex-col justify-center">
+                        <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-1">
+                          Country or Territory <span className="text-[#D40511]">*</span>
+                        </span>
+                        <span
+                          className={`block text-sm leading-5 truncate ${
+                            form.destination
+                              ? "font-medium text-slate-900 dark:text-white"
+                              : "text-slate-400"
+                          }`}
+                        >
+                          {form.destination || "Country or Territory"}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                  {form.destination && <GreenCheckIcon />}
+                    {form.destination && <GreenCheckIcon />}
+                  </button>
+
+                  {isOpen && (
+                    <div className="absolute left-0 right-0 top-full mt-1 z-50 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 shadow-lg overflow-hidden">
+                      <div className="p-2 border-b border-slate-200 dark:border-slate-700">
+                        <input
+                          type="text"
+                          autoFocus
+                          value={countrySearch}
+                          onChange={(e) => setCountrySearch(e.target.value)}
+                          placeholder="Search country or territory..."
+                          className="w-full px-2.5 py-1.5 text-sm rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#0057FF]"
+                        />
+                      </div>
+                      <div className="max-h-56 overflow-y-auto">
+                        {filteredCountries.length === 0 ? (
+                          <div className="px-3 py-2.5 text-sm text-slate-400">No country found</div>
+                        ) : (
+                          filteredCountries.map((country) => (
+                            <button
+                              key={country.isoCode}
+                              type="button"
+                              onClick={() => {
+                                handleSelect(country.name, "destination");
+                                setOpenCountryDropdown(null);
+                                setCountrySearch("");
+                              }}
+                              className={`w-full text-left px-3 py-2 text-sm flex items-center gap-2.5 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer ${
+                                form.destination === country.name
+                                  ? "bg-emerald-50/70 dark:bg-emerald-950/30 font-semibold text-slate-900 dark:text-white"
+                                  : "text-slate-800 dark:text-slate-200"
+                              }`}
+                            >
+                              <FlagIcon country={country} />
+                              <span className="truncate">{country.name}</span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })()}
