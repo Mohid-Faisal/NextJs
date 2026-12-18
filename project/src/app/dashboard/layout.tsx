@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import LayoutContent from "@/components/LayoutContent";
 import { PermissionProvider } from "@/components/PermissionContext";
+import { RegionalProvider } from "@/components/RegionalContext";
 import SupportChat from "@/components/SupportChat";
 import { SITE_CONFIG } from "@/lib/seo";
 
@@ -27,8 +28,10 @@ export default function DashboardLayout({
 }) {
   return (
     <PermissionProvider>
-      <LayoutContent>{children}</LayoutContent>
-      <SupportChat />
+      <RegionalProvider>
+        <LayoutContent>{children}</LayoutContent>
+        <SupportChat />
+      </RegionalProvider>
     </PermissionProvider>
   );
 }

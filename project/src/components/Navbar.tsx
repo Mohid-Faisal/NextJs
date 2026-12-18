@@ -10,6 +10,7 @@ import {
   Sun, Moon, Monitor, Sparkles, LogOut, ArrowRight, ChevronRight
 } from "lucide-react";
 import { useTheme } from "next-themes";
+import { useRegional } from "@/components/RegionalContext";
 import { toast } from "sonner";
 import BulkUploadModal from "./BulkUploadModal";
 import {
@@ -67,6 +68,7 @@ const Navbar = ({
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [companyName, setCompanyName] = useState("");
   const { theme, setTheme } = useTheme();
+  const { currency, countryCode, timeZone } = useRegional();
   const [language, setLanguage] = useState("English");
   const [languageDialogOpen, setLanguageDialogOpen] = useState(false);
   const [languageSearch, setLanguageSearch] = useState("");
@@ -698,6 +700,23 @@ const Navbar = ({
             </DropdownMenuItem>
 
             <DropdownMenuSeparator className="bg-slate-100 dark:bg-zinc-800 my-1.5" />
+
+            {/* Regional & Multi-Currency */}
+            <DropdownMenuItem asChild>
+              <Link
+                href="/dashboard/settings/organization"
+                title={`Time Zone: ${timeZone}`}
+                className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-900 text-sm font-medium transition-colors cursor-pointer text-foreground"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Globe className="w-4 h-4 text-slate-500" />
+                  Region &amp; Currency
+                </span>
+                <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                  {countryCode} · {currency}
+                </span>
+              </Link>
+            </DropdownMenuItem>
 
             {/* Language */}
             <DropdownMenuItem

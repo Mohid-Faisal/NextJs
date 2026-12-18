@@ -2,8 +2,43 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/auth/requireApiSession";
 import { validateLogoUrl } from "@/lib/logoUrl";
+import { getTimezoneForCountry } from "@/lib/currency";
 
 const MANAGE_ROLES = ["OWNER", "ADMIN"];
+
+type RegionalSettings = {
+  countryCode: string;
+  timeZone: string;
+  autoExchangeRates: boolean;
+};
+
+function regionalSettingKey(orgId: number): string {
+  return `org${orgId}:settings_regional`;
+}
+
+function defaultRegionalForCurrency(currency?: string | null): RegionalSettings {
+  const c = (currency || "PKR").toUpperCase();
+  const countryByCurrency: Record<string, string> = {
+    PKR: "PK",
+    USD: "US",
+    GBP: "GB",
+    EUR: "DE",
+    AED: "AE",
+    SAR: "SA",
+    INR: "IN",
+    CAD: "CA",
+    AUD: "AU",
+    SGD: "SG",
+    CNY: "CN",
+    JPY: "JP",
+  };
+  const countryCode = countryByCurrency[c] || "US";
+  return {
+    countryCode,
+    timeZone: getTimezoneForCountry(countryCode),
+    autoExchangeRates: true,
+  };
+}
 
 /** GET /api/org/current — current org details for any member. */
 export async function GET(req: NextRequest) {
@@ -35,8 +70,21 @@ export async function GET(req: NextRequest) {
     if (!org) {
       return NextResponse.json({ success: false, error: "Organization not found" }, { status: 404 });
     }
+
+    const regionalRow = await prisma.appSetting.findUnique({
+      where: { key: regionalSettingKey(session.organizationId) },
+    });
+    let regional = defaultRegionalForCurrency(org.currency);
+    if (regionalRow?.value) {
+      try {
+        regional = { ...regional, ...JSON.parse(regionalRow.value) };
+      } catch {
+        // ignore malformed JSON and keep default
+      }
+    }
+
     return NextResponse.json(
-      { success: true, organization: org, role: session.orgRole },
+      { success: true, organization: org, regional, role: session.orgRole },
       {
         headers: {
           "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
@@ -100,17 +148,58 @@ export async function PATCH(req: NextRequest) {
       data.website = web || null;
     }
 
-    if (Object.keys(data).length === 0) {
+    const hasRegionalUpdate =
+      typeof body.countryCode === "string" ||
+      typeof body.timeZone === "string" ||
+      typeof body.autoExchangeRates === "boolean";
+
+    if (Object.keys(data).length === 0 && !hasRegionalUpdate) {
       return NextResponse.json({ success: false, error: "No valid fields to update" }, { status: 400 });
     }
 
-    const updated = await prisma.organization.update({
-      where: { id: session.organizationId },
-      data,
-      select: { id: true, name: true, slug: true, status: true, currency: true, logoUrl: true, website: true },
-    });
+    const updated =
+      Object.keys(data).length > 0
+        ? await prisma.organization.update({
+            where: { id: session.organizationId },
+            data,
+            select: { id: true, name: true, slug: true, status: true, currency: true, logoUrl: true, website: true },
+          })
+        : await prisma.organization.findUnique({
+            where: { id: session.organizationId },
+            select: { id: true, name: true, slug: true, status: true, currency: true, logoUrl: true, website: true },
+          });
 
-    return NextResponse.json({ success: true, organization: updated });
+    let regional = defaultRegionalForCurrency(updated?.currency);
+    const existingRegional = await prisma.appSetting.findUnique({
+      where: { key: regionalSettingKey(session.organizationId) },
+    });
+    if (existingRegional?.value) {
+      try {
+        regional = { ...regional, ...JSON.parse(existingRegional.value) };
+      } catch {
+        // ignore
+      }
+    }
+
+    if (hasRegionalUpdate) {
+      if (typeof body.countryCode === "string" && body.countryCode.trim()) {
+        regional.countryCode = body.countryCode.trim().toUpperCase().slice(0, 4);
+      }
+      if (typeof body.timeZone === "string" && body.timeZone.trim()) {
+        regional.timeZone = body.timeZone.trim().slice(0, 80);
+      }
+      if (typeof body.autoExchangeRates === "boolean") {
+        regional.autoExchangeRates = body.autoExchangeRates;
+      }
+
+      await prisma.appSetting.upsert({
+        where: { key: regionalSettingKey(session.organizationId) },
+        update: { value: JSON.stringify(regional) },
+        create: { key: regionalSettingKey(session.organizationId), value: JSON.stringify(regional) },
+      });
+    }
+
+    return NextResponse.json({ success: true, organization: updated, regional });
   } catch (error) {
     console.error("Error patching organization:", error);
     return NextResponse.json({ success: false, error: "Failed to update organization" }, { status: 500 });
