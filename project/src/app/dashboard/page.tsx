@@ -393,25 +393,25 @@ const DashboardPage = () => {
   const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884D8', '#FF6B9D', '#C77DFF', '#FFA500', '#00CED1', '#FF1493', '#32CD32', '#FF4500'];
 
   return (
-    <div className="min-h-screen bg-linear-to-br from-slate-50 to-blue-50 dark:from-slate-900 dark:to-slate-800 p-3 sm:p-4 md:p-6">
-      <div className="max-w-[95%] xl:max-w-[98%] 2xl:max-w-[99%] mx-auto">
+    <div className="min-h-screen bg-linear-to-br from-slate-50 to-blue-50 dark:from-slate-900 dark:to-slate-800 p-2.5 sm:p-3.5 md:p-4">
+      <div className="w-full mx-auto">
         {/* Header */}
         <motion.div
           initial={{ opacity: 0, y: -20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6 }}
-          className="mb-6 md:mb-8"
+          className="mb-3"
         >
-          <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold text-gray-800 dark:text-white mb-2">
+          <h1 className="text-xl sm:text-2xl md:text-3xl font-bold text-gray-800 dark:text-white mb-0.5">
             Dashboard Overview
           </h1>
-          <p className="text-sm sm:text-base text-gray-600 dark:text-gray-300">
+          <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300">
             Welcome back! Here's what's happening with your logistics business today.
           </p>
         </motion.div>
 
         {/* Key Metrics Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 md:gap-6 mb-6 md:mb-8 items-stretch">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-4 items-stretch">
           <div className="relative overflow-hidden rounded-xl h-full">
             <MetricCard
               title="Total Revenue"
@@ -477,14 +477,14 @@ const DashboardPage = () => {
           </div>
         </div>
         {/* Combined Accounts Analytics Trend + Expense Breakdown with Date Range */}
-        <div className="mb-6 md:mb-8 relative overflow-hidden rounded-2xl">
-          <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 items-stretch">
+        <div className="mb-4 relative overflow-hidden rounded-2xl">
+          <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 items-stretch">
             {/* Left 2/3: AR & AP / P&L Trend / Cash Flow */}
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: 0.1 }}
-              className="xl:col-span-2 bg-white dark:bg-slate-800/90 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-lg p-4 sm:p-5 flex flex-col"
+              className="xl:col-span-2 bg-white dark:bg-slate-800/90 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-lg p-3.5 sm:p-4 flex flex-col"
             >
               {/* Card Heading + Chart Type Tabs */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -530,7 +530,7 @@ const DashboardPage = () => {
               </div>
 
               {/* Range & Date Display Beneath Heading */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mt-3 mb-4 pb-3 border-b border-gray-100 dark:border-gray-700/70">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mt-2 mb-2.5 pb-2 border-b border-gray-100 dark:border-gray-700/70">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-xs font-medium text-gray-500 dark:text-gray-400 mr-1">
                     Range
@@ -591,8 +591,8 @@ const DashboardPage = () => {
               </div>
 
               {/* Active Trend Chart */}
-              <div className="flex-1 min-h-[260px]">
-                <ResponsiveContainer width="100%" height={275}>
+              <div className="flex-1 min-h-[210px]">
+                <ResponsiveContainer width="100%" height={220}>
                   {accountsChartTab === "ar_ap" ? (
                     <AreaChart
                       data={
@@ -772,9 +772,9 @@ const DashboardPage = () => {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: 0.2 }}
-              className="xl:col-span-1 bg-white dark:bg-slate-800/90 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-lg p-4 sm:p-5 flex flex-col"
+              className="xl:col-span-1 bg-white dark:bg-slate-800/90 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-lg p-3.5 sm:p-4 flex flex-col"
             >
-              <div className="mb-3">
+              <div className="mb-1.5">
                 <h3 className="text-base font-semibold text-gray-800 dark:text-white flex items-center gap-1.5">
                   <PieChartIcon className="w-4 h-4 text-[#0057FF]" />
                   Expense Breakdown
@@ -785,16 +785,16 @@ const DashboardPage = () => {
               </div>
 
               {accountsAnalyticsLoading ? (
-                <div className="flex-1 flex items-center justify-center min-h-[240px]">
-                  <div className="w-28 h-28 rounded-full border-4 border-slate-200 dark:border-slate-700 border-t-[#0057FF] animate-spin" />
+                <div className="flex-1 flex items-center justify-center min-h-[200px]">
+                  <div className="w-24 h-24 rounded-full border-4 border-slate-200 dark:border-slate-700 border-t-[#0057FF] animate-spin" />
                 </div>
               ) : accountsAnalytics.expenseBreakdown.length === 0 ? (
-                <div className="flex-1 flex items-center justify-center text-xs text-gray-400 min-h-[240px]">
+                <div className="flex-1 flex items-center justify-center text-xs text-gray-400 min-h-[200px]">
                   No expense entries in selected range.
                 </div>
               ) : (
-                <div className="flex-1 flex flex-col justify-between gap-3">
-                  <div className="h-[190px] w-full">
+                <div className="flex-1 flex flex-col justify-between gap-2">
+                  <div className="h-[145px] w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <DirectPieChart>
                         <DirectPie
@@ -804,8 +804,8 @@ const DashboardPage = () => {
                           }))}
                           dataKey="amount"
                           nameKey="name"
-                          innerRadius={50}
-                          outerRadius={78}
+                          innerRadius={40}
+                          outerRadius={64}
                           paddingAngle={2}
                         >
                           {accountsAnalytics.expenseBreakdown.map((_, idx) => (
@@ -823,7 +823,7 @@ const DashboardPage = () => {
                       </DirectPieChart>
                     </ResponsiveContainer>
                   </div>
-                  <div className="space-y-2">
+                  <div className="space-y-1.5">
                     {accountsAnalytics.expenseBreakdown.slice(0, 5).map((item, idx) => {
                       const pct =
                         accountsAnalytics.totalExpenses > 0
