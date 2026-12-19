@@ -244,8 +244,8 @@ const DashboardPage = () => {
 
   const currentYear = new Date().getFullYear();
 
-  type AccountsRangeKey = "1m" | "3m" | "6m" | "1y" | "5y" | "max" | "custom";
-  const [accountsRange, setAccountsRange] = useState<AccountsRangeKey>("max");
+  type AccountsRangeKey = "1m" | "3m" | "6m" | "1y" | "5y" | "custom";
+  const [accountsRange, setAccountsRange] = useState<AccountsRangeKey>("1y");
   const [accountsChartTab, setAccountsChartTab] = useState<"ar_ap" | "pnl" | "cashflow">("ar_ap");
   const [customRangeFrom, setCustomRangeFrom] = useState("");
   const [customRangeTo, setCustomRangeTo] = useState("");
@@ -542,7 +542,6 @@ const DashboardPage = () => {
                       { key: "6m", label: "6m" },
                       { key: "1y", label: "1Y" },
                       { key: "5y", label: "5Y" },
-                      { key: "max", label: "Max" },
                       { key: "custom", label: "Custom" },
                     ] as const
                   ).map((opt) => (

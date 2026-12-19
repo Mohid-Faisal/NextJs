@@ -190,7 +190,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const url = new URL(request.url);
-    const rangeKey = (url.searchParams.get("range") || "max").toLowerCase() as RangeKey;
+    const rangeKey = (url.searchParams.get("range") || "1y").toLowerCase() as RangeKey;
     const fromParam = url.searchParams.get("fromDate");
     const toParam = url.searchParams.get("toDate");
 
