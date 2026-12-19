@@ -29,6 +29,7 @@ import {
   Upload
 } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { TablePagination, TablePageSize } from "@/components/TablePagination";
 
 type Customer = {
   id: number;
@@ -49,6 +50,8 @@ export default function CustomerBalancesPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [sortField, setSortField] = useState<SortField>("balance");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<TablePageSize>(10);
 
   useEffect(() => {
     fetchCustomers();
@@ -56,6 +59,7 @@ export default function CustomerBalancesPage() {
 
   useEffect(() => {
     filterAndSortCustomers();
+    setPage(1);
   }, [customers, searchTerm, sortField, sortOrder]);
 
   const fetchCustomers = async () => {
@@ -142,6 +146,11 @@ export default function CustomerBalancesPage() {
   };
 
   const totalBalance = Array.isArray(filteredCustomers) ? filteredCustomers.reduce((sum, c) => sum + Number(c.currentBalance || 0), 0) : 0;
+  const totalPages = pageSize === "all" ? 1 : Math.max(1, Math.ceil(filteredCustomers.length / pageSize));
+  const paginatedCustomers =
+    pageSize === "all"
+      ? filteredCustomers
+      : filteredCustomers.slice((page - 1) * pageSize, page * pageSize);
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
 
   const exportToExcel = (data: any[], headers: string[], filename: string) => {
@@ -528,7 +537,7 @@ export default function CustomerBalancesPage() {
                   </tr>
                 </thead>
                 <tbody className="text-sm text-gray-700 dark:text-gray-200">
-                  {filteredCustomers.map((customer) => (
+                  {paginatedCustomers.map((customer) => (
                     <tr key={customer.id} className="border-b hover:bg-gray-50 dark:hover:bg-gray-800">
                       <td className="px-4 py-3">{customer.id}</td>
                       <td className="px-4 py-3 font-medium">{customer.CompanyName}</td>
@@ -566,6 +575,16 @@ export default function CustomerBalancesPage() {
           )}
         </CardContent>
       </Card>
+
+      <TablePagination
+        page={page}
+        totalPages={totalPages}
+        total={filteredCustomers.length}
+        pageSize={pageSize}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        entityName="customers"
+      />
     </div>
   );
 }

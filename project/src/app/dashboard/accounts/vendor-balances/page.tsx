@@ -30,6 +30,7 @@ import {
   Upload
 } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { TablePagination, TablePageSize } from "@/components/TablePagination";
 
 type Vendor = {
   id: number;
@@ -50,6 +51,8 @@ export default function VendorBalancesPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [sortField, setSortField] = useState<SortField>("balance");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<TablePageSize>(10);
 
   useEffect(() => {
     fetchVendors();
@@ -57,6 +60,7 @@ export default function VendorBalancesPage() {
 
   useEffect(() => {
     filterAndSortVendors();
+    setPage(1);
   }, [vendors, searchTerm, sortField, sortOrder]);
 
   const fetchVendors = async () => {
@@ -143,6 +147,11 @@ export default function VendorBalancesPage() {
   };
 
   const totalBalance = Array.isArray(filteredVendors) ? filteredVendors.reduce((sum, v) => sum + Number(v.currentBalance || 0), 0) : 0;
+  const totalPages = pageSize === "all" ? 1 : Math.max(1, Math.ceil(filteredVendors.length / pageSize));
+  const paginatedVendors =
+    pageSize === "all"
+      ? filteredVendors
+      : filteredVendors.slice((page - 1) * pageSize, page * pageSize);
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
 
   const exportToExcel = (data: any[], headers: string[], filename: string) => {
@@ -529,7 +538,7 @@ export default function VendorBalancesPage() {
                   </tr>
                 </thead>
                 <tbody className="text-sm text-gray-700 dark:text-gray-200">
-                  {filteredVendors.map((vendor) => (
+                  {paginatedVendors.map((vendor) => (
                     <tr key={vendor.id} className="border-b hover:bg-gray-50 dark:hover:bg-gray-800">
                       <td className="px-4 py-3">{vendor.id}</td>
                       <td className="px-4 py-3 font-medium">{vendor.CompanyName}</td>
@@ -567,6 +576,16 @@ export default function VendorBalancesPage() {
           )}
         </CardContent>
       </Card>
+
+      <TablePagination
+        page={page}
+        totalPages={totalPages}
+        total={filteredVendors.length}
+        pageSize={pageSize}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        entityName="vendors"
+      />
     </div>
   );
 }

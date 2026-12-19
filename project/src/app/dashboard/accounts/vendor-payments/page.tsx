@@ -30,6 +30,7 @@ import {
   Upload
 } from "lucide-react";
 import { format, parseISO } from "date-fns";
+import { TablePagination, TablePageSize } from "@/components/TablePagination";
 
 type Payment = {
   id: number;
@@ -59,6 +60,8 @@ export default function VendorPaymentsPage() {
   const [dateRange, setDateRange] = useState<{ from: Date; to?: Date } | undefined>(undefined);
   const [customStartDate, setCustomStartDate] = useState<string>('');
   const [customEndDate, setCustomEndDate] = useState<string>('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<TablePageSize>(10);
 
   // Update date range based on period type
   const updatePeriodDates = () => {
@@ -127,6 +130,7 @@ export default function VendorPaymentsPage() {
 
   useEffect(() => {
     filterAndSortPayments();
+    setPage(1);
   }, [payments, searchTerm, sortField, sortOrder]);
 
   const fetchPayments = async () => {
@@ -225,6 +229,11 @@ export default function VendorPaymentsPage() {
   };
 
   const totalAmount = Array.isArray(filteredPayments) ? filteredPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0) : 0;
+  const totalPages = pageSize === "all" ? 1 : Math.max(1, Math.ceil(filteredPayments.length / pageSize));
+  const paginatedPayments =
+    pageSize === "all"
+      ? filteredPayments
+      : filteredPayments.slice((page - 1) * pageSize, page * pageSize);
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
 
   const exportToExcel = (data: any[], headers: string[], filename: string) => {
@@ -660,7 +669,7 @@ export default function VendorPaymentsPage() {
                   </tr>
                 </thead>
                 <tbody className="text-sm text-gray-700 dark:text-gray-200">
-                  {filteredPayments.map((payment) => (
+                  {paginatedPayments.map((payment) => (
                     <tr key={payment.id} className="border-b hover:bg-gray-50 dark:hover:bg-gray-800">
                       <td className="px-4 py-3">
                         {format(parseISO(payment.date), "dd/MM/yyyy HH:mm")}
@@ -690,6 +699,16 @@ export default function VendorPaymentsPage() {
           )}
         </CardContent>
       </Card>
+
+      <TablePagination
+        page={page}
+        totalPages={totalPages}
+        total={filteredPayments.length}
+        pageSize={pageSize}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        entityName="payments"
+      />
     </div>
   );
 }
