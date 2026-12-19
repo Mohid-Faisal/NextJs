@@ -591,8 +591,8 @@ const DashboardPage = () => {
               </div>
 
               {/* Active Trend Chart */}
-              <div className="flex-1 min-h-[210px]">
-                <ResponsiveContainer width="100%" height={220}>
+              <div className="flex-1 min-h-[280px]">
+                <ResponsiveContainer width="100%" height={290}>
                   {accountsChartTab === "ar_ap" ? (
                     <AreaChart
                       data={
@@ -794,7 +794,7 @@ const DashboardPage = () => {
                 </div>
               ) : (
                 <div className="flex-1 flex flex-col justify-between gap-2">
-                  <div className="h-[145px] w-full">
+                  <div className="h-[195px] w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <DirectPieChart>
                         <DirectPie
@@ -804,8 +804,8 @@ const DashboardPage = () => {
                           }))}
                           dataKey="amount"
                           nameKey="name"
-                          innerRadius={40}
-                          outerRadius={64}
+                          innerRadius={52}
+                          outerRadius={82}
                           paddingAngle={2}
                         >
                           {accountsAnalytics.expenseBreakdown.map((_, idx) => (
