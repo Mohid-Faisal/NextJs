@@ -5,7 +5,7 @@ import { orgWhere } from "@/lib/tenant/prismaScope";
 import { money } from "@/lib/money";
 import { computeMonthlyPartyNetsUsingVoucherDates } from "@/lib/accounts/dashboardVoucherBalances";
 
-type RangeKey = "1m" | "3m" | "6m" | "1y" | "5y" | "custom";
+type RangeKey = "1m" | "3m" | "6m" | "1y" | "5y" | "max" | "custom";
 
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
@@ -16,11 +16,12 @@ function formatPointLabel(d: Date, includeDay: boolean): string {
   return d.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
 }
 
-function resolveRange(
+async function resolveRange(
+  organizationId: number,
   rangeKey: RangeKey,
   fromParam: string | null,
   toParam: string | null
-): { from: Date; to: Date } {
+): Promise<{ from: Date; to: Date }> {
   const now = new Date();
   const to = new Date(
     now.getFullYear(),
@@ -47,6 +48,45 @@ function resolveRange(
     case "5y":
       from = new Date(now.getFullYear() - 5, now.getMonth(), now.getDate(), 0, 0, 0, 0);
       break;
+    case "max": {
+      const [earliestJe, earliestPay, earliestInv] = await Promise.all([
+        prisma.journalEntry.findFirst({
+          where: { organizationId },
+          orderBy: { date: "asc" },
+          select: { date: true },
+        }),
+        prisma.payment.findFirst({
+          where: { organizationId },
+          orderBy: { date: "asc" },
+          select: { date: true },
+        }),
+        prisma.invoice.findFirst({
+          where: { organizationId },
+          orderBy: { invoiceDate: "asc" },
+          select: { invoiceDate: true },
+        }),
+      ]);
+      const candidates = [
+        earliestJe?.date,
+        earliestPay?.date,
+        earliestInv?.invoiceDate,
+      ].filter((d): d is Date => Boolean(d));
+      if (candidates.length > 0) {
+        const minDate = candidates.reduce((a, b) => (a < b ? a : b));
+        from = new Date(
+          minDate.getFullYear(),
+          minDate.getMonth(),
+          minDate.getDate(),
+          0,
+          0,
+          0,
+          0
+        );
+      } else {
+        from = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate(), 0, 0, 0, 0);
+      }
+      break;
+    }
     case "custom": {
       const pFrom = fromParam ? new Date(fromParam) : null;
       const pTo = toParam ? new Date(toParam) : null;
@@ -150,11 +190,16 @@ export async function GET(request: NextRequest) {
 
   try {
     const url = new URL(request.url);
-    const rangeKey = (url.searchParams.get("range") || "1y").toLowerCase() as RangeKey;
+    const rangeKey = (url.searchParams.get("range") || "max").toLowerCase() as RangeKey;
     const fromParam = url.searchParams.get("fromDate");
     const toParam = url.searchParams.get("toDate");
 
-    const { from, to } = resolveRange(rangeKey, fromParam, toParam);
+    const { from, to } = await resolveRange(
+      session.organizationId,
+      rangeKey,
+      fromParam,
+      toParam
+    );
     const slices = buildTrendSlices(from, to, rangeKey);
 
     const [voucherNets, accounts, journalLines, payments] = await Promise.all([
