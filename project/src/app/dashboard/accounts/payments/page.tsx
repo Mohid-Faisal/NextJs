@@ -1351,9 +1351,9 @@ export default function PaymentsPage() {
 
       {/* Transaction Details & Description Popup Dialog */}
       <Dialog open={openDetailsDialog} onOpenChange={setOpenDetailsDialog}>
-        <DialogContent className="max-w-lg w-full p-6 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl shadow-2xl">
+        <DialogContent className="max-w-lg w-full max-h-[90vh] overflow-y-auto overflow-x-hidden p-6 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl shadow-2xl">
           {selectedPaymentDetails && (
-            <div className="space-y-4">
+            <div className="space-y-4 min-w-0">
               {/* Header */}
               <div className="flex items-start justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
                 <div className="flex items-center gap-3">
@@ -1403,15 +1403,15 @@ export default function PaymentsPage() {
               </div>
 
               {/* Transaction Key Details Grid */}
-              <div className="grid grid-cols-2 gap-2.5 text-xs">
-                <div className="p-2.5 bg-slate-50/70 dark:bg-zinc-800/40 rounded-xl border border-slate-100 dark:border-zinc-800">
+              <div className="grid grid-cols-2 gap-2.5 text-xs min-w-0">
+                <div className="p-2.5 bg-slate-50/70 dark:bg-zinc-800/40 rounded-xl border border-slate-100 dark:border-zinc-800 min-w-0 break-words">
                   <span className="text-slate-500 dark:text-zinc-400 font-medium block mb-0.5">Category</span>
                   <span className="font-bold text-slate-900 dark:text-white text-xs sm:text-sm">
                     {selectedPaymentDetails.category || "—"}
                   </span>
                 </div>
 
-                <div className="p-2.5 bg-slate-50/70 dark:bg-zinc-800/40 rounded-xl border border-slate-100 dark:border-zinc-800">
+                <div className="p-2.5 bg-slate-50/70 dark:bg-zinc-800/40 rounded-xl border border-slate-100 dark:border-zinc-800 min-w-0 break-words">
                   <span className="text-slate-500 dark:text-zinc-400 font-medium block mb-0.5">Journal Entry</span>
                   {selectedPaymentDetails.journalEntryNumber ? (
                     <button
@@ -1425,28 +1425,28 @@ export default function PaymentsPage() {
                   )}
                 </div>
 
-                <div className="p-2.5 bg-slate-50/70 dark:bg-zinc-800/40 rounded-xl border border-slate-100 dark:border-zinc-800">
+                <div className="p-2.5 bg-slate-50/70 dark:bg-zinc-800/40 rounded-xl border border-slate-100 dark:border-zinc-800 min-w-0 break-words">
                   <span className="text-slate-500 dark:text-zinc-400 font-medium block mb-0.5">From Account</span>
                   <span className="font-semibold text-slate-800 dark:text-zinc-200 text-xs">
                     {selectedPaymentDetails.fromAccount || "—"}
                   </span>
                 </div>
 
-                <div className="p-2.5 bg-slate-50/70 dark:bg-zinc-800/40 rounded-xl border border-slate-100 dark:border-zinc-800">
+                <div className="p-2.5 bg-slate-50/70 dark:bg-zinc-800/40 rounded-xl border border-slate-100 dark:border-zinc-800 min-w-0 break-words">
                   <span className="text-slate-500 dark:text-zinc-400 font-medium block mb-0.5">To Account</span>
                   <span className="font-semibold text-slate-800 dark:text-zinc-200 text-xs">
                     {selectedPaymentDetails.toAccount || "—"}
                   </span>
                 </div>
 
-                <div className="p-2.5 bg-slate-50/70 dark:bg-zinc-800/40 rounded-xl border border-slate-100 dark:border-zinc-800">
+                <div className="p-2.5 bg-slate-50/70 dark:bg-zinc-800/40 rounded-xl border border-slate-100 dark:border-zinc-800 min-w-0 break-words [overflow-wrap:anywhere]">
                   <span className="text-slate-500 dark:text-zinc-400 font-medium block mb-0.5">Ref / TID</span>
                   <span className="font-semibold text-slate-800 dark:text-zinc-200 font-mono text-xs">
                     {selectedPaymentDetails.reference || "—"}
                   </span>
                 </div>
 
-                <div className="p-2.5 bg-slate-50/70 dark:bg-zinc-800/40 rounded-xl border border-slate-100 dark:border-zinc-800">
+                <div className="p-2.5 bg-slate-50/70 dark:bg-zinc-800/40 rounded-xl border border-slate-100 dark:border-zinc-800 min-w-0 break-words [overflow-wrap:anywhere]">
                   <span className="text-slate-500 dark:text-zinc-400 font-medium block mb-0.5">Invoice</span>
                   <span className="font-semibold text-slate-800 dark:text-zinc-200 font-mono text-xs">
                     {selectedPaymentDetails.invoice || "—"}
@@ -1455,12 +1455,12 @@ export default function PaymentsPage() {
               </div>
 
               {/* Description Section */}
-              <div className="space-y-1 pt-1">
+              <div className="space-y-1 pt-1 min-w-0">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-300 flex items-center gap-1.5">
                   <FileText className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
                   Description / Notes
                 </span>
-                <div className="bg-slate-50 dark:bg-zinc-800/60 border border-slate-200 dark:border-zinc-700/80 rounded-xl p-3 text-xs sm:text-sm text-slate-800 dark:text-slate-200 whitespace-pre-wrap leading-relaxed min-h-[60px] max-h-[160px] overflow-y-auto">
+                <div className="bg-slate-50 dark:bg-zinc-800/60 border border-slate-200 dark:border-zinc-700/80 rounded-xl p-3 text-xs sm:text-sm text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed min-h-[60px] max-h-[160px] overflow-y-auto">
                   {selectedPaymentDetails.description?.trim() ? (
                     selectedPaymentDetails.description
                   ) : (
