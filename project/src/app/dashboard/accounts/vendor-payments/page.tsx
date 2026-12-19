@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,6 +40,8 @@ type Payment = {
   amount: number;
   fromAccount: string;
   toAccount: string;
+  toPartyType?: string;
+  toVendorId?: number;
   mode: string;
   reference?: string;
   invoice?: string;
@@ -54,17 +56,18 @@ export default function VendorPaymentsPage() {
   const [filteredPayments, setFilteredPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
+  const [vendorFilter, setVendorFilter] = useState<string>("All");
+  const [modeFilter, setModeFilter] = useState<string>("All");
   const [sortField, setSortField] = useState<SortField>("date");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
-  const [periodType, setPeriodType] = useState<'month' | 'last3month' | 'last6month' | 'last12month' | 'custom' | 'all'>('all');
-  const [dateRange, setDateRange] = useState<{ from: Date; to?: Date } | undefined>(undefined);
+  const [periodType, setPeriodType] = useState<'month' | 'last3month' | 'last6month' | 'last12month' | 'financialyear' | 'custom' | 'all'>('all');
   const [customStartDate, setCustomStartDate] = useState<string>('');
   const [customEndDate, setCustomEndDate] = useState<string>('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<TablePageSize>(10);
 
-  // Update date range based on period type
-  const updatePeriodDates = () => {
+  // Compute date range based on period type (null means custom period with incomplete dates)
+  const dateRange = useMemo<{ from: Date; to?: Date } | undefined | null>(() => {
     const now = new Date();
     let startDate: Date;
     let endDate: Date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1); // Tomorrow to include today
@@ -72,72 +75,78 @@ export default function VendorPaymentsPage() {
     switch (periodType) {
       case 'month':
         startDate = new Date(now.getFullYear(), now.getMonth(), 1);
-        break;
-      case 'last3month':
+        return { from: startDate, to: endDate };
+      case 'last3month': {
         const threeMonthsAgo = new Date(now);
         threeMonthsAgo.setMonth(now.getMonth() - 3);
         startDate = new Date(threeMonthsAgo.getFullYear(), threeMonthsAgo.getMonth(), 1);
-        break;
-      case 'last6month':
+        return { from: startDate, to: endDate };
+      }
+      case 'last6month': {
         const sixMonthsAgo = new Date(now);
         sixMonthsAgo.setMonth(now.getMonth() - 6);
         startDate = new Date(sixMonthsAgo.getFullYear(), sixMonthsAgo.getMonth(), 1);
-        break;
-      case 'last12month':
+        return { from: startDate, to: endDate };
+      }
+      case 'last12month': {
         const twelveMonthsAgo = new Date(now);
         twelveMonthsAgo.setMonth(now.getMonth() - 12);
         startDate = new Date(twelveMonthsAgo.getFullYear(), twelveMonthsAgo.getMonth(), twelveMonthsAgo.getDate());
-        break;
-      case 'custom':
-        // Validate that dates are complete (YYYY-MM-DD format, 10 characters)
-        if (customStartDate && customEndDate && 
-            customStartDate.length === 10 && customEndDate.length === 10) {
-          const startDateObj = new Date(customStartDate);
-          const endDateObj = new Date(customEndDate);
-          // Check if dates are valid
-          if (!isNaN(startDateObj.getTime()) && !isNaN(endDateObj.getTime())) {
-            startDate = new Date(customStartDate);
-            startDate.setHours(0, 0, 0, 0); // Start of the day
-            endDate = new Date(customEndDate);
-            endDate.setHours(23, 59, 59, 999); // End of the selected day
-          } else {
-            // Invalid dates - don't update
-            setDateRange(undefined);
-            return;
-          }
+        return { from: startDate, to: endDate };
+      }
+      case 'financialyear':
+        if (now.getMonth() >= 6) {
+          startDate = new Date(now.getFullYear(), 6, 1);
         } else {
-          // Don't set date range if custom dates not provided or incomplete
-          setDateRange(undefined);
-          return;
+          startDate = new Date(now.getFullYear() - 1, 6, 1);
         }
-        break;
+        return { from: startDate, to: endDate };
+      case 'custom':
+        if (
+          customStartDate &&
+          customEndDate &&
+          customStartDate.length === 10 &&
+          customEndDate.length === 10
+        ) {
+          const [sy, sm, sd] = customStartDate.split('-').map(Number);
+          const [ey, em, ed] = customEndDate.split('-').map(Number);
+          const startDateObj = new Date(sy, sm - 1, sd, 0, 0, 0, 0);
+          const endDateObj = new Date(ey, em - 1, ed, 23, 59, 59, 999);
+          if (!isNaN(startDateObj.getTime()) && !isNaN(endDateObj.getTime())) {
+            return { from: startDateObj, to: endDateObj };
+          }
+        }
+        return null;
       default:
-        setDateRange(undefined);
-        return;
+        return undefined;
     }
-
-    setDateRange({ from: startDate, to: endDate });
-  };
-
-  // Update date range when period type or custom dates change
-  useEffect(() => {
-    updatePeriodDates();
   }, [periodType, customStartDate, customEndDate]);
 
   useEffect(() => {
+    if (dateRange === null) {
+      return;
+    }
     fetchPayments();
   }, [dateRange]);
 
   useEffect(() => {
     filterAndSortPayments();
     setPage(1);
-  }, [payments, searchTerm, sortField, sortOrder]);
+  }, [payments, searchTerm, vendorFilter, modeFilter, sortField, sortOrder]);
+
+  const vendorOptions = useMemo(() => {
+    const names = Array.from(
+      new Set(payments.map((p) => p.toAccount).filter((name) => Boolean(name) && name !== "Us"))
+    );
+    return names.sort((a, b) => a.localeCompare(b));
+  }, [payments]);
 
   const fetchPayments = async () => {
     try {
       setLoading(true);
       const params = new URLSearchParams({
         type: "Expense",
+        toPartyType: "VENDOR",
         limit: "all",
         ...(dateRange?.from && { fromDate: dateRange.from.toISOString() }),
         ...(dateRange?.to && { toDate: dateRange.to.toISOString() }),
@@ -169,6 +178,16 @@ export default function VendorPaymentsPage() {
       return;
     }
     let filtered = [...payments];
+
+    // Apply vendor filter
+    if (vendorFilter !== "All") {
+      filtered = filtered.filter((p) => p.toAccount === vendorFilter);
+    }
+
+    // Apply payment mode filter
+    if (modeFilter !== "All") {
+      filtered = filtered.filter((p) => p.mode === modeFilter);
+    }
 
     // Apply search filter
     if (searchTerm) {
@@ -548,7 +567,40 @@ export default function VendorPaymentsPage() {
           />
         </div>
 
-        <div className="flex gap-4 items-end flex-wrap">
+        <div className="flex gap-3 items-end flex-wrap">
+          <Select
+            value={vendorFilter}
+            onValueChange={(value: string) => setVendorFilter(value)}
+          >
+            <SelectTrigger className="w-[180px]">
+              <SelectValue placeholder="All Vendors" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="All">All Vendors</SelectItem>
+              {vendorOptions.map((vendorName) => (
+                <SelectItem key={vendorName} value={vendorName}>
+                  {vendorName}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <Select
+            value={modeFilter}
+            onValueChange={(value: string) => setModeFilter(value)}
+          >
+            <SelectTrigger className="w-[150px]">
+              <SelectValue placeholder="All Modes" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="All">All Modes</SelectItem>
+              <SelectItem value="CASH">Cash</SelectItem>
+              <SelectItem value="BANK_TRANSFER">Bank Transfer</SelectItem>
+              <SelectItem value="CARD">Card</SelectItem>
+              <SelectItem value="CHEQUE">Cheque</SelectItem>
+            </SelectContent>
+          </Select>
+
           <Select
             value={periodType}
             onValueChange={(value: string) => setPeriodType(value as any)}
@@ -562,6 +614,7 @@ export default function VendorPaymentsPage() {
               <SelectItem value="last3month">Last 3 Months</SelectItem>
               <SelectItem value="last6month">Last 6 Months</SelectItem>
               <SelectItem value="last12month">Last 12 Months</SelectItem>
+              <SelectItem value="financialyear">Financial Year</SelectItem>
               <SelectItem value="custom">Custom Period</SelectItem>
             </SelectContent>
           </Select>

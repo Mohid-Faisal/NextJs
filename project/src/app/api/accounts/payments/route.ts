@@ -93,6 +93,8 @@ export async function GET(request: NextRequest) {
   const { page, take: limit, skip } = parseListPaging(url.searchParams, 10);
   const type = url.searchParams.get("type") || "All";
   const mode = url.searchParams.get("mode") || "All";
+  const toPartyType = url.searchParams.get("toPartyType") || "All";
+  const fromPartyType = url.searchParams.get("fromPartyType") || "All";
   const searchRaw = url.searchParams.get("search") || "";
   const search = searchRaw.toLowerCase();
   const fromDate = url.searchParams.get("fromDate");
@@ -105,6 +107,8 @@ export async function GET(request: NextRequest) {
   const where: any = { ...orgWhere(session) };
   if (type !== "All") where.transactionType = typeMap[type] ?? type;
   if (mode !== "All") where.mode = modeMap[mode] ?? mode;
+  if (toPartyType !== "All") where.toPartyType = toPartyType;
+  if (fromPartyType !== "All") where.fromPartyType = fromPartyType;
   if (search) {
     const searchNumber = Number(searchRaw);
     const isNumericSearch = !isNaN(searchNumber);
@@ -198,7 +202,10 @@ export async function GET(request: NextRequest) {
           category: true,
           date: true,
           amount: true,
+          fromPartyType: true,
           fromCustomer: true,
+          toPartyType: true,
+          toVendorId: true,
           toVendor: true,
           mode: true,
           reference: true,
@@ -221,6 +228,8 @@ export async function GET(request: NextRequest) {
     amount: p.amount,
     fromAccount: p.fromCustomer?.CompanyName ?? p.fromCustomer ?? (p.fromPartyType === "US" ? "Us" : ""),
     toAccount: p.toVendor?.CompanyName ?? p.toVendor ?? (p.toPartyType === "US" ? "Us" : ""),
+    toPartyType: p.toPartyType,
+    toVendorId: p.toVendorId ?? undefined,
     mode: p.mode,
     reference: p.reference ?? undefined,
     invoice: p.invoice ?? undefined,
