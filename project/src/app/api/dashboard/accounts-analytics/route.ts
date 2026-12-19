@@ -5,7 +5,7 @@ import { orgWhere } from "@/lib/tenant/prismaScope";
 import { money } from "@/lib/money";
 import { computeMonthlyPartyNetsUsingVoucherDates } from "@/lib/accounts/dashboardVoucherBalances";
 
-type RangeKey = "1m" | "3m" | "ytd" | "1y" | "5y" | "10y" | "max" | "custom";
+type RangeKey = "1m" | "3m" | "6m" | "1y" | "5y" | "custom";
 
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
@@ -16,12 +16,11 @@ function formatPointLabel(d: Date, includeDay: boolean): string {
   return d.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
 }
 
-async function resolveRange(
-  organizationId: number,
+function resolveRange(
   rangeKey: RangeKey,
   fromParam: string | null,
   toParam: string | null
-): Promise<{ from: Date; to: Date }> {
+): { from: Date; to: Date } {
   const now = new Date();
   const to = new Date(
     now.getFullYear(),
@@ -42,34 +41,12 @@ async function resolveRange(
     case "3m":
       from = new Date(now.getFullYear(), now.getMonth() - 3, now.getDate(), 0, 0, 0, 0);
       break;
-    case "ytd":
-      from = new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0);
+    case "6m":
+      from = new Date(now.getFullYear(), now.getMonth() - 6, now.getDate(), 0, 0, 0, 0);
       break;
     case "5y":
       from = new Date(now.getFullYear() - 5, now.getMonth(), now.getDate(), 0, 0, 0, 0);
       break;
-    case "10y":
-      from = new Date(now.getFullYear() - 10, now.getMonth(), now.getDate(), 0, 0, 0, 0);
-      break;
-    case "max": {
-      const earliest = await prisma.journalEntry.findFirst({
-        where: { organizationId },
-        orderBy: { date: "asc" },
-        select: { date: true },
-      });
-      from = earliest?.date
-        ? new Date(
-            earliest.date.getFullYear(),
-            earliest.date.getMonth(),
-            earliest.date.getDate(),
-            0,
-            0,
-            0,
-            0
-          )
-        : new Date(now.getFullYear() - 1, now.getMonth(), now.getDate(), 0, 0, 0, 0);
-      break;
-    }
     case "custom": {
       const pFrom = fromParam ? new Date(fromParam) : null;
       const pTo = toParam ? new Date(toParam) : null;
@@ -92,7 +69,7 @@ function buildTrendSlices(
   from: Date,
   to: Date,
   rangeKey: RangeKey
-): Array<{ label: string; endExclusive: Date }> {
+): Array<{ label: string; startInclusive: Date; endExclusive: Date }> {
   const diffDays = Math.max(
     1,
     Math.ceil((to.getTime() - from.getTime()) / (1000 * 60 * 60 * 24))
@@ -100,10 +77,11 @@ function buildTrendSlices(
 
   // Weekly slices for <= 45 days (e.g. 1m or short custom)
   if (rangeKey === "1m" || diffDays <= 45) {
-    const slices: Array<{ label: string; endExclusive: Date }> = [];
+    const slices: Array<{ label: string; startInclusive: Date; endExclusive: Date }> = [];
     const stepDays = Math.max(1, Math.ceil(diffDays / 6));
     const cursor = new Date(from);
     while (cursor < to) {
+      const sliceStart = new Date(cursor);
       const next = new Date(cursor);
       next.setDate(next.getDate() + stepDays);
       const pointDate = next > to ? new Date(to) : next;
@@ -112,12 +90,17 @@ function buildTrendSlices(
         pointDate.getMonth(),
         pointDate.getDate() + 1
       );
-      slices.push({ label: formatPointLabel(pointDate, true), endExclusive });
+      slices.push({
+        label: formatPointLabel(pointDate, true),
+        startInclusive: sliceStart,
+        endExclusive,
+      });
       cursor.setDate(cursor.getDate() + stepDays);
     }
     if (slices.length === 0) {
       slices.push({
         label: formatPointLabel(to, true),
+        startInclusive: from,
         endExclusive: new Date(to.getFullYear(), to.getMonth(), to.getDate() + 1),
       });
     }
@@ -130,13 +113,14 @@ function buildTrendSlices(
     (to.getMonth() - from.getMonth()) +
     1;
   const stepMonths =
-    totalMonths <= 14 ? 1 : totalMonths <= 36 ? 3 : totalMonths <= 72 ? 6 : 12;
+    totalMonths <= 14 ? 1 : totalMonths <= 36 ? 3 : 6;
 
-  const slices: Array<{ label: string; endExclusive: Date }> = [];
+  const slices: Array<{ label: string; startInclusive: Date; endExclusive: Date }> = [];
   const cursor = new Date(Date.UTC(from.getFullYear(), from.getMonth(), 1));
   const endMonth = new Date(Date.UTC(to.getFullYear(), to.getMonth(), 1));
 
   while (cursor <= endMonth) {
+    const sliceStart = new Date(cursor);
     const nextMonth = new Date(
       Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + stepMonths, 1)
     );
@@ -150,6 +134,7 @@ function buildTrendSlices(
     const clampedLabelDate = labelDate < from ? from : labelDate > to ? to : labelDate;
     slices.push({
       label: formatPointLabel(clampedLabelDate, false),
+      startInclusive: sliceStart,
       endExclusive: nextMonth,
     });
     cursor.setUTCMonth(cursor.getUTCMonth() + stepMonths);
@@ -169,33 +154,30 @@ export async function GET(request: NextRequest) {
     const fromParam = url.searchParams.get("fromDate");
     const toParam = url.searchParams.get("toDate");
 
-    const { from, to } = await resolveRange(
-      session.organizationId,
-      rangeKey,
-      fromParam,
-      toParam
-    );
-
+    const { from, to } = resolveRange(rangeKey, fromParam, toParam);
     const slices = buildTrendSlices(from, to, rangeKey);
 
-    const [voucherNets, expenseAccounts, expenseLines] = await Promise.all([
+    const [voucherNets, accounts, journalLines, payments] = await Promise.all([
       computeMonthlyPartyNetsUsingVoucherDates(
         prisma,
         session.organizationId,
         slices.map((s) => s.endExclusive)
       ),
       prisma.chartOfAccount.findMany({
-        where: orgWhere(session, { category: "Expense", isActive: true }),
-        select: { id: true, accountName: true },
+        where: orgWhere(session, {
+          category: { in: ["Revenue", "Expense"] },
+          isActive: true,
+        }),
+        select: { id: true, accountName: true, category: true },
       }),
       prisma.journalEntryLine.findMany({
         where: {
           journalEntry: {
             ...orgWhere(session),
-            date: { gte: from, lte: to },
+            date: { gte: slices[0]?.startInclusive ?? from, lte: to },
           },
           account: {
-            category: "Expense",
+            category: { in: ["Revenue", "Expense"] },
             isActive: true,
           },
         },
@@ -203,32 +185,89 @@ export async function GET(request: NextRequest) {
           accountId: true,
           debitAmount: true,
           creditAmount: true,
+          journalEntry: { select: { date: true } },
+        },
+      }),
+      prisma.payment.findMany({
+        where: orgWhere(session, {
+          date: { gte: slices[0]?.startInclusive ?? from, lte: to },
+        }),
+        select: {
+          date: true,
+          transactionType: true,
+          amount: true,
         },
       }),
     ]);
+
+    const accountMap = new Map(accounts.map((a) => [a.id, a]));
+    const totalsByExpense = new Map<string, number>();
+
+    const sliceStats = slices.map(() => ({
+      revenue: 0,
+      expenses: 0,
+      cashInflow: 0,
+      cashOutflow: 0,
+    }));
+
+    const findSliceIdx = (d: Date): number => {
+      const t = d.getTime();
+      for (let i = 0; i < slices.length; i++) {
+        if (t >= slices[i].startInclusive.getTime() && t < slices[i].endExclusive.getTime()) {
+          return i;
+        }
+      }
+      return -1;
+    };
+
+    for (const line of journalLines) {
+      const acc = accountMap.get(line.accountId);
+      if (!acc) continue;
+      const entryDate = new Date(line.journalEntry.date);
+      const debit = money(line.debitAmount);
+      const credit = money(line.creditAmount);
+      const idx = findSliceIdx(entryDate);
+
+      if (acc.category === "Revenue") {
+        if (idx >= 0) sliceStats[idx].revenue += credit - debit;
+      } else if (acc.category === "Expense") {
+        const net = debit - credit;
+        if (idx >= 0) sliceStats[idx].expenses += net;
+        if (entryDate >= from && entryDate <= to) {
+          totalsByExpense.set(
+            acc.accountName,
+            (totalsByExpense.get(acc.accountName) || 0) + net
+          );
+        }
+      }
+    }
+
+    for (const p of payments) {
+      const pDate = new Date(p.date);
+      const idx = findSliceIdx(pDate);
+      if (idx < 0) continue;
+      const amt = money(p.amount);
+      if (p.transactionType === "INCOME") sliceStats[idx].cashInflow += amt;
+      else if (p.transactionType === "EXPENSE") sliceStats[idx].cashOutflow += amt;
+    }
 
     const monthlyAccountsData = slices.map((slice, idx) => {
       const net = voucherNets[idx] || { customerNet: 0, vendorNet: 0 };
       const cNet = money(net.customerNet);
       const vNet = money(net.vendorNet);
+      const rev = round2(sliceStats[idx].revenue);
+      const exp = round2(sliceStats[idx].expenses);
       return {
         month: slice.label,
         receivable: round2(Math.abs(Math.min(cNet, 0))),
         payable: round2(Math.max(vNet, 0)),
+        revenue: rev,
+        expenses: exp,
+        netProfit: round2(rev - exp),
+        cashInflow: round2(sliceStats[idx].cashInflow),
+        cashOutflow: round2(sliceStats[idx].cashOutflow),
       };
     });
-
-    const expenseNameById = new Map(
-      expenseAccounts.map((a) => [a.id, a.accountName])
-    );
-    const totalsByExpense = new Map<string, number>();
-
-    for (const line of expenseLines) {
-      const name = expenseNameById.get(line.accountId);
-      if (!name) continue;
-      const net = money(line.debitAmount) - money(line.creditAmount);
-      totalsByExpense.set(name, (totalsByExpense.get(name) || 0) + net);
-    }
 
     const expenseBreakdown = Array.from(totalsByExpense.entries())
       .map(([name, amount]) => ({ name, amount: round2(amount) }))

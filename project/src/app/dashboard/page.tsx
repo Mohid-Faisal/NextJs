@@ -47,9 +47,6 @@ import {
   Line,
   AreaChart,
   Area,
-  PieChart,
-  Pie,
-  Cell,
   RadarChart,
   PolarGrid,
   PolarAngleAxis,
@@ -57,6 +54,12 @@ import {
   Radar,
   Legend,
 } from "@/components/charts";
+import {
+  ComposedChart,
+  PieChart as DirectPieChart,
+  Pie as DirectPie,
+  Cell as DirectCell,
+} from "recharts";
 import { Country } from "country-state-city";
 import { format, parseISO } from "date-fns";
 import { getCountryNameFromCode } from "@/lib/utils";
@@ -241,13 +244,23 @@ const DashboardPage = () => {
 
   const currentYear = new Date().getFullYear();
 
-  type AccountsRangeKey = "1m" | "3m" | "ytd" | "1y" | "5y" | "10y" | "max" | "custom";
+  type AccountsRangeKey = "1m" | "3m" | "6m" | "1y" | "5y" | "custom";
   const [accountsRange, setAccountsRange] = useState<AccountsRangeKey>("1y");
+  const [accountsChartTab, setAccountsChartTab] = useState<"ar_ap" | "pnl" | "cashflow">("ar_ap");
   const [customRangeFrom, setCustomRangeFrom] = useState("");
   const [customRangeTo, setCustomRangeTo] = useState("");
   const [accountsAnalytics, setAccountsAnalytics] = useState<{
     range: { from: string; to: string } | null;
-    monthlyAccountsData: { month: string; receivable: number; payable: number }[];
+    monthlyAccountsData: {
+      month: string;
+      receivable: number;
+      payable: number;
+      revenue: number;
+      expenses: number;
+      netProfit: number;
+      cashInflow: number;
+      cashOutflow: number;
+    }[];
     expenseBreakdown: { name: string; amount: number }[];
     totalExpenses: number;
   }>({
@@ -463,94 +476,124 @@ const DashboardPage = () => {
             ) : null}
           </div>
         </div>
-        {/* Combined Accounts Receivable & Payable Trend + Expense Breakdown with Date Range */}
+        {/* Combined Accounts Analytics Trend + Expense Breakdown with Date Range */}
         <div className="mb-6 md:mb-8 relative overflow-hidden rounded-2xl">
-          <div className="bg-white dark:bg-slate-800/90 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-lg p-4 sm:p-5 space-y-4">
-            {/* Shared Date Range Bar */}
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-gray-100 dark:border-gray-700/70">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-medium text-gray-500 dark:text-gray-400 mr-1">
-                  Range
-                </span>
-                {(
-                  [
-                    { key: "1m", label: "1m" },
-                    { key: "3m", label: "3m" },
-                    { key: "ytd", label: "YTD" },
-                    { key: "1y", label: "1Y" },
-                    { key: "5y", label: "5Y" },
-                    { key: "10y", label: "10Y" },
-                    { key: "max", label: "Max" },
-                    { key: "custom", label: "Custom" },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    onClick={() => setAccountsRange(opt.key)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                      accountsRange === opt.key
-                        ? "bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs"
-                        : "bg-slate-50 dark:bg-slate-900/50 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700/60"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-                {accountsRange === "custom" && (
-                  <div className="flex flex-wrap items-center gap-1.5 ml-1">
-                    <input
-                      type="date"
-                      value={customRangeFrom}
-                      onChange={(e) => setCustomRangeFrom(e.target.value)}
-                      className="h-7 px-2 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-slate-900 text-xs text-gray-700 dark:text-gray-200"
-                    />
-                    <span className="text-xs text-gray-400">→</span>
-                    <input
-                      type="date"
-                      value={customRangeTo}
-                      onChange={(e) => setCustomRangeTo(e.target.value)}
-                      className="h-7 px-2 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-slate-900 text-xs text-gray-700 dark:text-gray-200"
-                    />
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
-                <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                {accountsAnalytics.range ? (
-                  <span>
-                    {format(parseISO(accountsAnalytics.range.from), "MMM d, yyyy")} →{" "}
-                    {format(parseISO(accountsAnalytics.range.to), "MMM d, yyyy")}
-                  </span>
-                ) : (
-                  <span>Last 12 Months</span>
-                )}
-              </div>
-            </div>
-
-            {/* 2-Column Content: AR/AP Trend (2/3) + Expense Breakdown (1/3) */}
-            <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 items-stretch">
-              {/* Accounts Receivable & Payable Trend */}
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5, delay: 0.1 }}
-                className="xl:col-span-2 rounded-xl border border-gray-100 dark:border-gray-700/70 bg-white dark:bg-slate-900/40 p-4 flex flex-col"
-              >
-                <div className="flex items-center justify-between mb-3">
-                  <div>
-                    <h3 className="text-base font-semibold text-gray-800 dark:text-white">
-                      Accounts Receivable &amp; Payable Trend
-                    </h3>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      Receivable (money owed to you) vs Payable (money you owe)
-                    </p>
-                  </div>
-                  <DollarSign className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-500" />
+          <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 items-stretch">
+            {/* Left 2/3: AR & AP / P&L Trend / Cash Flow */}
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.5, delay: 0.1 }}
+              className="xl:col-span-2 bg-white dark:bg-slate-800/90 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-lg p-4 sm:p-5 flex flex-col"
+            >
+              {/* Card Heading + Chart Type Tabs */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base sm:text-lg font-semibold text-gray-800 dark:text-white">
+                    {accountsChartTab === "ar_ap"
+                      ? "Accounts Receivable & Payable Trend"
+                      : accountsChartTab === "pnl"
+                      ? "Revenue, Expenses & Net Profit Trend"
+                      : "Monthly Cash Inflow vs Cash Outflow"}
+                  </h3>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    {accountsChartTab === "ar_ap"
+                      ? "Receivable (money owed to you) vs Payable (money you owe)"
+                      : accountsChartTab === "pnl"
+                      ? "General ledger performance by period"
+                      : "Actual payment receipts vs disbursements by period"}
+                  </p>
                 </div>
-                <div className="flex-1 min-h-[260px]">
-                  <ResponsiveContainer width="100%" height={275}>
+
+                <div className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-900/70 p-1 self-start sm:self-auto shrink-0">
+                  {(
+                    [
+                      { key: "ar_ap", label: "AR & AP" },
+                      { key: "pnl", label: "P&L Trend" },
+                      { key: "cashflow", label: "Cash Flow" },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setAccountsChartTab(tab.key)}
+                      className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                        accountsChartTab === tab.key
+                          ? "bg-white dark:bg-slate-800 text-[#0057FF] shadow-xs"
+                          : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Range & Date Display Beneath Heading */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mt-3 mb-4 pb-3 border-b border-gray-100 dark:border-gray-700/70">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-medium text-gray-500 dark:text-gray-400 mr-1">
+                    Range
+                  </span>
+                  {(
+                    [
+                      { key: "1m", label: "1m" },
+                      { key: "3m", label: "3m" },
+                      { key: "6m", label: "6m" },
+                      { key: "1y", label: "1Y" },
+                      { key: "5y", label: "5Y" },
+                      { key: "custom", label: "Custom" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setAccountsRange(opt.key)}
+                      className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                        accountsRange === opt.key
+                          ? "bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs"
+                          : "bg-slate-50 dark:bg-slate-900/50 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700/60"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                  {accountsRange === "custom" && (
+                    <div className="flex flex-wrap items-center gap-1.5 ml-1">
+                      <input
+                        type="date"
+                        value={customRangeFrom}
+                        onChange={(e) => setCustomRangeFrom(e.target.value)}
+                        className="h-7 px-2 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-slate-900 text-xs text-gray-700 dark:text-gray-200"
+                      />
+                      <span className="text-xs text-gray-400">→</span>
+                      <input
+                        type="date"
+                        value={customRangeTo}
+                        onChange={(e) => setCustomRangeTo(e.target.value)}
+                        className="h-7 px-2 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-slate-900 text-xs text-gray-700 dark:text-gray-200"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 shrink-0">
+                  <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                  {accountsAnalytics.range ? (
+                    <span>
+                      {format(parseISO(accountsAnalytics.range.from), "MMM d, yyyy")} →{" "}
+                      {format(parseISO(accountsAnalytics.range.to), "MMM d, yyyy")}
+                    </span>
+                  ) : (
+                    <span>Last 12 Months</span>
+                  )}
+                </div>
+              </div>
+
+              {/* Active Trend Chart */}
+              <div className="flex-1 min-h-[260px]">
+                <ResponsiveContainer width="100%" height={275}>
+                  {accountsChartTab === "ar_ap" ? (
                     <AreaChart
                       data={
                         accountsAnalytics.monthlyAccountsData.length > 0
@@ -617,97 +660,200 @@ const DashboardPage = () => {
                         name="payable"
                       />
                     </AreaChart>
-                  </ResponsiveContainer>
-                </div>
-              </motion.div>
+                  ) : accountsChartTab === "pnl" ? (
+                    <ComposedChart
+                      data={accountsAnalytics.monthlyAccountsData}
+                      margin={{ top: 8, right: 12, left: 4, bottom: 4 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="#374151" opacity={0.1} />
+                      <XAxis dataKey="month" stroke="#6B7280" fontSize={11} />
+                      <YAxis
+                        stroke="#6B7280"
+                        fontSize={11}
+                        width={52}
+                        tickFormatter={formatAccountsTrendAxis}
+                        tickMargin={6}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "#1F2937",
+                          border: "none",
+                          borderRadius: "8px",
+                          color: "#F9FAFB",
+                          fontSize: "12px",
+                        }}
+                        formatter={(value: any) =>
+                          `${data.currency} ${Number(value).toLocaleString()}`
+                        }
+                      />
+                      <Legend wrapperStyle={{ fontSize: "12px" }} />
+                      <Bar
+                        dataKey="revenue"
+                        name="Revenue"
+                        fill="#0057FF"
+                        radius={[4, 4, 0, 0]}
+                      />
+                      <Bar
+                        dataKey="expenses"
+                        name="Expenses"
+                        fill="#F43F5E"
+                        radius={[4, 4, 0, 0]}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="netProfit"
+                        name="Net Profit"
+                        stroke="#10B981"
+                        strokeWidth={2.5}
+                        dot={{ r: 3 }}
+                      />
+                    </ComposedChart>
+                  ) : (
+                    <AreaChart
+                      data={accountsAnalytics.monthlyAccountsData}
+                      margin={{ top: 8, right: 12, left: 4, bottom: 4 }}
+                    >
+                      <defs>
+                        <linearGradient id="colorInflow" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#10B981" stopOpacity={0.75} />
+                          <stop offset="95%" stopColor="#10B981" stopOpacity={0.08} />
+                        </linearGradient>
+                        <linearGradient id="colorOutflow" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#F59E0B" stopOpacity={0.75} />
+                          <stop offset="95%" stopColor="#F59E0B" stopOpacity={0.08} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#374151" opacity={0.1} />
+                      <XAxis dataKey="month" stroke="#6B7280" fontSize={11} />
+                      <YAxis
+                        stroke="#6B7280"
+                        fontSize={11}
+                        width={52}
+                        tickFormatter={formatAccountsTrendAxis}
+                        tickMargin={6}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "#1F2937",
+                          border: "none",
+                          borderRadius: "8px",
+                          color: "#F9FAFB",
+                          fontSize: "12px",
+                        }}
+                        formatter={(value: any) =>
+                          `${data.currency} ${Number(value).toLocaleString()}`
+                        }
+                      />
+                      <Legend wrapperStyle={{ fontSize: "12px" }} />
+                      <Area
+                        type="monotone"
+                        dataKey="cashInflow"
+                        name="Cash Inflow"
+                        stroke="#10B981"
+                        strokeWidth={2.5}
+                        fill="url(#colorInflow)"
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="cashOutflow"
+                        name="Cash Outflow"
+                        stroke="#F59E0B"
+                        strokeWidth={2.5}
+                        fill="url(#colorOutflow)"
+                      />
+                    </AreaChart>
+                  )}
+                </ResponsiveContainer>
+              </div>
+            </motion.div>
 
-              {/* Expense Breakdown */}
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5, delay: 0.2 }}
-                className="xl:col-span-1 rounded-xl border border-gray-100 dark:border-gray-700/70 bg-white dark:bg-slate-900/40 p-4 flex flex-col"
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <div>
-                    <h3 className="text-base font-semibold text-gray-800 dark:text-white flex items-center gap-1.5">
-                      <PieChartIcon className="w-4 h-4 text-[#0057FF]" />
-                      Expense Breakdown
-                    </h3>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      Top operating expense accounts
-                    </p>
+            {/* Right 1/3: Expense Breakdown */}
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.5, delay: 0.2 }}
+              className="xl:col-span-1 bg-white dark:bg-slate-800/90 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-lg p-4 sm:p-5 flex flex-col"
+            >
+              <div className="mb-3">
+                <h3 className="text-base font-semibold text-gray-800 dark:text-white flex items-center gap-1.5">
+                  <PieChartIcon className="w-4 h-4 text-[#0057FF]" />
+                  Expense Breakdown
+                </h3>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  Top operating expense accounts
+                </p>
+              </div>
+
+              {accountsAnalyticsLoading ? (
+                <div className="flex-1 flex items-center justify-center min-h-[240px]">
+                  <div className="w-28 h-28 rounded-full border-4 border-slate-200 dark:border-slate-700 border-t-[#0057FF] animate-spin" />
+                </div>
+              ) : accountsAnalytics.expenseBreakdown.length === 0 ? (
+                <div className="flex-1 flex items-center justify-center text-xs text-gray-400 min-h-[240px]">
+                  No expense entries in selected range.
+                </div>
+              ) : (
+                <div className="flex-1 flex flex-col justify-between gap-3">
+                  <div className="h-[190px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <DirectPieChart>
+                        <DirectPie
+                          data={accountsAnalytics.expenseBreakdown.map((item, idx) => ({
+                            ...item,
+                            fill: EXPENSE_COLORS[idx % EXPENSE_COLORS.length],
+                          }))}
+                          dataKey="amount"
+                          nameKey="name"
+                          innerRadius={50}
+                          outerRadius={78}
+                          paddingAngle={2}
+                        >
+                          {accountsAnalytics.expenseBreakdown.map((_, idx) => (
+                            <DirectCell
+                              key={idx}
+                              fill={EXPENSE_COLORS[idx % EXPENSE_COLORS.length]}
+                            />
+                          ))}
+                        </DirectPie>
+                        <Tooltip
+                          formatter={(value: any) =>
+                            `${data.currency} ${Number(value).toLocaleString()}`
+                          }
+                        />
+                      </DirectPieChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <div className="space-y-2">
+                    {accountsAnalytics.expenseBreakdown.slice(0, 5).map((item, idx) => {
+                      const pct =
+                        accountsAnalytics.totalExpenses > 0
+                          ? (item.amount / accountsAnalytics.totalExpenses) * 100
+                          : 0;
+                      return (
+                        <div
+                          key={item.name}
+                          className="flex items-center justify-between gap-2 text-xs"
+                        >
+                          <span className="flex items-center gap-2 truncate text-gray-700 dark:text-gray-200 font-medium">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{
+                                backgroundColor:
+                                  EXPENSE_COLORS[idx % EXPENSE_COLORS.length],
+                              }}
+                            />
+                            <span className="truncate">{item.name}</span>
+                          </span>
+                          <span className="font-semibold text-gray-900 dark:text-white whitespace-nowrap">
+                            {formatCompactAmount(item.amount)} ({pct.toFixed(0)}%)
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
-
-                {accountsAnalyticsLoading ? (
-                  <div className="flex-1 flex items-center justify-center min-h-[240px]">
-                    <div className="w-28 h-28 rounded-full border-4 border-slate-200 dark:border-slate-700 border-t-[#0057FF] animate-spin" />
-                  </div>
-                ) : accountsAnalytics.expenseBreakdown.length === 0 ? (
-                  <div className="flex-1 flex items-center justify-center text-xs text-gray-400 min-h-[240px]">
-                    No expense entries in selected range.
-                  </div>
-                ) : (
-                  <div className="flex-1 flex flex-col justify-between gap-3">
-                    <div className="h-[175px] w-full">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <PieChart>
-                          <Pie
-                            data={accountsAnalytics.expenseBreakdown}
-                            dataKey="amount"
-                            nameKey="name"
-                            innerRadius={48}
-                            outerRadius={74}
-                            paddingAngle={2}
-                          >
-                            {accountsAnalytics.expenseBreakdown.map((_, idx) => (
-                              <Cell
-                                key={idx}
-                                fill={EXPENSE_COLORS[idx % EXPENSE_COLORS.length]}
-                              />
-                            ))}
-                          </Pie>
-                          <Tooltip
-                            formatter={(value: any) =>
-                              `${data.currency} ${Number(value).toLocaleString()}`
-                            }
-                          />
-                        </PieChart>
-                      </ResponsiveContainer>
-                    </div>
-                    <div className="space-y-2">
-                      {accountsAnalytics.expenseBreakdown.slice(0, 5).map((item, idx) => {
-                        const pct =
-                          accountsAnalytics.totalExpenses > 0
-                            ? (item.amount / accountsAnalytics.totalExpenses) * 100
-                            : 0;
-                        return (
-                          <div
-                            key={item.name}
-                            className="flex items-center justify-between gap-2 text-xs"
-                          >
-                            <span className="flex items-center gap-2 truncate text-gray-700 dark:text-gray-200 font-medium">
-                              <span
-                                className="w-2.5 h-2.5 rounded-full shrink-0"
-                                style={{
-                                  backgroundColor:
-                                    EXPENSE_COLORS[idx % EXPENSE_COLORS.length],
-                                }}
-                              />
-                              <span className="truncate">{item.name}</span>
-                            </span>
-                            <span className="font-semibold text-gray-900 dark:text-white whitespace-nowrap">
-                              {formatCompactAmount(item.amount)} ({pct.toFixed(0)}%)
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </motion.div>
-            </div>
+              )}
+            </motion.div>
           </div>
 
           {!hasFeature("analytics") ? (
