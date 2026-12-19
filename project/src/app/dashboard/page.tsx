@@ -869,22 +869,22 @@ const DashboardPage = () => {
           ) : null}
         </div>
 {/* Additional Charts */}
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 sm:gap-6 md:gap-8 mb-6 md:mb-8 items-stretch">
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-4 items-stretch">
           {/* Monthly Shipments vs Revenue */}
           <div className="relative overflow-hidden rounded-xl flex flex-col">
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, delay: 0.3 }}
-              className="bg-white dark:bg-slate-800 p-4 sm:p-6 rounded-xl sm:rounded-2xl shadow-lg border border-gray-200 dark:border-gray-700 flex flex-col h-full"
+              className="bg-white dark:bg-slate-800 p-3.5 sm:p-4 rounded-xl sm:rounded-2xl shadow-lg border border-gray-200 dark:border-gray-700 flex flex-col h-full"
             >
-              <div className="flex items-center justify-between mb-4 sm:mb-6">
+              <div className="flex items-center justify-between mb-3">
                 <h3 className="text-base sm:text-lg font-semibold text-gray-800 dark:text-white">
                   Shipments vs Revenue
                 </h3>
                 <BarChart3 className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-500" />
               </div>
-              <div className="flex-1 min-h-[300px]">
+              <div className="flex-1 min-h-[260px]">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={data.monthlyShipments} margin={{ top: 5, right: 10, left: -20, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#374151" opacity={0.1} />
@@ -926,9 +926,9 @@ const DashboardPage = () => {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, delay: 0.4 }}
-              className="bg-white dark:bg-slate-800 p-4 sm:p-6 rounded-xl sm:rounded-2xl shadow-lg border border-gray-200 dark:border-gray-700 flex flex-col h-full"
+              className="bg-white dark:bg-slate-800 p-3.5 sm:p-4 rounded-xl sm:rounded-2xl shadow-lg border border-gray-200 dark:border-gray-700 flex flex-col h-full"
             >
-              <div className="flex items-center justify-between mb-4 sm:mb-6">
+              <div className="flex items-center justify-between mb-3">
                 <h3 className="text-base sm:text-lg font-semibold text-gray-800 dark:text-white">
                   Shipments and Revenue by Country
                 </h3>
@@ -987,20 +987,20 @@ const DashboardPage = () => {
         )}
 
         {/* Top Customers Chart */}
-        <div className="mb-6 md:mb-8 relative overflow-hidden rounded-xl">
+        <div className="mb-4 relative overflow-hidden rounded-xl">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, delay: 0.6 }}
-            className="bg-white dark:bg-slate-800 p-4 sm:p-6 rounded-xl sm:rounded-2xl shadow-lg border border-gray-200 dark:border-gray-700"
+            className="bg-white dark:bg-slate-800 p-3.5 sm:p-4 rounded-xl sm:rounded-2xl shadow-lg border border-gray-200 dark:border-gray-700"
           >
-            <div className="flex items-center justify-between mb-4 sm:mb-6">
+            <div className="flex items-center justify-between mb-3">
               <h3 className="text-base sm:text-lg font-semibold text-gray-800 dark:text-white">
                 Top Customers
               </h3>
               <TrendingUp className="w-4 h-4 sm:w-5 sm:h-5 text-green-500" />
             </div>
-            <ResponsiveContainer width="100%" height={400} className="sm:h-[450px]">
+            <ResponsiveContainer width="100%" height={320} className="sm:h-[360px]">
               <BarChart data={data.topCustomers.slice(0, 25)} margin={{ top: 5, right: 30, left: 0, bottom: 70 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#374151" opacity={0.1} />
                 <XAxis 
@@ -1071,7 +1071,7 @@ const DashboardPage = () => {
                 <Line yAxisId="right" type="monotone" dataKey="avgOrderValue" stroke="#EF4444" strokeWidth={2} name="avgOrderValue" />
               </BarChart>
             </ResponsiveContainer>
-            <div className="mt-3 sm:mt-4 text-xs sm:text-sm text-gray-600 dark:text-gray-400 text-center font-medium">
+            <div className="mt-2 text-xs sm:text-sm text-gray-600 dark:text-gray-400 text-center font-medium">
               Shipments (bars), Total Spent (orange line), Avg Order Value (red line)
             </div>
           </motion.div>
@@ -1087,9 +1087,9 @@ const DashboardPage = () => {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, delay: 0.8 }}
-            className="bg-white dark:bg-slate-800 p-4 sm:p-6 rounded-xl sm:rounded-2xl shadow-lg border border-gray-200 dark:border-gray-700"
+            className="bg-white dark:bg-slate-800 p-3.5 sm:p-4 rounded-xl sm:rounded-2xl shadow-lg border border-gray-200 dark:border-gray-700"
           >
-            <div className="flex items-center justify-between mb-4 sm:mb-6">
+            <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 {/* Tab Navigation */}
                 <div className="flex bg-gray-100 dark:bg-gray-700 rounded-lg p-1">
@@ -1764,12 +1764,12 @@ const MetricCard = ({ title, value, change, icon, bgColor, iconColor, onClick, c
       initial={{ opacity: 0, scale: 0.95 }}
       animate={{ opacity: 1, scale: 1 }}
       transition={{ duration: 0.3 }}
-      className={`relative bg-white dark:bg-slate-800 p-4 sm:p-6 rounded-xl sm:rounded-2xl shadow-lg border border-gray-200 dark:border-gray-700 hover:shadow-xl transition-all duration-300 h-full flex flex-col justify-between ${onClick ? 'cursor-pointer hover:scale-105' : ''}`}
+      className={`relative bg-white dark:bg-slate-800 p-3.5 sm:p-4 rounded-xl sm:rounded-2xl shadow-lg border border-gray-200 dark:border-gray-700 hover:shadow-xl transition-all duration-300 h-full flex flex-col justify-between ${onClick ? 'cursor-pointer hover:scale-105' : ''}`}
       onClick={onClick}
     >
-      <div className="flex items-center mb-3 sm:mb-4 relative">
-        <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0">
-          <div className={`${bgColor} ${iconColor} p-2 sm:p-3 rounded-lg sm:rounded-xl shrink-0`}>{icon}</div>
+      <div className="flex items-center mb-2 relative">
+        <div className="flex items-center gap-3 flex-1 min-w-0">
+          <div className={`${bgColor} ${iconColor} p-2 sm:p-2.5 rounded-lg sm:rounded-xl shrink-0`}>{icon}</div>
           <div className="flex-1 min-w-0">
             <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-400 mb-1 pr-16 sm:pr-20 truncate">{title}</p>
             <h3 className={`${fontSizeClass} text-gray-900 dark:text-white whitespace-nowrap truncate`} title={valStr}>
@@ -1788,10 +1788,10 @@ const MetricCard = ({ title, value, change, icon, bgColor, iconColor, onClick, c
       </div>
       <div>
         {currentMonth !== undefined && (
-          <div className="mt-3 flex items-center justify-end gap-2">
-            <span className="text-sm text-gray-600 dark:text-gray-400 text-right max-w-[55%] sm:max-w-none">{footerLabel}</span>
-            <div className={`px-3 py-1.5 rounded-full ${getLightBgColor()} ${getTextColor()}`}>
-              <span className="text-sm font-semibold">
+          <div className="mt-2 flex items-center justify-end gap-2">
+            <span className="text-xs sm:text-sm text-gray-600 dark:text-gray-400 text-right max-w-[55%] sm:max-w-none">{footerLabel}</span>
+            <div className={`px-2.5 py-1 rounded-full ${getLightBgColor()} ${getTextColor()}`}>
+              <span className="text-xs sm:text-sm font-semibold">
                 {typeof currentMonth === 'number' ? currentMonth.toLocaleString() : currentMonth}
               </span>
             </div>
@@ -1813,7 +1813,7 @@ const PerformanceCard = ({ title, value, icon, color, bgColor }: {
     initial={{ opacity: 0, y: 20 }}
     animate={{ opacity: 1, y: 0 }}
     transition={{ duration: 0.3 }}
-    className={`${bgColor} p-4 sm:p-6 rounded-xl sm:rounded-2xl border border-transparent hover:shadow-lg transition-all duration-300`}
+    className={`${bgColor} p-3.5 sm:p-4 rounded-xl sm:rounded-2xl border border-transparent hover:shadow-lg transition-all duration-300`}
   >
     <div className="flex items-center gap-2 sm:gap-3">
       <div className={`${color} p-2 rounded-lg bg-white dark:bg-slate-700`}>{icon}</div>
