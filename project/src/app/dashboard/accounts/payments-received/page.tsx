@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { TablePagination, TablePageSize } from "@/components/TablePagination";
+import { cleanAllocationDescription, printReport } from "@/lib/reportPrint";
 
 type Payment = {
   id: number;
@@ -253,119 +254,23 @@ export default function PaymentsReceivedPage() {
   };
 
   const exportToPrint = async (data: any[], headers: string[], title: string) => {
-    let logoBase64 = '';
-    try {
-      const assetsResponse = await fetch('/api/assets/logo-footer');
-      if (assetsResponse.ok) {
-        const assets = await assetsResponse.json();
-        logoBase64 = assets.logo || '';
-      }
-    } catch (error) {
-      console.error('Error fetching assets:', error);
-    }
-
-    const printWindow = window.open('', '_blank');
-    if (printWindow) {
-      const tableHTML = `
-        <!DOCTYPE html>
-        <html>
-          <head>
-            <title>${title}</title>
-            <meta charset="utf-8">
-            <style>
-              * { box-sizing: border-box; }
-              html, body { 
-                font-family: Arial, sans-serif; 
-                margin: 0;
-                padding: 0;
-                -webkit-print-color-adjust: exact;
-                print-color-adjust: exact;
-              }
-              body {
-                padding: 20px;
-              }
-              .header-section {
-                display: flex;
-                justify-content: space-between;
-                align-items: flex-start;
-                margin-bottom: 30px;
-              }
-              .logo-section img {
-                width: 200px;
-                height: auto;
-              }
-              .report-title {
-                font-size: 20px;
-                font-weight: bold;
-                color: #333;
-                margin-bottom: 10px;
-              }
-              table { 
-                border-collapse: collapse; 
-                width: 100%; 
-                margin: 20px 0;
-              }
-              th { 
-                background-color: #4a5568;
-                color: white;
-                font-weight: 600;
-                padding: 10px 8px;
-                text-align: left;
-                border: 1px solid #2d3748;
-                font-size: 11px;
-              }
-              td { 
-                padding: 8px;
-                text-align: left;
-                border: 1px solid #e2e8f0;
-                font-size: 11px;
-              }
-              tbody tr:nth-child(even) {
-                background-color: #f7fafc;
-              }
-              .amount-cell {
-                text-align: right;
-              }
-              @media print {
-                @page {
-                  margin: 0.5in 0.25in;
-                  size: A4;
-                }
-              }
-            </style>
-          </head>
-          <body>
-            <div class="header-section">
-              <div class="logo-section">
-                ${logoBase64 ? `<img src="${logoBase64}" alt="Logo">` : ''}
-              </div>
-              <div>
-                <div class="report-title">${title}</div>
-                <div>Generated on: ${new Date().toLocaleDateString()}</div>
-              </div>
-            </div>
-            <table>
-              <thead>
-                <tr>
-                  ${headers.map(h => `<th>${h}</th>`).join('')}
-                </tr>
-              </thead>
-              <tbody>
-                ${data.map(row => `<tr>${row.map((cell: any, idx: number) => 
-                  `<td class="${idx >= 2 ? 'amount-cell' : ''}">${cell}</td>`
-                ).join('')}</tr>`).join('')}
-              </tbody>
-            </table>
-          </body>
-        </html>
-      `;
-      
-      printWindow.document.write(tableHTML);
-      printWindow.document.close();
-      setTimeout(() => {
-        printWindow.print();
-      }, 500);
-    }
+    await printReport({
+      title,
+      headers,
+      rows: data,
+      rightAlignColumns: [2],
+      summaryItems: [
+        { label: "Payments Count", value: filteredPayments.length },
+        {
+          label: "Total Received",
+          value: totalAmount.toLocaleString(undefined, {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          }),
+        },
+      ],
+      footerRow: ["", "Total", totalAmount.toLocaleString(), "", "", "", ""],
+    });
   };
 
   const exportToPDF = async (data: any[], headers: string[], title: string) => {
@@ -465,7 +370,7 @@ export default function PaymentsReceivedPage() {
       p.mode || "-",
       p.invoice || "-",
       p.reference || "-",
-      p.description || "-"
+      cleanAllocationDescription(p.description)
     ]);
     exportToExcel(data, headers, 'payments_received');
   };
@@ -479,7 +384,7 @@ export default function PaymentsReceivedPage() {
       p.mode || "-",
       p.invoice || "-",
       p.reference || "-",
-      p.description || "-"
+      cleanAllocationDescription(p.description)
     ]);
     await exportToPrint(data, headers, 'Payments Received Report');
   };
@@ -493,7 +398,7 @@ export default function PaymentsReceivedPage() {
       p.mode || "-",
       p.invoice || "-",
       p.reference || "-",
-      p.description || "-"
+      cleanAllocationDescription(p.description)
     ]);
     exportToPDF(data, headers, 'Payments Received Report');
   };
@@ -615,87 +520,86 @@ export default function PaymentsReceivedPage() {
       </div>
 
       {/* Payments Table */}
-      <Card className="shadow-xl rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
-        <CardHeader>
-          <CardTitle>Payments Received</CardTitle>
-        </CardHeader>
-        <CardContent>
+      <Card className="rounded-2xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs overflow-hidden min-w-0 w-full">
+        <CardContent className="p-0 overflow-x-auto min-w-0">
           {loading ? (
-            <div className="text-center py-10">Loading...</div>
+            <div className="text-center py-10 text-sm text-slate-500">Loading...</div>
           ) : filteredPayments.length === 0 ? (
-            <div className="text-center py-10 text-gray-600 dark:text-gray-400">
+            <div className="text-center py-10 text-sm text-slate-400">
               No payments received found.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="min-w-full table-auto">
-                <thead>
-                  <tr className="text-sm text-gray-500 dark:text-gray-300 border-b">
-                    <th className="px-4 py-2 text-left">
-                      <button
-                        onClick={() => handleSort("date")}
-                        className="flex items-center hover:text-gray-700 dark:hover:text-gray-200"
-                      >
-                        Date {getSortIcon("date")}
-                      </button>
-                    </th>
-                    <th className="px-4 py-2 text-left">
-                      <button
-                        onClick={() => handleSort("fromAccount")}
-                        className="flex items-center hover:text-gray-700 dark:hover:text-gray-200"
-                      >
-                        From {getSortIcon("fromAccount")}
-                      </button>
-                    </th>
-                    <th className="px-4 py-2 text-right">
-                      <button
-                        onClick={() => handleSort("amount")}
-                        className="flex items-center hover:text-gray-700 dark:hover:text-gray-200"
-                      >
-                        Amount {getSortIcon("amount")}
-                      </button>
-                    </th>
-                    <th className="px-4 py-2 text-left">
-                      <button
-                        onClick={() => handleSort("mode")}
-                        className="flex items-center hover:text-gray-700 dark:hover:text-gray-200"
-                      >
-                        Payment Mode {getSortIcon("mode")}
-                      </button>
-                    </th>
-                    <th className="px-4 py-2 text-left">Invoice</th>
-                    <th className="px-4 py-2 text-left">Reference</th>
-                    <th className="px-4 py-2 text-left">Description</th>
-                  </tr>
-                </thead>
-                <tbody className="text-sm text-gray-700 dark:text-gray-200">
-                  {paginatedPayments.map((payment) => (
-                    <tr key={payment.id} className="border-b hover:bg-gray-50 dark:hover:bg-gray-800">
-                      <td className="px-4 py-3">
-                        {format(parseISO(payment.date), "dd/MM/yyyy HH:mm")}
-                      </td>
-                      <td className="px-4 py-3 font-medium">{payment.fromAccount || "-"}</td>
-                      <td className="px-4 py-3 text-right font-medium text-green-600 dark:text-green-400">
-                        {payment.amount.toLocaleString()}
-                      </td>
-                      <td className="px-4 py-3">{payment.mode || "-"}</td>
-                      <td className="px-4 py-3">{payment.invoice || "-"}</td>
-                      <td className="px-4 py-3">{payment.reference || "-"}</td>
-                      <td className="px-4 py-3">{payment.description || "-"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr className="font-bold border-t-2">
-                    <td colSpan={2} className="px-4 py-3 text-right">Total:</td>
-                    <td className="px-4 py-3 text-right text-green-600 dark:text-green-400">
-                      {totalAmount.toLocaleString()}
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50 dark:bg-zinc-950 border-b border-blue-100 dark:border-zinc-800 text-slate-600 dark:text-slate-300">
+                <tr>
+                  <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
+                    <button
+                      onClick={() => handleSort("date")}
+                      className="inline-flex items-center gap-1 hover:text-[#0057FF] cursor-pointer"
+                    >
+                      <span>Date</span>
+                      {getSortIcon("date")}
+                    </button>
+                  </th>
+                  <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
+                    <button
+                      onClick={() => handleSort("fromAccount")}
+                      className="inline-flex items-center gap-1 hover:text-[#0057FF] cursor-pointer"
+                    >
+                      <span>From</span>
+                      {getSortIcon("fromAccount")}
+                    </button>
+                  </th>
+                  <th className="py-2.5 px-3 text-right font-bold whitespace-nowrap">
+                    <button
+                      onClick={() => handleSort("amount")}
+                      className="inline-flex items-center gap-1 hover:text-[#0057FF] cursor-pointer ml-auto"
+                    >
+                      <span>Amount</span>
+                      {getSortIcon("amount")}
+                    </button>
+                  </th>
+                  <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
+                    <button
+                      onClick={() => handleSort("mode")}
+                      className="inline-flex items-center gap-1 hover:text-[#0057FF] cursor-pointer"
+                    >
+                      <span>Payment Mode</span>
+                      {getSortIcon("mode")}
+                    </button>
+                  </th>
+                  <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">Invoice</th>
+                  <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">Reference</th>
+                  <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">Description</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-blue-100/70 dark:divide-zinc-800 text-xs text-slate-700 dark:text-slate-200">
+                {paginatedPayments.map((payment) => (
+                  <tr key={payment.id} className="hover:bg-[#F5F9FF]/70 dark:hover:bg-zinc-800/40 transition-colors">
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      {format(parseISO(payment.date), "dd/MM/yyyy HH:mm")}
                     </td>
-                    <td colSpan={4}></td>
+                    <td className="py-2.5 px-3 font-medium">{payment.fromAccount || "-"}</td>
+                    <td className="py-2.5 px-3 text-right font-medium text-green-600 dark:text-green-400 whitespace-nowrap">
+                      {payment.amount.toLocaleString()}
+                    </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">{payment.mode || "-"}</td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">{payment.invoice || "-"}</td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">{payment.reference || "-"}</td>
+                    <td className="py-2.5 px-3">{cleanAllocationDescription(payment.description)}</td>
                   </tr>
-                </tfoot>
-              </table>
-            </div>
+                ))}
+              </tbody>
+              <tfoot className="bg-slate-50/80 dark:bg-zinc-950/60 border-t border-blue-100 dark:border-zinc-800">
+                <tr className="font-bold text-xs text-slate-800 dark:text-slate-200">
+                  <td colSpan={2} className="py-2.5 px-3 text-right">Total:</td>
+                  <td className="py-2.5 px-3 text-right text-green-600 dark:text-green-400 whitespace-nowrap">
+                    {totalAmount.toLocaleString()}
+                  </td>
+                  <td colSpan={4}></td>
+                </tr>
+              </tfoot>
+            </table>
           )}
         </CardContent>
       </Card>

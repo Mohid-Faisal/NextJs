@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { TablePagination, TablePageSize } from "@/components/TablePagination";
+import { printReport } from "@/lib/reportPrint";
 
 type Vendor = {
   id: number;
@@ -171,119 +172,22 @@ export default function VendorBalancesPage() {
   };
 
   const exportToPrint = async (data: any[], headers: string[], title: string) => {
-    let logoBase64 = '';
-    try {
-      const assetsResponse = await fetch('/api/assets/logo-footer');
-      if (assetsResponse.ok) {
-        const assets = await assetsResponse.json();
-        logoBase64 = assets.logo || '';
-      }
-    } catch (error) {
-      console.error('Error fetching assets:', error);
-    }
-
-    const printWindow = window.open('', '_blank');
-    if (printWindow) {
-      const tableHTML = `
-        <!DOCTYPE html>
-        <html>
-          <head>
-            <title>${title}</title>
-            <meta charset="utf-8">
-            <style>
-              * { box-sizing: border-box; }
-              html, body { 
-                font-family: Arial, sans-serif; 
-                margin: 0;
-                padding: 0;
-                -webkit-print-color-adjust: exact;
-                print-color-adjust: exact;
-              }
-              body {
-                padding: 20px;
-              }
-              .header-section {
-                display: flex;
-                justify-content: space-between;
-                align-items: flex-start;
-                margin-bottom: 30px;
-              }
-              .logo-section img {
-                width: 200px;
-                height: auto;
-              }
-              .report-title {
-                font-size: 20px;
-                font-weight: bold;
-                color: #333;
-                margin-bottom: 10px;
-              }
-              table { 
-                border-collapse: collapse; 
-                width: 100%; 
-                margin: 20px 0;
-              }
-              th { 
-                background-color: #4a5568;
-                color: white;
-                font-weight: 600;
-                padding: 10px 8px;
-                text-align: left;
-                border: 1px solid #2d3748;
-                font-size: 11px;
-              }
-              td { 
-                padding: 8px;
-                text-align: left;
-                border: 1px solid #e2e8f0;
-                font-size: 11px;
-              }
-              tbody tr:nth-child(even) {
-                background-color: #f7fafc;
-              }
-              .amount-cell {
-                text-align: right;
-              }
-              @media print {
-                @page {
-                  margin: 0.5in 0.25in;
-                  size: A4;
-                }
-              }
-            </style>
-          </head>
-          <body>
-            <div class="header-section">
-              <div class="logo-section">
-                ${logoBase64 ? `<img src="${logoBase64}" alt="Logo">` : ''}
-              </div>
-              <div>
-                <div class="report-title">${title}</div>
-                <div>Generated on: ${new Date().toLocaleDateString()}</div>
-              </div>
-            </div>
-            <table>
-              <thead>
-                <tr>
-                  ${headers.map(h => `<th>${h}</th>`).join('')}
-                </tr>
-              </thead>
-              <tbody>
-                ${data.map(row => `<tr>${row.map((cell: any, idx: number) => 
-                  `<td class="${idx >= 3 ? 'amount-cell' : ''}">${cell}</td>`
-                ).join('')}</tr>`).join('')}
-              </tbody>
-            </table>
-          </body>
-        </html>
-      `;
-      
-      printWindow.document.write(tableHTML);
-      printWindow.document.close();
-      setTimeout(() => {
-        printWindow.print();
-      }, 500);
-    }
+    await printReport({
+      title,
+      headers,
+      rows: data,
+      rightAlignColumns: [3, 4],
+      summaryItems: [
+        { label: "Total Vendors", value: filteredVendors.length },
+        {
+          label: "Total Balance",
+          value: totalBalance.toLocaleString(undefined, {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          }),
+        },
+      ],
+    });
   };
 
   const exportToPDF = async (data: any[], headers: string[], title: string) => {
@@ -492,87 +396,86 @@ export default function VendorBalancesPage() {
       </div>
 
       {/* Vendors Table */}
-      <Card className="shadow-xl rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
-        <CardHeader>
-          <CardTitle>Vendor Balances</CardTitle>
-        </CardHeader>
-        <CardContent>
+      <Card className="rounded-2xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs overflow-hidden min-w-0 w-full">
+        <CardContent className="p-0 overflow-x-auto min-w-0">
           {loading ? (
-            <div className="text-center py-10">Loading...</div>
+            <div className="text-center py-10 text-sm text-slate-500">Loading...</div>
           ) : filteredVendors.length === 0 ? (
-            <div className="text-center py-10 text-gray-600 dark:text-gray-400">
+            <div className="text-center py-10 text-sm text-slate-400">
               No vendors found.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="min-w-full table-auto">
-                <thead>
-                  <tr className="text-sm text-gray-500 dark:text-gray-300 border-b">
-                    <th className="px-4 py-2 text-left">
-                      <button
-                        onClick={() => handleSort("id")}
-                        className="flex items-center hover:text-gray-700 dark:hover:text-gray-200"
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50 dark:bg-zinc-950 border-b border-blue-100 dark:border-zinc-800 text-slate-600 dark:text-slate-300">
+                <tr>
+                  <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
+                    <button
+                      onClick={() => handleSort("id")}
+                      className="inline-flex items-center gap-1 hover:text-[#0057FF] cursor-pointer"
+                    >
+                      <span>Vendor ID</span>
+                      {getSortIcon("id")}
+                    </button>
+                  </th>
+                  <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
+                    <button
+                      onClick={() => handleSort("companyName")}
+                      className="inline-flex items-center gap-1 hover:text-[#0057FF] cursor-pointer"
+                    >
+                      <span>Company Name</span>
+                      {getSortIcon("companyName")}
+                    </button>
+                  </th>
+                  <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">Contact Person</th>
+                  <th className="py-2.5 px-3 text-right font-bold whitespace-nowrap">
+                    <button
+                      onClick={() => handleSort("balance")}
+                      className="inline-flex items-center gap-1 hover:text-[#0057FF] cursor-pointer ml-auto"
+                    >
+                      <span>Balance</span>
+                      {getSortIcon("balance")}
+                    </button>
+                  </th>
+                  <th className="py-2.5 px-3 text-right font-bold whitespace-nowrap">Credit Limit</th>
+                  <th className="py-2.5 px-3 text-center font-bold whitespace-nowrap">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-blue-100/70 dark:divide-zinc-800 text-xs text-slate-700 dark:text-slate-200">
+                {paginatedVendors.map((vendor) => (
+                  <tr key={vendor.id} className="hover:bg-[#F5F9FF]/70 dark:hover:bg-zinc-800/40 transition-colors">
+                    <td className="py-2.5 px-3 whitespace-nowrap">{vendor.id}</td>
+                    <td className="py-2.5 px-3 font-medium">{vendor.CompanyName}</td>
+                    <td className="py-2.5 px-3">{vendor.PersonName || "-"}</td>
+                    <td className="py-2.5 px-3 text-right font-medium whitespace-nowrap">
+                      <span
+                        className={
+                          vendor.currentBalance > 0
+                            ? "text-red-600 dark:text-red-400"
+                            : vendor.currentBalance < 0
+                            ? "text-green-600 dark:text-green-400"
+                            : "text-slate-600 dark:text-slate-400"
+                        }
                       >
-                        Vendor ID {getSortIcon("id")}
-                      </button>
-                    </th>
-                    <th className="px-4 py-2 text-left">
-                      <button
-                        onClick={() => handleSort("companyName")}
-                        className="flex items-center hover:text-gray-700 dark:hover:text-gray-200"
+                        {vendor.currentBalance.toLocaleString()}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                      {vendor.creditLimit.toLocaleString()}
+                    </td>
+                    <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 text-xs"
+                        onClick={() => router.push(`/dashboard/accounts/transactions/vendor/${vendor.id}`)}
                       >
-                        Company Name {getSortIcon("companyName")}
-                      </button>
-                    </th>
-                    <th className="px-4 py-2 text-left">Contact Person</th>
-                    <th className="px-4 py-2 text-right">
-                      <button
-                        onClick={() => handleSort("balance")}
-                        className="flex items-center hover:text-gray-700 dark:hover:text-gray-200"
-                      >
-                        Balance {getSortIcon("balance")}
-                      </button>
-                    </th>
-                    <th className="px-4 py-2 text-right">Credit Limit</th>
-                    <th className="px-4 py-2 text-center">Actions</th>
+                        View Transactions
+                      </Button>
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="text-sm text-gray-700 dark:text-gray-200">
-                  {paginatedVendors.map((vendor) => (
-                    <tr key={vendor.id} className="border-b hover:bg-gray-50 dark:hover:bg-gray-800">
-                      <td className="px-4 py-3">{vendor.id}</td>
-                      <td className="px-4 py-3 font-medium">{vendor.CompanyName}</td>
-                      <td className="px-4 py-3">{vendor.PersonName || "-"}</td>
-                      <td className="px-4 py-3 text-right font-medium">
-                        <span
-                          className={
-                            vendor.currentBalance > 0
-                              ? "text-red-600 dark:text-red-400"
-                              : vendor.currentBalance < 0
-                              ? "text-green-600 dark:text-green-400"
-                              : "text-gray-600 dark:text-gray-400"
-                          }
-                        >
-                          {vendor.currentBalance.toLocaleString()}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        {vendor.creditLimit.toLocaleString()}
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => router.push(`/dashboard/accounts/transactions/vendor/${vendor.id}`)}
-                        >
-                          View Transactions
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </table>
           )}
         </CardContent>
       </Card>
