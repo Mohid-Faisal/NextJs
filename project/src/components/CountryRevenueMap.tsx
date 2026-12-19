@@ -224,8 +224,8 @@ export default function CountryRevenueMap({ data, onHoverCountry, onClickCountry
         <svg
           viewBox={`0 0 ${BASE_WIDTH} ${BASE_HEIGHT}`}
           preserveAspectRatio="xMidYMid meet"
-          className="w-full h-full min-h-[360px] sm:min-h-[400px]"
-          style={{ maxHeight: 500 }}
+          className="w-full h-full min-h-[240px] sm:min-h-[270px]"
+          style={{ maxHeight: 320 }}
         >
           <g transform={`translate(${tx}, ${ty}) scale(${zoom}) translate(${-BASE_WIDTH / 2}, ${-BASE_HEIGHT / 2})`}>
             {features.map((f) => {
