@@ -884,7 +884,7 @@ const DashboardPage = () => {
                 </h3>
                 <BarChart3 className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-500" />
               </div>
-              <div className="flex-1 min-h-[260px]">
+              <div className="flex-1 min-h-[360px] sm:min-h-[400px]">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={data.monthlyShipments} margin={{ top: 5, right: 10, left: -20, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#374151" opacity={0.1} />
@@ -935,7 +935,7 @@ const DashboardPage = () => {
                 <DollarSign className="w-4 h-4 sm:w-5 sm:h-5 text-green-500" />
               </div>
               {data.revenueByDestination && data.revenueByDestination.length > 0 && data.revenueByDestination[0].destination !== "No Data" && (data.revenueByDestination.some(d => d.revenue > 0) || data.revenueByDestination.some(d => d.shipments > 0)) ? (
-                <div className="space-y-3">
+                <div className="flex-1 flex flex-col min-h-[360px] sm:min-h-[400px]">
                   <CountryRevenueMap
                     data={data.revenueByDestination
                       .filter(d => d.destination && d.destination !== "No Data")}

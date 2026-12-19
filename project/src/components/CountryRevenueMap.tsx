@@ -211,9 +211,9 @@ export default function CountryRevenueMap({ data, onHoverCountry, onClickCountry
   const ty = BASE_HEIGHT / 2 + pan.y / (containerRef.current?.clientHeight || 1) * BASE_HEIGHT;
 
   return (
-    <div className="relative select-none" ref={containerRef}>
+    <div className="relative select-none flex-1 flex flex-col h-full" ref={containerRef}>
       <div
-        className="overflow-hidden rounded-lg border border-gray-200 dark:border-gray-700"
+        className="overflow-hidden rounded-lg border border-gray-200 dark:border-gray-700 flex-1 flex items-center justify-center bg-slate-50/40 dark:bg-slate-900/30"
         style={{ cursor: dragging ? "grabbing" : "grab" }}
         onWheel={handleWheel}
         onPointerDown={handlePointerDown}
@@ -223,8 +223,9 @@ export default function CountryRevenueMap({ data, onHoverCountry, onClickCountry
       >
         <svg
           viewBox={`0 0 ${BASE_WIDTH} ${BASE_HEIGHT}`}
-          className="w-full h-auto"
-          style={{ maxHeight: 460 }}
+          preserveAspectRatio="xMidYMid meet"
+          className="w-full h-full min-h-[360px] sm:min-h-[400px]"
+          style={{ maxHeight: 500 }}
         >
           <g transform={`translate(${tx}, ${ty}) scale(${zoom}) translate(${-BASE_WIDTH / 2}, ${-BASE_HEIGHT / 2})`}>
             {features.map((f) => {
