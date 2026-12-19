@@ -423,8 +423,8 @@ export default function VendorPaymentsPage() {
   };
 
   return (
-    <div className="w-full min-h-full p-4 sm:p-6 lg:p-8 xl:p-10 bg-white dark:bg-zinc-900">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
+    <div className="w-full min-h-full p-3 sm:p-4 lg:p-5 bg-white dark:bg-zinc-900">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-3.5 gap-3">
         <div>
           <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white flex items-center gap-3">
             <Coins className="w-8 sm:w-10 h-8 sm:h-10 text-blue-600" />
@@ -460,7 +460,7 @@ export default function VendorPaymentsPage() {
       </div>
 
       {/* Filters */}
-      <div className="mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
+      <div className="mb-3.5 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-3">
         {/* Left side - Search bar */}
         <div className="relative w-full max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4.5 h-4.5" />

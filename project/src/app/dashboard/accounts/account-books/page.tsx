@@ -399,8 +399,8 @@ export default function AccountBooksPage() {
 
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 xl:p-10 w-full bg-white dark:bg-zinc-900 transition-all duration-300 ease-in-out ml-0 lg:ml-0">
-      <div className="mb-4 sm:mb-6">
+    <div className="p-3 sm:p-4 lg:p-5 w-full bg-white dark:bg-zinc-900 transition-all duration-300 ease-in-out ml-0 lg:ml-0">
+      <div className="mb-3">
         <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white mb-2">
           Account Books
         </h1>
@@ -411,7 +411,7 @@ export default function AccountBooksPage() {
 
       <div className="grid grid-cols-1 xl:grid-cols-4 gap-4 sm:gap-6">
         {/* Filters */}
-        <Card className="xl:col-span-1 shadow-xl rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
+        <Card className="xl:col-span-1 rounded-2xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs">
           <CardHeader>
             <CardTitle className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white flex items-center">
               <Filter className="w-5 h-5 mr-2" />
@@ -492,7 +492,7 @@ export default function AccountBooksPage() {
         </Card>
 
         {/* Entries List */}
-        <Card className="xl:col-span-3 shadow-xl rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
+        <Card className="xl:col-span-3 rounded-2xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs">
           <CardHeader>
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sm:gap-0">
               <CardTitle className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white">
@@ -592,7 +592,7 @@ export default function AccountBooksPage() {
               )}
             </div>
           </CardHeader>
-          <CardContent className="p-3 sm:p-4 lg:p-6">
+          <CardContent className="p-3 sm:p-4">
             <div className="mb-4">
               <div className="relative">
                 <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />

@@ -448,12 +448,12 @@ export default function IncomeRevenuePage() {
   };
 
   return (
-    <div className="w-full min-h-full p-4 sm:p-6 lg:p-8 xl:p-10 bg-white dark:bg-zinc-900">
-      <div className="mb-4 sm:mb-6">
+    <div className="w-full min-h-full p-3 sm:p-4 lg:p-5 bg-white dark:bg-zinc-900">
+      <div className="mb-3">
         <Button
           variant="outline"
           onClick={() => router.back()}
-          className="mb-4"
+          className="mb-2.5 h-8 text-xs"
         >
           <ArrowLeft className="w-4 h-4 mr-2" />
           Back
@@ -475,15 +475,15 @@ export default function IncomeRevenuePage() {
 
       <div className="w-full">
         {/* Invoice Selection */}
-        <Card className="shadow-xl rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 mb-4 sm:mb-6">
-          <CardHeader>
+        <Card className="rounded-2xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs mb-3">
+          <CardHeader className="p-3.5 sm:p-4 pb-2">
             <CardTitle className="flex items-center gap-2">
               <Search className="w-5 h-5" />
               Select Customer Invoice
             </CardTitle>
           </CardHeader>
-          <CardContent>
-            <div className="mb-4 flex items-end gap-3">
+          <CardContent className="p-3.5 sm:p-4 pt-0">
+            <div className="mb-3 flex items-end gap-3">
               <div className="flex-1 min-w-0">
                 <Input
                   placeholder="Search invoices by number, tracking, or customer..."

@@ -312,7 +312,7 @@ export default function FinancialSummaryPage() {
   };
 
   return (
-    <div className="w-full min-h-full p-4 sm:p-6 lg:p-8 bg-slate-50/50 dark:bg-zinc-950 space-y-6">
+    <div className="w-full min-h-full p-3 sm:p-4 lg:p-5 bg-slate-50/50 dark:bg-zinc-950 space-y-4">
       {/* Executive Header */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 bg-white dark:bg-zinc-900 border border-blue-200/80 dark:border-zinc-800 rounded-2xl p-5 shadow-xs">
         <div className="space-y-1">

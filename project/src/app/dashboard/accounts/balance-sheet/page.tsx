@@ -416,9 +416,9 @@ export default function BalanceSheetPage() {
   const isBalanced = Math.abs(balanceSheetData.assets.total - balanceSheetData.totalLiabilitiesAndEquity) <= 0.01;
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 xl:p-10 w-full bg-white dark:bg-zinc-900 transition-all duration-300 ease-in-out ml-0 lg:ml-0">
+    <div className="p-3 sm:p-4 lg:p-5 w-full bg-white dark:bg-zinc-900 transition-all duration-300 ease-in-out ml-0 lg:ml-0">
       {/* Header */}
-      <div className="mb-4 sm:mb-6">
+      <div className="mb-3">
         <div className="flex flex-col lg:flex-row justify-between items-start gap-4">
           <div>
             <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white mb-2 flex items-center gap-3">
@@ -490,14 +490,14 @@ export default function BalanceSheetPage() {
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 sm:gap-8 items-start">
           {/* ASSETS COLUMN */}
-          <Card className="shadow-xl rounded-2xl border border-gray-200 dark:border-gray-700">
+          <Card className="rounded-2xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs">
             <CardHeader className="bg-green-50 dark:bg-green-900/20 border-b border-green-100 dark:border-green-800/30">
               <CardTitle className="text-lg sm:text-xl lg:text-2xl font-bold text-green-800 dark:text-green-200 flex items-center">
                 <TrendingUp className="w-5 h-5 sm:w-6 sm:h-6 mr-2" />
                 Assets
               </CardTitle>
             </CardHeader>
-            <CardContent className="p-4 sm:p-6 space-y-6">
+            <CardContent className="p-3 sm:p-4 space-y-4">
               {renderSection("Current Assets", balanceSheetData.assets.current, 
                 balanceSheetData.assets.current.reduce((sum, acc) => sum + acc.balance, 0), 
                 "text-green-600")}
@@ -516,13 +516,13 @@ export default function BalanceSheetPage() {
           </Card>
 
           {/* LIABILITIES & EQUITY COLUMN */}
-          <Card className="shadow-xl rounded-2xl border border-gray-200 dark:border-gray-700">
+          <Card className="rounded-2xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs">
             <CardHeader className="bg-blue-50 dark:bg-blue-900/20 border-b border-blue-100 dark:border-blue-800/30">
               <CardTitle className="text-lg sm:text-xl lg:text-2xl font-bold text-blue-900 dark:text-blue-200">
                 Liabilities & Equity
               </CardTitle>
             </CardHeader>
-            <CardContent className="p-4 sm:p-6 space-y-6">
+            <CardContent className="p-3 sm:p-4 space-y-4">
               {/* Liabilities Section */}
               <div className="space-y-4 pb-4 border-b border-gray-200 dark:border-gray-700">
                 <h3 className="text-base font-bold text-red-800 dark:text-red-300 uppercase tracking-wide border-b pb-1 border-red-100 dark:border-red-900/30">
@@ -578,13 +578,13 @@ export default function BalanceSheetPage() {
 
       {/* Summary Card */}
       {!loading && (
-        <Card className="mt-4 sm:mt-8 shadow-xl rounded-2xl border border-gray-200 dark:border-gray-700">
-          <CardHeader className="bg-gray-50 dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
+        <Card className="mt-4 rounded-2xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs">
+          <CardHeader className="bg-slate-50 dark:bg-zinc-950 border-b border-blue-100 dark:border-zinc-800">
             <CardTitle className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white">
               Financial Balance Summary
             </CardTitle>
           </CardHeader>
-          <CardContent className="p-4 sm:p-6">
+          <CardContent className="p-3 sm:p-4">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
               <div className="text-center p-3 bg-green-50 dark:bg-green-900/10 rounded-xl">
                 <div className="text-xs sm:text-sm text-gray-600 dark:text-gray-400">Total Assets</div>

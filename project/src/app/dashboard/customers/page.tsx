@@ -715,8 +715,8 @@ export default function CustomersPage() {
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 xl:p-10 w-full bg-white dark:bg-zinc-900 transition-all duration-300 ease-in-out ml-0 lg:ml-0">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 sm:mb-6 gap-4">
+    <div className="p-3 sm:p-4 lg:p-5 w-full bg-white dark:bg-zinc-900 transition-all duration-300 ease-in-out ml-0 lg:ml-0">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-3 gap-3">
         <div>
           <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white flex items-center gap-3">
             <Users className="w-8 sm:w-10 h-8 sm:h-10 text-blue-600" />
@@ -816,7 +816,7 @@ export default function CustomersPage() {
       </div>
 
       {/* Filters and Actions Toolbar */}
-      <div className="mb-4 sm:mb-6 flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-2.5">
+      <div className="mb-3 flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-2.5">
         {/* Left side - Search bar */}
         <div className="relative w-full xl:max-w-xs">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />

@@ -285,7 +285,7 @@ const ChartOfAccountsPage = () => {
     <motion.div
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
-      className="p-4 sm:p-6 lg:p-8 xl:p-10 w-full bg-white dark:bg-zinc-900 transition-all duration-300 ease-in-out ml-0 lg:ml-0"
+      className="p-3 sm:p-4 lg:p-5 w-full bg-white dark:bg-zinc-900 transition-all duration-300 ease-in-out ml-0 lg:ml-0"
     >
       {/* Header */}
       <div className="mb-4 sm:mb-8">
@@ -314,8 +314,8 @@ const ChartOfAccountsPage = () => {
       </div>
 
       {/* Filters */}
-      <Card className="mb-4 sm:mb-6">
-        <CardContent className="p-3 sm:p-4 lg:p-6">
+      <Card className="mb-3 rounded-2xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs">
+        <CardContent className="p-3 sm:p-4">
           <div className="flex flex-col lg:flex-row gap-3 sm:gap-4 items-start lg:items-center">
             {/* Search */}
             <div className="flex w-full max-w-sm">
@@ -388,55 +388,52 @@ const ChartOfAccountsPage = () => {
       </Card>
 
       {/* Accounts Table */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg sm:text-xl">Chart of Accounts ({total} accounts)</CardTitle>
-        </CardHeader>
-        <CardContent className="p-3 sm:p-4 lg:p-6">
+      <Card className="rounded-2xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs overflow-hidden min-w-0 w-full">
+        <CardContent className="p-0 overflow-x-auto min-w-0">
           {loading ? (
-            <div className="text-center py-8">Loading...</div>
+            <div className="text-center py-8 text-sm text-slate-500">Loading...</div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full border-separate border-spacing-y-2 sm:border-spacing-y-4">
-                <thead>
-                  <tr className="border-b text-xs sm:text-sm">
-                    <th className="text-left p-2 sm:p-3 font-medium">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 dark:bg-zinc-950 border-b border-blue-100 dark:border-zinc-800 text-slate-600 dark:text-slate-300">
+                  <tr>
+                    <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
                       <span className="hidden sm:inline">Code</span>
                       <span className="sm:hidden">Code</span>
                     </th>
-                    <th className="text-left p-2 sm:p-3 font-medium">
+                    <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
                       <span className="hidden sm:inline">Account Name</span>
                       <span className="sm:hidden">Name</span>
                     </th>
-                    <th className="text-left p-2 sm:p-3 font-medium">
+                    <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
                       <span className="hidden sm:inline">Category</span>
                       <span className="sm:hidden">Cat</span>
                     </th>
-                    <th className="text-left p-2 sm:p-3 font-medium">
+                    <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
                       <span className="hidden sm:inline">Type</span>
                       <span className="sm:hidden">Type</span>
                     </th>
-                    <th className="text-left p-2 sm:p-3 font-medium">
+                    <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
                       <span className="hidden sm:inline">Debit Rule</span>
                       <span className="sm:hidden">Debit</span>
                     </th>
-                    <th className="text-left p-2 sm:p-3 font-medium">
+                    <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
                       <span className="hidden sm:inline">Credit Rule</span>
                       <span className="sm:hidden">Credit</span>
                     </th>
-                    <th className="text-left p-2 sm:p-3 font-medium">
+                    <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
                       <span className="hidden sm:inline">Status</span>
                       <span className="sm:hidden">Status</span>
                     </th>
-                    <th className="text-right p-2 sm:p-3 font-medium">
+                    <th className="py-2.5 px-3 text-right font-bold whitespace-nowrap">
                       <span className="hidden sm:inline">Actions</span>
                       <span className="sm:hidden">Actions</span>
                     </th>
                   </tr>
                 </thead>
-                <tbody className="text-xs sm:text-sm">
+                <tbody className="divide-y divide-blue-100/70 dark:divide-zinc-800 text-xs text-slate-700 dark:text-slate-200">
                   {accounts.map((account) => (
-                    <tr key={account.id} className="border-b hover:bg-gray-50 dark:hover:bg-gray-800">
+                    <tr key={account.id} className="hover:bg-[#F5F9FF]/70 dark:hover:bg-zinc-800/40 transition-colors">
                       <td className="p-2 sm:p-3 font-mono">{account.code}</td>
                       <td className="p-2 sm:p-3">
                         <span className="hidden sm:inline">{account.accountName}</span>

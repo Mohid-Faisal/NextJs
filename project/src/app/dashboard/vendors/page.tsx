@@ -385,8 +385,8 @@ export default function VendorsPage() {
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 xl:p-10 w-full bg-white dark:bg-zinc-900 transition-all duration-300 ease-in-out ml-0 lg:ml-0">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 sm:mb-6 gap-4">
+    <div className="p-3 sm:p-4 lg:p-5 w-full bg-white dark:bg-zinc-900 transition-all duration-300 ease-in-out ml-0 lg:ml-0">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-3 gap-3">
         <div>
           <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white flex items-center gap-3">
             <Briefcase className="w-8 sm:w-10 h-8 sm:h-10 text-blue-600" />
@@ -412,7 +412,7 @@ export default function VendorsPage() {
       </div>
 
       {/* Filters and Actions Toolbar */}
-      <div className="mb-4 sm:mb-6 flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-2.5">
+      <div className="mb-3 flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-2.5">
         {/* Left side - Search bar */}
         <div className="relative w-full xl:max-w-xs">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
@@ -496,14 +496,14 @@ export default function VendorsPage() {
       </div>        
 
       {/* Vendors Table */}
-      <Card className="shadow-xl rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
-        <CardContent className="p-3 sm:p-4 lg:p-6 overflow-x-auto">
+      <Card className="rounded-2xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs overflow-hidden min-w-0 w-full">
+        <CardContent className="p-0 overflow-x-auto min-w-0">
           {vendors.length === 0 ? (
-            <p className="text-gray-600 dark:text-gray-400 text-center py-10 text-lg">No vendors found.</p>
+            <p className="text-slate-400 text-center py-10 text-sm">No vendors found.</p>
           ) : (
-            <table className="min-w-full table-auto border-separate border-spacing-y-2 sm:border-spacing-y-4">
-              <thead>
-                <tr className="text-xs sm:text-sm text-gray-500 dark:text-gray-300">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50 dark:bg-zinc-950 border-b border-blue-100 dark:border-zinc-800 text-slate-600 dark:text-slate-300">
+                <tr>
                   {visibleColumns.id !== false && (
                     <th className="px-2 sm:px-3 lg:px-4 py-2 text-left">
                       <button
@@ -597,15 +597,15 @@ export default function VendorsPage() {
                 </tr>
               </thead>
               <AnimatePresence>
-                <tbody className="text-xs sm:text-sm text-gray-700 dark:text-gray-200 font-light">
+                <tbody className="divide-y divide-blue-100/70 dark:divide-zinc-800 text-xs text-slate-700 dark:text-slate-200">
                   {vendors.map((vendor) => (
                     <motion.tr
                       key={vendor.id}
-                      className="bg-white dark:bg-gray-800 rounded-lg shadow-sm hover:shadow-md transition-shadow duration-300"
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -10 }}
-                      transition={{ duration: 0.3 }}
+                      className="hover:bg-[#F5F9FF]/70 dark:hover:bg-zinc-800/40 transition-colors"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 0.2 }}
                     >
                       {visibleColumns.id !== false && (
                         <td className="px-2 sm:px-3 lg:px-4 py-2 sm:py-3 font-medium">{vendor.id}</td>

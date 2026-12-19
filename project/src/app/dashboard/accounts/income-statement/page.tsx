@@ -770,8 +770,8 @@ export default function IncomeStatementPage() {
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 xl:p-10 w-full bg-white dark:bg-zinc-900 transition-all duration-300 ease-in-out ml-0 lg:ml-0">
-      <div className="mb-4 sm:mb-6">
+    <div className="p-3 sm:p-4 lg:p-5 w-full bg-white dark:bg-zinc-900 transition-all duration-300 ease-in-out ml-0 lg:ml-0">
+      <div className="mb-3">
         <div className="flex flex-col lg:flex-row justify-between items-start gap-4">
           <div>
             <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white mb-2">
@@ -897,60 +897,60 @@ export default function IncomeStatementPage() {
       ) : (
         <div className="space-y-4 sm:space-y-8">
           {/* Revenues */}
-          <Card className="shadow-xl rounded-2xl border border-gray-200 dark:border-gray-700">
+          <Card className="rounded-2xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs overflow-hidden">
             <CardHeader className="bg-green-50 dark:bg-green-900/20">
               <CardTitle className="text-lg sm:text-xl lg:text-2xl font-bold text-green-800 dark:text-green-200 flex items-center">
                 <TrendingUp className="w-5 h-5 sm:w-6 sm:h-6 mr-2" />
                 Revenues
               </CardTitle>
             </CardHeader>
-            <CardContent className="p-3 sm:p-4 lg:p-6">
+            <CardContent className="p-3 sm:p-4">
               {renderSection("Revenues", incomeStatementData.revenues, incomeStatementData.totalRevenue, 
                 "text-green-600", <TrendingUp className="w-5 h-5 text-green-600" />)}
             </CardContent>
           </Card>
 
           {/* Expenses */}
-          <Card className="shadow-xl rounded-2xl border border-gray-200 dark:border-gray-700">
+          <Card className="rounded-2xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs overflow-hidden">
             <CardHeader className="bg-red-50 dark:bg-red-900/20">
               <CardTitle className="text-lg sm:text-xl lg:text-2xl font-bold text-red-800 dark:text-red-200 flex items-center">
                 <TrendingDown className="w-5 h-5 sm:w-6 sm:h-6 mr-2" />
                 Expenses
               </CardTitle>
             </CardHeader>
-            <CardContent className="p-3 sm:p-4 lg:p-6">
+            <CardContent className="p-3 sm:p-4">
               {renderSection("Expenses", incomeStatementData.expenses, incomeStatementData.totalExpenses, 
                 "text-red-600", <TrendingDown className="w-5 h-5 text-red-600" />)}
             </CardContent>
           </Card>
 
           {/* Net Income */}
-          <Card className="shadow-xl rounded-2xl border border-gray-200 dark:border-gray-700">
+          <Card className="rounded-2xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs overflow-hidden">
             <CardHeader className={`${incomeStatementData.netIncome >= 0 ? 'bg-blue-50 dark:bg-blue-900/20' : 'bg-orange-50 dark:bg-orange-900/20'}`}>
               <CardTitle className={`text-lg sm:text-xl lg:text-2xl font-bold flex items-center ${incomeStatementData.netIncome >= 0 ? 'text-blue-800 dark:text-blue-200' : 'text-orange-800 dark:text-orange-200'}`}>
                 <DollarSign className="w-5 h-5 sm:w-6 sm:h-6 mr-2" />
                 Net Income (Current Year Earnings)
               </CardTitle>
             </CardHeader>
-            <CardContent className="p-3 sm:p-4 lg:p-6">
+            <CardContent className="p-3 sm:p-4">
               {shouldShowMultiColumn() && periodsData.length > 0 ? (
                 <div className="overflow-x-auto">
-                  <table className="min-w-full border-collapse">
-                    <thead>
-                      <tr className="border-b-2 border-gray-300 dark:border-gray-600">
-                        <th className="px-3 py-2 text-left text-xs font-semibold text-gray-600 dark:text-gray-400">Item</th>
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-50 dark:bg-zinc-950 border-b border-blue-100 dark:border-zinc-800 text-slate-600 dark:text-slate-300">
+                      <tr>
+                        <th className="py-2.5 px-3 text-left font-bold">Item</th>
                         {periodsData.map((period, idx) => (
-                          <th key={idx} className="px-3 py-2 text-right text-xs font-semibold text-gray-600 dark:text-gray-400 min-w-[100px]">
+                          <th key={idx} className="py-2.5 px-3 text-right font-bold min-w-[100px]">
                             {period.periodLabel}
                           </th>
                         ))}
-                        <th className="px-3 py-2 text-right text-xs font-semibold text-gray-600 dark:text-gray-400 min-w-[100px]">
+                        <th className="py-2.5 px-3 text-right font-bold min-w-[100px]">
                           Total
                         </th>
                       </tr>
                     </thead>
-                    <tbody>
-                      <tr className="border-b border-gray-200 dark:border-gray-700">
+                    <tbody className="divide-y divide-blue-100/70 dark:divide-zinc-800 text-xs text-slate-700 dark:text-slate-200">
+                      <tr className="hover:bg-[#F5F9FF]/70 dark:hover:bg-zinc-800/40 transition-colors">
                         <td className="px-3 py-2 text-sm font-medium">Net Income</td>
                         {periodsData.map((period, idx) => (
                           <td key={idx} className={`px-3 py-2 text-sm text-right font-bold ${period.netIncome >= 0 ? 'text-green-600' : 'text-red-600'}`}>
@@ -989,7 +989,7 @@ export default function IncomeStatementPage() {
 
       {/* Summary */}
       {!loading && (
-        <Card className="mt-4 sm:mt-8 shadow-xl rounded-2xl border border-gray-200 dark:border-gray-700">
+        <Card className="mt-4 rounded-2xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs">
           <CardHeader className="bg-gray-50 dark:bg-gray-800">
             <CardTitle className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white">
               Performance Summary
