@@ -20,6 +20,7 @@ import {
   ArrowRight,
   Maximize2,
   X,
+  PieChart as PieChartIcon,
 } from "lucide-react";
 import { motion } from "framer-motion";
 import Link from "next/link";
@@ -46,6 +47,9 @@ import {
   Line,
   AreaChart,
   Area,
+  PieChart,
+  Pie,
+  Cell,
   RadarChart,
   PolarGrid,
   PolarAngleAxis,
@@ -237,6 +241,80 @@ const DashboardPage = () => {
 
   const currentYear = new Date().getFullYear();
 
+  type AccountsRangeKey = "1m" | "3m" | "ytd" | "1y" | "5y" | "10y" | "max" | "custom";
+  const [accountsRange, setAccountsRange] = useState<AccountsRangeKey>("1y");
+  const [customRangeFrom, setCustomRangeFrom] = useState("");
+  const [customRangeTo, setCustomRangeTo] = useState("");
+  const [accountsAnalytics, setAccountsAnalytics] = useState<{
+    range: { from: string; to: string } | null;
+    monthlyAccountsData: { month: string; receivable: number; payable: number }[];
+    expenseBreakdown: { name: string; amount: number }[];
+    totalExpenses: number;
+  }>({
+    range: null,
+    monthlyAccountsData: [],
+    expenseBreakdown: [],
+    totalExpenses: 0,
+  });
+  const [accountsAnalyticsLoading, setAccountsAnalyticsLoading] = useState(false);
+
+  const EXPENSE_COLORS = [
+    "#0057FF",
+    "#0EA5E9",
+    "#10B981",
+    "#F59E0B",
+    "#8B5CF6",
+    "#F43F5E",
+    "#64748B",
+  ];
+
+  const formatCompactAmount = (value: number) => {
+    const abs = Math.abs(value);
+    const sign = value < 0 ? "-" : "";
+    if (abs >= 1_000_000_000) return `${sign}${(abs / 1_000_000_000).toFixed(2)}B`;
+    if (abs >= 1_000_000) return `${sign}${(abs / 1_000_000).toFixed(2)}M`;
+    if (abs >= 1_000) return `${sign}${(abs / 1_000).toFixed(1)}K`;
+    return `${sign}${abs.toFixed(0)}`;
+  };
+
+  useEffect(() => {
+    if (accountsRange === "custom" && (!customRangeFrom || !customRangeTo)) {
+      return;
+    }
+    let cancelled = false;
+    const loadAccountsAnalytics = async () => {
+      try {
+        setAccountsAnalyticsLoading(true);
+        const params = new URLSearchParams({ range: accountsRange });
+        if (accountsRange === "custom" && customRangeFrom && customRangeTo) {
+          const [sy, sm, sd] = customRangeFrom.split("-").map(Number);
+          const [ey, em, ed] = customRangeTo.split("-").map(Number);
+          params.set("fromDate", new Date(sy, sm - 1, sd, 0, 0, 0, 0).toISOString());
+          params.set("toDate", new Date(ey, em - 1, ed, 23, 59, 59, 999).toISOString());
+        }
+        const res = await fetch(`/api/dashboard/accounts-analytics?${params}`);
+        if (!res.ok) return;
+        const json = await res.json();
+        if (!cancelled) {
+          setAccountsAnalytics({
+            range: json.range ?? null,
+            monthlyAccountsData: Array.isArray(json.monthlyAccountsData) ? json.monthlyAccountsData : [],
+            expenseBreakdown: Array.isArray(json.expenseBreakdown) ? json.expenseBreakdown : [],
+            totalExpenses: Number(json.totalExpenses || 0),
+          });
+        }
+      } catch (err) {
+        console.error("Failed to fetch accounts analytics:", err);
+      } finally {
+        if (!cancelled) setAccountsAnalyticsLoading(false);
+      }
+    };
+    loadAccountsAnalytics();
+    return () => {
+      cancelled = true;
+    };
+  }, [accountsRange, customRangeFrom, customRangeTo]);
+
   useEffect(() => {
     const fetchData = async () => {
       try {
@@ -385,86 +463,263 @@ const DashboardPage = () => {
             ) : null}
           </div>
         </div>
-{/* Accounts Payable vs Receivable Chart - First Chart */}
-        <div className="mb-6 md:mb-8 relative overflow-hidden rounded-xl">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, delay: 0.1 }}
-            className="bg-white dark:bg-slate-800 p-4 sm:p-6 rounded-xl sm:rounded-2xl shadow-lg border border-gray-200 dark:border-gray-700"
-          >
-            <div className="flex items-center justify-between mb-4 sm:mb-6">
-              <h3 className="text-base sm:text-lg font-semibold text-gray-800 dark:text-white">
-                Accounts Payable vs Receivable Trend
-              </h3>
-              <DollarSign className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-500" />
+        {/* Combined Accounts Receivable & Payable Trend + Expense Breakdown with Date Range */}
+        <div className="mb-6 md:mb-8 relative overflow-hidden rounded-2xl">
+          <div className="bg-white dark:bg-slate-800/90 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-lg p-4 sm:p-5 space-y-4">
+            {/* Shared Date Range Bar */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-gray-100 dark:border-gray-700/70">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-medium text-gray-500 dark:text-gray-400 mr-1">
+                  Range
+                </span>
+                {(
+                  [
+                    { key: "1m", label: "1m" },
+                    { key: "3m", label: "3m" },
+                    { key: "ytd", label: "YTD" },
+                    { key: "1y", label: "1Y" },
+                    { key: "5y", label: "5Y" },
+                    { key: "10y", label: "10Y" },
+                    { key: "max", label: "Max" },
+                    { key: "custom", label: "Custom" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setAccountsRange(opt.key)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                      accountsRange === opt.key
+                        ? "bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs"
+                        : "bg-slate-50 dark:bg-slate-900/50 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700/60"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+                {accountsRange === "custom" && (
+                  <div className="flex flex-wrap items-center gap-1.5 ml-1">
+                    <input
+                      type="date"
+                      value={customRangeFrom}
+                      onChange={(e) => setCustomRangeFrom(e.target.value)}
+                      className="h-7 px-2 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-slate-900 text-xs text-gray-700 dark:text-gray-200"
+                    />
+                    <span className="text-xs text-gray-400">→</span>
+                    <input
+                      type="date"
+                      value={customRangeTo}
+                      onChange={(e) => setCustomRangeTo(e.target.value)}
+                      className="h-7 px-2 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-slate-900 text-xs text-gray-700 dark:text-gray-200"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
+                <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                {accountsAnalytics.range ? (
+                  <span>
+                    {format(parseISO(accountsAnalytics.range.from), "MMM d, yyyy")} →{" "}
+                    {format(parseISO(accountsAnalytics.range.to), "MMM d, yyyy")}
+                  </span>
+                ) : (
+                  <span>Last 12 Months</span>
+                )}
+              </div>
             </div>
-            <ResponsiveContainer width="100%" height={250} className="sm:h-[300px]">
-              <AreaChart
-                data={data.accountsData?.monthlyAccountsData || []}
-                margin={{ top: 8, right: 12, left: 4, bottom: 4 }}
+
+            {/* 2-Column Content: AR/AP Trend (2/3) + Expense Breakdown (1/3) */}
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 items-stretch">
+              {/* Accounts Receivable & Payable Trend */}
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.5, delay: 0.1 }}
+                className="xl:col-span-2 rounded-xl border border-gray-100 dark:border-gray-700/70 bg-white dark:bg-slate-900/40 p-4 flex flex-col"
               >
-                <defs>
-                  <linearGradient id="colorReceivable" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#10B981" stopOpacity={0.8}/>
-                    <stop offset="95%" stopColor="#10B981" stopOpacity={0.1}/>
-                  </linearGradient>
-                  <linearGradient id="colorPayable" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#EF4444" stopOpacity={0.8}/>
-                    <stop offset="95%" stopColor="#EF4444" stopOpacity={0.1}/>
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#374151" opacity={0.1} />
-                <XAxis dataKey="month" stroke="#6B7280" fontSize={12} />
-                <YAxis
-                  stroke="#6B7280"
-                  fontSize={11}
-                  width={52}
-                  tickFormatter={formatAccountsTrendAxis}
-                  tickMargin={6}
-                />
-                <Tooltip 
-                  contentStyle={{ 
-                    backgroundColor: '#1F2937', 
-                    border: 'none', 
-                    borderRadius: '8px',
-                    color: '#F9FAFB',
-                    fontSize: '12px'
-                  }}
-                  formatter={(value: any, name: any) => {
-                    const n = typeof value === "number" ? value : Number(value);
-                    return [
-                      `${data.currency} ${n.toLocaleString()}`,
-                      name === "receivable" ? "Receivable" : "Payable",
-                    ];
-                  }}
-                />
-                <Area 
-                  type="monotone" 
-                  dataKey="receivable" 
-                  stroke="#10B981" 
-                  strokeWidth={3}
-                  fill="url(#colorReceivable)" 
-                  name="receivable"
-                />
-                <Area 
-                  type="monotone" 
-                  dataKey="payable" 
-                  stroke="#EF4444" 
-                  strokeWidth={3}
-                  fill="url(#colorPayable)" 
-                  name="payable"
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-            <div className="mt-3 sm:mt-4 text-xs sm:text-sm text-gray-600 dark:text-gray-400 text-center">
-              Green: Accounts Receivable (Money owed to you) | Red: Accounts Payable (Money you owe)
+                <div className="flex items-center justify-between mb-3">
+                  <div>
+                    <h3 className="text-base font-semibold text-gray-800 dark:text-white">
+                      Accounts Receivable &amp; Payable Trend
+                    </h3>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      Receivable (money owed to you) vs Payable (money you owe)
+                    </p>
+                  </div>
+                  <DollarSign className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-500" />
+                </div>
+                <div className="flex-1 min-h-[260px]">
+                  <ResponsiveContainer width="100%" height={275}>
+                    <AreaChart
+                      data={
+                        accountsAnalytics.monthlyAccountsData.length > 0
+                          ? accountsAnalytics.monthlyAccountsData
+                          : data.accountsData?.monthlyAccountsData || []
+                      }
+                      margin={{ top: 8, right: 12, left: 4, bottom: 4 }}
+                    >
+                      <defs>
+                        <linearGradient id="colorReceivable" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#10B981" stopOpacity={0.75} />
+                          <stop offset="95%" stopColor="#10B981" stopOpacity={0.08} />
+                        </linearGradient>
+                        <linearGradient id="colorPayable" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#EF4444" stopOpacity={0.75} />
+                          <stop offset="95%" stopColor="#EF4444" stopOpacity={0.08} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#374151" opacity={0.1} />
+                      <XAxis dataKey="month" stroke="#6B7280" fontSize={11} />
+                      <YAxis
+                        stroke="#6B7280"
+                        fontSize={11}
+                        width={52}
+                        tickFormatter={formatAccountsTrendAxis}
+                        tickMargin={6}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "#1F2937",
+                          border: "none",
+                          borderRadius: "8px",
+                          color: "#F9FAFB",
+                          fontSize: "12px",
+                        }}
+                        formatter={(value: any, name: any) => {
+                          const n = typeof value === "number" ? value : Number(value);
+                          return [
+                            `${data.currency} ${n.toLocaleString()}`,
+                            name === "receivable" ? "Receivable" : "Payable",
+                          ];
+                        }}
+                      />
+                      <Legend
+                        wrapperStyle={{ fontSize: "12px" }}
+                        formatter={(value: string) =>
+                          value === "receivable" ? "Receivable" : "Payable"
+                        }
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="receivable"
+                        stroke="#10B981"
+                        strokeWidth={2.5}
+                        fill="url(#colorReceivable)"
+                        name="receivable"
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="payable"
+                        stroke="#EF4444"
+                        strokeWidth={2.5}
+                        fill="url(#colorPayable)"
+                        name="payable"
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              </motion.div>
+
+              {/* Expense Breakdown */}
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.5, delay: 0.2 }}
+                className="xl:col-span-1 rounded-xl border border-gray-100 dark:border-gray-700/70 bg-white dark:bg-slate-900/40 p-4 flex flex-col"
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <div>
+                    <h3 className="text-base font-semibold text-gray-800 dark:text-white flex items-center gap-1.5">
+                      <PieChartIcon className="w-4 h-4 text-[#0057FF]" />
+                      Expense Breakdown
+                    </h3>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      Top operating expense accounts
+                    </p>
+                  </div>
+                </div>
+
+                {accountsAnalyticsLoading ? (
+                  <div className="flex-1 flex items-center justify-center min-h-[240px]">
+                    <div className="w-28 h-28 rounded-full border-4 border-slate-200 dark:border-slate-700 border-t-[#0057FF] animate-spin" />
+                  </div>
+                ) : accountsAnalytics.expenseBreakdown.length === 0 ? (
+                  <div className="flex-1 flex items-center justify-center text-xs text-gray-400 min-h-[240px]">
+                    No expense entries in selected range.
+                  </div>
+                ) : (
+                  <div className="flex-1 flex flex-col justify-between gap-3">
+                    <div className="h-[175px] w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={accountsAnalytics.expenseBreakdown}
+                            dataKey="amount"
+                            nameKey="name"
+                            innerRadius={48}
+                            outerRadius={74}
+                            paddingAngle={2}
+                          >
+                            {accountsAnalytics.expenseBreakdown.map((_, idx) => (
+                              <Cell
+                                key={idx}
+                                fill={EXPENSE_COLORS[idx % EXPENSE_COLORS.length]}
+                              />
+                            ))}
+                          </Pie>
+                          <Tooltip
+                            formatter={(value: any) =>
+                              `${data.currency} ${Number(value).toLocaleString()}`
+                            }
+                          />
+                        </PieChart>
+                      </ResponsiveContainer>
+                    </div>
+                    <div className="space-y-2">
+                      {accountsAnalytics.expenseBreakdown.slice(0, 5).map((item, idx) => {
+                        const pct =
+                          accountsAnalytics.totalExpenses > 0
+                            ? (item.amount / accountsAnalytics.totalExpenses) * 100
+                            : 0;
+                        return (
+                          <div
+                            key={item.name}
+                            className="flex items-center justify-between gap-2 text-xs"
+                          >
+                            <span className="flex items-center gap-2 truncate text-gray-700 dark:text-gray-200 font-medium">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0"
+                                style={{
+                                  backgroundColor:
+                                    EXPENSE_COLORS[idx % EXPENSE_COLORS.length],
+                                }}
+                              />
+                              <span className="truncate">{item.name}</span>
+                            </span>
+                            <span className="font-semibold text-gray-900 dark:text-white whitespace-nowrap">
+                              {formatCompactAmount(item.amount)} ({pct.toFixed(0)}%)
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </motion.div>
             </div>
-          </motion.div>
+          </div>
+
           {!hasFeature("analytics") ? (
-            <DashboardAccessPlaceholder type="upgrade" message="Upgrade to unlock detailed financial reports & receivables performance analytics." />
+            <DashboardAccessPlaceholder
+              type="upgrade"
+              message="Upgrade to unlock detailed financial reports & receivables performance analytics."
+            />
           ) : !hasPermission("view_analytics") || !hasPermission("view_revenue") ? (
-            <DashboardAccessPlaceholder type="permission" message="You do not have permission to view detailed financial analytics charts." />
+            <DashboardAccessPlaceholder
+              type="permission"
+              message="You do not have permission to view detailed financial analytics charts."
+            />
           ) : null}
         </div>
 {/* Additional Charts */}
