@@ -34,6 +34,7 @@ import {
   UserCheck,
   Crown,
   Palette,
+  PieChart,
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { usePermissions } from "@/components/PermissionContext";
@@ -201,6 +202,11 @@ const Sidebar = ({ isOpen }: { isOpen: boolean }) => {
   ];
 
   const subLinksAccounts = [
+    {
+      href: "/dashboard/accounts/financial-summary",
+      label: "Financial Summary",
+      icon: PieChart,
+    },
     {
       href: "/dashboard/chart-of-accounts",
       label: "Chart of Accounts",
