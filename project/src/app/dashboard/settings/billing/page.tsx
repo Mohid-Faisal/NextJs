@@ -47,42 +47,42 @@ const MANAGE_ROLES = ["OWNER", "ADMIN"];
 function CircularProgress({ used, max, label }: { used: number; max: number; label: string }) {
   const unlimited = max < 0;
   const pct = unlimited ? 0 : Math.min(100, Math.round((used / Math.max(1, max)) * 100));
-  const radius = 24;
+  const radius = 19;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = unlimited ? 0 : circumference - (pct / 100) * circumference;
 
   return (
-    <div className="flex flex-col items-center gap-1">
-      <div className="relative w-16 h-16 flex items-center justify-center">
-        <svg className="w-16 h-16 transform -rotate-90">
+    <div className="flex flex-col items-center gap-0.5">
+      <div className="relative w-12 h-12 flex items-center justify-center">
+        <svg className="w-12 h-12 transform -rotate-90" viewBox="0 0 48 48">
           {/* Background circle */}
           <circle
-            cx="32"
-            cy="32"
+            cx="24"
+            cy="24"
             r={radius}
             className="stroke-slate-100 dark:stroke-slate-800 fill-none"
-            strokeWidth="4"
+            strokeWidth="3.5"
           />
           {/* Progress circle */}
           <circle
-            cx="32"
-            cy="32"
+            cx="24"
+            cy="24"
             r={radius}
             className={`fill-none transition-all duration-500 ${pct >= 100 ? "stroke-rose-500" : pct > 80 ? "stroke-amber-500" : "stroke-indigo-600"}`}
-            strokeWidth="4"
+            strokeWidth="3.5"
             strokeDasharray={circumference}
             strokeDashoffset={strokeDashoffset}
             strokeLinecap="round"
           />
         </svg>
-        <span className="absolute text-xs font-extrabold text-slate-700 dark:text-slate-200">
+        <span className="absolute text-[10px] font-extrabold text-slate-700 dark:text-slate-200">
           {unlimited ? "∞" : `${pct}%`}
         </span>
       </div>
-      <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 text-center whitespace-nowrap">
+      <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 text-center whitespace-nowrap leading-tight">
         {label}
       </span>
-      <span className="text-[10px] text-slate-400 dark:text-slate-500 font-semibold mt-0.5">
+      <span className="text-[9px] text-slate-400 dark:text-slate-500 font-semibold leading-tight">
         {used} / {unlimited ? "∞" : max}
       </span>
     </div>
@@ -234,26 +234,26 @@ function BillingPageInner() {
   };
 
   return (
-    <div className="p-3 sm:p-4 space-y-4 w-full transition-all duration-300 ease-in-out">
+    <div className="px-3 sm:px-4 py-2 space-y-2.5 w-full transition-all duration-300 ease-in-out">
       {/* Header section with top-right current plan circular indicators */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 w-full transition-all duration-300 ease-in-out">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 w-full transition-all duration-300 ease-in-out">
         <div className="space-y-0.5 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="p-1.5 bg-indigo-50 dark:bg-indigo-950/30 rounded-xl text-indigo-600 dark:text-indigo-400">
-              <Wallet className="h-6 w-6" />
+          <div className="flex items-center gap-2">
+            <div className="p-1.5 bg-indigo-50 dark:bg-indigo-950/30 rounded-lg text-indigo-600 dark:text-indigo-400">
+              <Wallet className="h-5 w-5" />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 dark:text-white">
+            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white leading-tight">
               Plan & Billing
             </h1>
           </div>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 pl-0.5">
+          <p className="text-xs text-slate-500 dark:text-slate-400 pl-0.5">
             Monitor organization limits and manage your subscription tier.
           </p>
         </div>
 
         {/* Top-right Current Plan & Limits card */}
         {usage && (
-          <Card className="border-slate-200 dark:border-slate-800 bg-white/50 dark:bg-slate-900/50 backdrop-blur-sm shadow-sm rounded-2xl px-4 py-2.5 flex flex-row items-center gap-5 transition-all duration-300 ease-in-out md:ml-auto shrink-0 w-full md:w-auto">
+          <Card className="border-slate-200 dark:border-slate-800 bg-white/50 dark:bg-slate-900/50 backdrop-blur-sm shadow-sm rounded-2xl px-3.5 py-2 flex flex-row items-center gap-4 transition-all duration-300 ease-in-out md:ml-auto shrink-0 w-full md:w-auto">
             <div className="flex items-center gap-3">
               <CircularProgress
                 label="Shipments"
@@ -271,14 +271,14 @@ function BillingPageInner() {
                 max={subStatus === "trialing" ? -1 : (usage.maxBranches || 0)}
               />
             </div>
-            <div className="h-12 w-px bg-slate-200 dark:bg-slate-800" />
+            <div className="h-10 w-px bg-slate-200 dark:bg-slate-800" />
             <div className="flex flex-col justify-center">
-              <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">Current Plan</p>
-              <p className="text-sm font-black text-slate-800 dark:text-white capitalize mt-0.5">
+              <p className="text-[9px] font-extrabold text-slate-400 uppercase tracking-wider leading-none">Current Plan</p>
+              <p className="text-sm font-black text-slate-800 dark:text-white capitalize mt-0.5 leading-tight">
                 {subStatus === "trialing" ? "Free Trial" : plan?.name ?? "—"}
               </p>
               {subStatus && (
-                <Badge className="mt-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-950/20 dark:text-indigo-400 border border-indigo-100 w-max">
+                <Badge className="mt-1 text-[9px] font-bold px-2 py-0 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-950/20 dark:text-indigo-400 border border-indigo-100 w-max leading-4">
                   {subStatus === "trialing" ? "trial" : subStatus}
                 </Badge>
               )}
@@ -289,10 +289,10 @@ function BillingPageInner() {
       <hr className="border-slate-200/60 dark:border-slate-800/40" />
 
       {(trialExpired || inactive) && (
-        <Card className="border-rose-200 dark:border-rose-900/30 bg-rose-50/40 dark:bg-rose-950/10 rounded-xl overflow-hidden shadow-sm">
-          <CardContent className="flex items-center gap-2.5 py-2.5 px-4">
+        <Card className="border-rose-200 dark:border-rose-900/30 bg-rose-50/40 dark:bg-rose-950/10 rounded-xl overflow-hidden shadow-sm py-0 gap-0">
+          <CardContent className="flex items-center gap-2 py-2 px-3">
             <AlertTriangle className="h-4 w-4 text-rose-500 shrink-0" />
-            <p className="text-xs sm:text-sm font-medium text-rose-800 dark:text-rose-300">
+            <p className="text-xs font-medium text-rose-800 dark:text-rose-300">
               {inactive
                 ? "Your subscription is inactive. Choose a plan below to restore full access."
                 : "Your free trial has ended. Choose a plan below to keep creating shipments."}
@@ -302,15 +302,15 @@ function BillingPageInner() {
       )}
 
       {/* Upgrade Tiers Header & Switcher */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
-          <h2 className="text-lg font-bold text-slate-900 dark:text-white">Upgrade Tiers</h2>
+          <h2 className="text-base font-bold text-slate-900 dark:text-white leading-tight">Upgrade Tiers</h2>
           {!canManage ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Only organization owners and administrators can change subscription plans.
             </p>
           ) : (
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Choose a subscription tier that fits your shipping operations.
             </p>
           )}
@@ -346,7 +346,7 @@ function BillingPageInner() {
         </div>
       </div>
 
-      <div className="pt-1">
+      <div className="pt-2">
         <div className="flex flex-wrap xl:flex-nowrap justify-center gap-3 w-full transition-all duration-300 ease-in-out">
           {plans.map((p) => {
             const isCurrent = plan?.code === p.code;
@@ -378,7 +378,7 @@ function BillingPageInner() {
             return (
               <Card 
                 key={p.id} 
-                className={`relative flex flex-col justify-between p-4 transition-all duration-300 w-full sm:w-[calc(50%-0.5rem)] lg:flex-1 min-w-0 rounded-2xl ${
+                className={`relative flex flex-col justify-between p-3.5 gap-0 transition-all duration-300 w-full sm:w-[calc(50%-0.5rem)] lg:flex-1 min-w-0 rounded-2xl ${
                   isCurrent 
                     ? "border-2 border-indigo-600 dark:border-indigo-500 shadow-xl bg-slate-50/50 dark:bg-slate-955/45 backdrop-blur-md" 
                     : isGrowth 
@@ -387,55 +387,55 @@ function BillingPageInner() {
                 }`}
               >
                 {isGrowth && (
-                  <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-gradient-to-r from-indigo-500 to-purple-600 text-white text-[9px] font-bold px-3 py-1 rounded-full uppercase flex items-center gap-1 shadow-md shadow-indigo-500/10">
+                  <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-gradient-to-r from-indigo-500 to-purple-600 text-white text-[9px] font-bold px-2.5 py-0.5 rounded-full uppercase flex items-center gap-1 shadow-md shadow-indigo-500/10">
                     <Sparkles className="w-2.5 h-2.5 fill-white" /> Popular
                   </div>
                 )}
 
-                <div className="space-y-2 flex-1 flex flex-col justify-between">
+                <div className="space-y-1.5 flex-1 flex flex-col justify-between">
                   <div>
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <span className="font-extrabold text-base text-gray-900 dark:text-white capitalize">{p.name}</span>
+                        <span className="font-extrabold text-sm sm:text-base text-gray-900 dark:text-white capitalize leading-tight">{p.name}</span>
                         {isCurrent && (
-                          <Badge className="bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/20 dark:text-emerald-400 rounded-full font-bold text-[9px] border border-emerald-100 uppercase tracking-wider px-2 py-0.5 animate-pulse">
+                          <Badge className="bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/20 dark:text-emerald-400 rounded-full font-bold text-[9px] border border-emerald-100 uppercase tracking-wider px-1.5 py-0 animate-pulse">
                             Active
                           </Badge>
                         )}
                       </div>
                       <button type="button" className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-250 cursor-pointer">
-                        <MoreVertical className="w-4 h-4" />
+                        <MoreVertical className="w-3.5 h-3.5" />
                       </button>
                     </div>
                     {description && (
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 min-h-[28px] leading-normal">{description}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug line-clamp-2">{description}</p>
                     )}
                   </div>
 
-                  <div className="pt-1">
+                  <div className="pt-0.5">
                     <div className="flex items-baseline gap-0.5">
-                      <span className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">
+                      <span className="text-2xl font-extrabold text-slate-900 dark:text-white leading-tight">
                         {formattedPrice}
                       </span>
-                      <span className="text-xs text-muted-foreground font-semibold">/month</span>
+                      <span className="text-[11px] text-muted-foreground font-semibold">/month</span>
                     </div>
                     {billingPeriod === "yearly" ? (
-                      <p className="text-[10px] text-green-650 dark:text-green-400 font-bold mt-0.5">
+                      <p className="text-[10px] text-green-650 dark:text-green-400 font-bold leading-tight">
                         Billed annually as {formattedAnnualPrice}
                       </p>
                     ) : (
-                      <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5 font-semibold flex items-center justify-start flex-wrap gap-1">
+                      <p className="text-[10px] text-slate-400 dark:text-slate-500 font-semibold flex items-center justify-start flex-wrap gap-1 leading-tight">
                         <span>{formattedAnnualPrice}/year</span>
                         <span className="text-green-650 dark:text-green-400 font-bold ml-0.5">(save {discountPercent}%)</span>
                       </p>
                     )}
                   </div>
 
-                  <hr className="border-slate-100 dark:border-slate-800/50 my-0.5" />
+                  <hr className="border-slate-100 dark:border-slate-800/50" />
 
-                  <ul className="space-y-1.5 text-xs text-slate-600 dark:text-slate-400 flex-1 py-0.5">
+                  <ul className="space-y-1 text-[11px] text-slate-600 dark:text-slate-400 flex-1 leading-snug">
                     {getChecklistForPlan(p).map((item, idx) => (
-                      <li key={idx} className="flex items-start gap-2">
+                      <li key={idx} className="flex items-start gap-1.5">
                         <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
                         <span>{item}</span>
                       </li>
@@ -443,7 +443,7 @@ function BillingPageInner() {
                   </ul>
 
                   <Button
-                    className={`w-full mt-2 py-2.5 h-10 rounded-xl font-bold cursor-pointer transition-all ${
+                    className={`w-full mt-2 h-9 py-0 text-xs rounded-xl font-bold cursor-pointer transition-all ${
                       isCurrent
                         ? "bg-slate-100 hover:bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500 cursor-not-allowed border border-slate-205 dark:border-slate-700"
                         : isGrowth
