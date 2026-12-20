@@ -219,6 +219,7 @@ export default function SaaSManualPaymentsPage() {
     if (method === "BANK_TRANSFER") return "Bank Transfer";
     if (method === "EASYPAISA") return "Easypaisa";
     if (method === "JAZZCASH") return "JazzCash";
+    if (method === "SADAPAY") return "SadaPay";
     if (method === "CASH") return "Cash";
     return method;
   };

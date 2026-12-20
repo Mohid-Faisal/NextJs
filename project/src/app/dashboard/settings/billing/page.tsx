@@ -6,17 +6,11 @@ import { toast } from "sonner";
 import { 
   Wallet, Check, Zap, AlertTriangle, Landmark, 
   Smartphone, DollarSign, UploadCloud, Loader2,
-  MoreVertical, Sparkles, CreditCard, FileText, Banknote
+  MoreVertical, Sparkles, CreditCard, FileText
 } from "lucide-react";
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
+import UpgradeCheckoutDialog from "@/components/UpgradeCheckoutDialog";
 import { formatPlanPrice } from "@/lib/planPricing";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -275,17 +269,6 @@ function BillingPageInner() {
       toast.error(err instanceof Error ? err.message : "Could not start checkout");
       setCheckoutPlan(null);
     }
-  };
-
-  const selectManualMethodFromModal = (method: "JAZZCASH" | "EASYPAISA" | "BANK_TRANSFER" | "CASH") => {
-    if (!paymentModalPlan) return;
-    setManualPlan(paymentModalPlan.code);
-    setManualCycle(billingPeriod);
-    setManualMethod(method);
-    setPaymentModalPlan(null);
-    setTimeout(() => {
-      document.getElementById("manual-payment-section")?.scrollIntoView({ behavior: "smooth" });
-    }, 100);
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -691,6 +674,7 @@ function BillingPageInner() {
                     <SelectContent className="rounded-xl border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-955">
                       <SelectItem value="JAZZCASH">JazzCash</SelectItem>
                       <SelectItem value="EASYPAISA">Easypaisa</SelectItem>
+                      <SelectItem value="SADAPAY">SadaPay</SelectItem>
                       <SelectItem value="BANK_TRANSFER">Bank Transfer</SelectItem>
                       <SelectItem value="CASH">Cash</SelectItem>
                       <SelectItem value="CARD">Card</SelectItem>
@@ -775,6 +759,31 @@ function BillingPageInner() {
                     <div className="text-sm space-y-1 mt-3 font-mono">
                       <p><span className="opacity-75">Title:</span> Zeeshan Ahmad</p>
                       <p><span className="opacity-75">Number:</span> 0300-1234567</p>
+                    </div>
+                  </div>
+                )}
+
+                {manualMethod === "SADAPAY" && (
+                  <div className="sm:col-span-3 p-4 border border-teal-500/10 rounded-2xl bg-gradient-to-br from-teal-500 to-cyan-700 text-white shadow-md relative overflow-hidden">
+                    <div className="absolute right-[-10px] bottom-[-25px] opacity-15">
+                      <Wallet className="w-24 h-24" />
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-lg bg-white flex items-center justify-center shadow-sm shrink-0 p-1">
+                          <img
+                            src="/logo/sadapay.png"
+                            alt="SadaPay"
+                            className="w-full h-full object-contain"
+                          />
+                        </div>
+                        <span className="font-bold text-base">SadaPay</span>
+                      </div>
+                      <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded">Mobile Wallet</span>
+                    </div>
+                    <div className="text-sm space-y-1 mt-3 font-mono">
+                      <p><span className="opacity-75">Title:</span> Mohid Faisal</p>
+                      <p><span className="opacity-75">Number:</span> 0321 4067 018</p>
                     </div>
                   </div>
                 )}
@@ -981,139 +990,18 @@ function BillingPageInner() {
         </Card>
       )}
 
-      {/* Payment Method Picker Dialog */}
-      <Dialog
-        open={paymentModalPlan !== null}
-        onOpenChange={(open) => {
-          if (!open && checkoutPlan === null) setPaymentModalPlan(null);
-        }}
-      >
-        <DialogContent className="sm:max-w-lg rounded-2xl">
-          <DialogHeader>
-            <DialogTitle className="text-lg font-extrabold capitalize">
-              Upgrade to {paymentModalPlan?.name}
-            </DialogTitle>
-            <DialogDescription>
-              {paymentModalPlan
-                ? `Choose how you'd like to pay (${getPlanPriceLabel(paymentModalPlan, billingPeriod)}).`
-                : "Choose your preferred payment method."}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-            {/* Credit / Debit Card (Safepay) */}
-            <button
-              type="button"
-              disabled={!cardAvailable || checkoutPlan !== null}
-              onClick={() => {
-                if (paymentModalPlan && cardAvailable) {
-                  upgrade(paymentModalPlan.code, billingPeriod);
-                }
-              }}
-              className={`sm:col-span-2 text-left rounded-xl border p-4 transition-all ${
-                !cardAvailable
-                  ? "opacity-60 border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 cursor-not-allowed"
-                  : "border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/50 dark:bg-indigo-950/20 hover:border-indigo-500 hover:shadow-sm cursor-pointer"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <CreditCard
-                    className={`w-5 h-5 shrink-0 ${
-                      cardAvailable ? "text-indigo-600 dark:text-indigo-400" : "text-slate-400"
-                    }`}
-                  />
-                  <span className="font-bold text-sm text-slate-900 dark:text-white">
-                    Credit / Debit Card
-                  </span>
-                </div>
-                {cardAvailable ? (
-                  checkoutPlan === paymentModalPlan?.code ? (
-                    <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
-                  ) : (
-                    <Badge className="bg-emerald-100 text-emerald-700 hover:bg-emerald-100 text-[10px] font-bold">
-                      Available
-                    </Badge>
-                  )
-                ) : (
-                  <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 text-[10px] font-bold">
-                    Unavailable
-                  </Badge>
-                )}
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 pl-7">
-                {cardAvailable
-                  ? "Visa, Mastercard, PayPak via Safepay (instant activation)"
-                  : cardUnavailableReason}
-              </p>
-            </button>
-
-            {/* JazzCash */}
-            <button
-              type="button"
-              disabled={checkoutPlan !== null}
-              onClick={() => selectManualMethodFromModal("JAZZCASH")}
-              className="text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 hover:border-rose-500 hover:shadow-sm transition-all cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <img src="/logo/jazzcash.png" alt="JazzCash" className="w-6 h-6 object-contain shrink-0" />
-                <span className="font-bold text-sm text-slate-900 dark:text-white">JazzCash</span>
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 pl-8">
-                Mobile wallet transfer
-              </p>
-            </button>
-
-            {/* Easypaisa */}
-            <button
-              type="button"
-              disabled={checkoutPlan !== null}
-              onClick={() => selectManualMethodFromModal("EASYPAISA")}
-              className="text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 hover:border-emerald-500 hover:shadow-sm transition-all cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <img src="/logo/easypaisa.svg" alt="Easypaisa" className="w-6 h-6 object-contain shrink-0" />
-                <span className="font-bold text-sm text-slate-900 dark:text-white">Easypaisa</span>
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 pl-8">
-                Mobile wallet transfer
-              </p>
-            </button>
-
-            {/* Bank Transfer */}
-            <button
-              type="button"
-              disabled={checkoutPlan !== null}
-              onClick={() => selectManualMethodFromModal("BANK_TRANSFER")}
-              className="text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 hover:border-blue-500 hover:shadow-sm transition-all cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <Landmark className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0" />
-                <span className="font-bold text-sm text-slate-900 dark:text-white">Bank Transfer</span>
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 pl-7">
-                Allied Bank Limited (ABL)
-              </p>
-            </button>
-
-            {/* Cash */}
-            <button
-              type="button"
-              disabled={checkoutPlan !== null}
-              onClick={() => selectManualMethodFromModal("CASH")}
-              className="text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 hover:border-indigo-500 hover:shadow-sm transition-all cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <Banknote className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                <span className="font-bold text-sm text-slate-900 dark:text-white">Cash</span>
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 pl-7">
-                Direct cash settlement
-              </p>
-            </button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      {/* Daraz-style Upgrade Checkout Popup */}
+      <UpgradeCheckoutDialog
+        plan={paymentModalPlan}
+        billingCycle={billingPeriod}
+        onBillingCycleChange={setBillingPeriod}
+        cardAvailable={cardAvailable}
+        cardUnavailableReason={cardUnavailableReason}
+        checkoutBusy={checkoutPlan !== null}
+        onCardCheckout={(planCode, cycle) => upgrade(planCode, cycle)}
+        onClose={() => setPaymentModalPlan(null)}
+        onProofSubmitted={load}
+      />
     </div>
   );
 }
