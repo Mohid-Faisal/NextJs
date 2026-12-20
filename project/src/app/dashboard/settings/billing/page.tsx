@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback, Suspense } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { 
   Wallet, Check, Zap, AlertTriangle, Landmark, 
@@ -10,7 +10,6 @@ import {
 } from "lucide-react";
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import UpgradeCheckoutDialog from "@/components/UpgradeCheckoutDialog";
 import { formatPlanPrice } from "@/lib/planPricing";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -121,19 +120,14 @@ const getChecklistForPlan = (plan: any): string[] => {
 };
 
 function BillingPageInner() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const [usage, setUsage] = useState<Usage | null>(null);
   const [plan, setPlan] = useState<PlanInfo | null>(null);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [role, setRole] = useState("");
   const [loading, setLoading] = useState(true);
-  const [checkoutPlan, setCheckoutPlan] = useState<string | null>(null);
   const [billingPeriod, setBillingPeriod] = useState<"monthly" | "yearly">("monthly");
-  const [paymentModalPlan, setPaymentModalPlan] = useState<Plan | null>(null);
-  const [cardAvailable, setCardAvailable] = useState<boolean>(false);
-  const [cardUnavailableReason, setCardUnavailableReason] = useState<string>(
-    "Card payments are temporarily unavailable. Please choose JazzCash, Easypaisa, Bank Transfer, or Cash."
-  );
 
   // Manual payment states
   const [manualPlan, setManualPlan] = useState("");
@@ -173,10 +167,9 @@ function BillingPageInner() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [usageRes, plansRes, statusRes] = await Promise.all([
+      const [usageRes, plansRes] = await Promise.all([
         fetch("/api/org/usage"),
         fetch("/api/plans"),
-        fetch("/api/billing/status").catch(() => null),
       ]);
       const usageData = await usageRes.json();
       const plansData = await plansRes.json();
@@ -187,13 +180,6 @@ function BillingPageInner() {
       if (plansRes.ok) {
         const filteredPlans = (plansData.plans ?? []).filter((p: any) => p.code !== "trial" && p.code !== "free");
         setPlans(filteredPlans);
-      }
-      if (statusRes && statusRes.ok) {
-        const statusData = await statusRes.json().catch(() => null);
-        setCardAvailable(Boolean(statusData?.cardAvailable));
-        if (statusData?.reason) {
-          setCardUnavailableReason(statusData.reason);
-        }
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to load billing");
@@ -235,40 +221,11 @@ function BillingPageInner() {
     if (status === "cancelled") toast("Checkout cancelled.");
   }, [searchParams, load]);
 
-  const upgrade = async (planCode: string, period?: "monthly" | "yearly") => {
+  const upgrade = (planCode: string, period?: "monthly" | "yearly") => {
     const cycle = period || billingPeriod;
-    setCheckoutPlan(planCode);
-    try {
-      const res = await fetch("/api/billing/checkout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ planCode, billingCycle: cycle }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        if (
-          data.code === "SAFEPAY_NOT_CONFIGURED" ||
-          data.code === "SAFEPAY_UNAVAILABLE" ||
-          res.status === 503
-        ) {
-          setCardAvailable(false);
-          if (data.error) setCardUnavailableReason(data.error);
-          toast.info("Card payment is currently unavailable. Please choose JazzCash, Easypaisa, Bank Transfer, or Cash.");
-          setCheckoutPlan(null);
-          return;
-        }
-        throw new Error(data.error || "Could not start checkout");
-      }
-      if (data.url) {
-        setPaymentModalPlan(null);
-        window.location.href = data.url;
-        return;
-      }
-      throw new Error("No checkout URL returned");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not start checkout");
-      setCheckoutPlan(null);
-    }
+    router.push(
+      `/dashboard/settings/billing/checkout?plan=${encodeURIComponent(planCode)}&cycle=${cycle}`
+    );
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -599,19 +556,11 @@ function BillingPageInner() {
                           ? "bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-500/10"
                           : "bg-slate-950 hover:bg-slate-800 text-white dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-slate-200 shadow-md"
                     }`}
-                    disabled={!canManage || isCurrent || checkoutPlan !== null}
-                    onClick={() => setPaymentModalPlan(p)}
+                    disabled={!canManage || isCurrent}
+                    onClick={() => upgrade(p.code, billingPeriod)}
                   >
-                    {checkoutPlan === p.code ? (
-                      <Loader2 className="h-4 w-4 animate-spin mr-1.5" />
-                    ) : (
-                      <Zap className="h-4 w-4 shrink-0 mr-1.5" />
-                    )}
-                    {isCurrent
-                      ? "Current Plan"
-                      : checkoutPlan === p.code
-                      ? "Redirecting…"
-                      : "Upgrade Plan"}
+                    <Zap className="h-4 w-4 shrink-0 mr-1.5" />
+                    {isCurrent ? "Current Plan" : "Upgrade Plan"}
                   </Button>
                 </div>
               </Card>
@@ -989,19 +938,6 @@ function BillingPageInner() {
           </CardContent>
         </Card>
       )}
-
-      {/* Daraz-style Upgrade Checkout Popup */}
-      <UpgradeCheckoutDialog
-        plan={paymentModalPlan}
-        billingCycle={billingPeriod}
-        onBillingCycleChange={setBillingPeriod}
-        cardAvailable={cardAvailable}
-        cardUnavailableReason={cardUnavailableReason}
-        checkoutBusy={checkoutPlan !== null}
-        onCardCheckout={(planCode, cycle) => upgrade(planCode, cycle)}
-        onClose={() => setPaymentModalPlan(null)}
-        onProofSubmitted={load}
-      />
     </div>
   );
 }
