@@ -277,7 +277,7 @@ export default function VendorPaymentsPage() {
       title,
       headers,
       rows: data,
-      rightAlignColumns: [2],
+      rightAlignColumns: [3],
       summaryItems: [
         { label: "Payments Count", value: filteredPayments.length },
         {
@@ -288,7 +288,7 @@ export default function VendorPaymentsPage() {
           }),
         },
       ],
-      footerRow: ["", "Total", totalAmount.toLocaleString(), "", "", "", ""],
+      footerRow: ["", "", "Total", totalAmount.toLocaleString(), "", "", ""],
     });
   };
 
@@ -381,13 +381,13 @@ export default function VendorPaymentsPage() {
   };
 
   const handleExportExcel = () => {
-    const headers = ["Date", "To", "Amount", "Mode", "Invoice", "Reference", "Description"];
+    const headers = ["Date", "Invoice", "To", "Amount", "Mode", "Reference", "Description"];
     const data = filteredPayments.map(p => [
       format(parseISO(p.date), "dd/MM/yyyy HH:mm"),
+      p.invoice || "-",
       p.toAccount || "-",
       (p.amount || 0).toLocaleString(),
       p.mode || "-",
-      p.invoice || "-",
       p.reference || "-",
       cleanAllocationDescription(p.description)
     ]);
@@ -395,13 +395,13 @@ export default function VendorPaymentsPage() {
   };
 
   const handleExportPrint = async () => {
-    const headers = ["Date", "To", "Amount", "Mode", "Invoice", "Reference", "Description"];
+    const headers = ["Date", "Invoice", "To", "Amount", "Mode", "Reference", "Description"];
     const data = filteredPayments.map(p => [
       format(parseISO(p.date), "dd/MM/yyyy HH:mm"),
+      p.invoice || "-",
       p.toAccount || "-",
       (p.amount || 0).toLocaleString(),
       p.mode || "-",
-      p.invoice || "-",
       p.reference || "-",
       cleanAllocationDescription(p.description)
     ]);
@@ -409,13 +409,13 @@ export default function VendorPaymentsPage() {
   };
 
   const handleExportPDF = () => {
-    const headers = ["Date", "To", "Amount", "Mode", "Invoice", "Reference", "Description"];
+    const headers = ["Date", "Invoice", "To", "Amount", "Mode", "Reference", "Description"];
     const data = filteredPayments.map(p => [
       format(parseISO(p.date), "dd/MM/yyyy HH:mm"),
+      p.invoice || "-",
       p.toAccount || "-",
       (p.amount || 0).toLocaleString(),
       p.mode || "-",
-      p.invoice || "-",
       p.reference || "-",
       cleanAllocationDescription(p.description)
     ]);
@@ -594,6 +594,7 @@ export default function VendorPaymentsPage() {
                       {getSortIcon("date")}
                     </button>
                   </th>
+                  <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">Invoice</th>
                   <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">
                     <button
                       onClick={() => handleSort("toAccount")}
@@ -621,7 +622,6 @@ export default function VendorPaymentsPage() {
                       {getSortIcon("mode")}
                     </button>
                   </th>
-                  <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">Invoice</th>
                   <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">Reference</th>
                   <th className="py-2.5 px-3 text-left font-bold whitespace-nowrap">Description</th>
                 </tr>
@@ -632,12 +632,12 @@ export default function VendorPaymentsPage() {
                     <td className="py-2.5 px-3 whitespace-nowrap">
                       {format(parseISO(payment.date), "dd/MM/yyyy HH:mm")}
                     </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">{payment.invoice || "-"}</td>
                     <td className="py-2.5 px-3 font-medium">{payment.toAccount || "-"}</td>
                     <td className="py-2.5 px-3 text-right font-medium text-orange-600 dark:text-orange-400 whitespace-nowrap">
                       {payment.amount.toLocaleString()}
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap">{payment.mode || "-"}</td>
-                    <td className="py-2.5 px-3 whitespace-nowrap">{payment.invoice || "-"}</td>
                     <td className="py-2.5 px-3 whitespace-nowrap">{payment.reference || "-"}</td>
                     <td className="py-2.5 px-3">{cleanAllocationDescription(payment.description)}</td>
                   </tr>
@@ -645,11 +645,11 @@ export default function VendorPaymentsPage() {
               </tbody>
               <tfoot className="bg-slate-50/80 dark:bg-zinc-950/60 border-t border-blue-100 dark:border-zinc-800">
                 <tr className="font-bold text-xs text-slate-800 dark:text-slate-200">
-                  <td colSpan={2} className="py-2.5 px-3 text-right">Total:</td>
+                  <td colSpan={3} className="py-2.5 px-3 text-right">Total:</td>
                   <td className="py-2.5 px-3 text-right text-orange-600 dark:text-orange-400 whitespace-nowrap">
                     {totalAmount.toLocaleString()}
                   </td>
-                  <td colSpan={4}></td>
+                  <td colSpan={3}></td>
                 </tr>
               </tfoot>
             </table>
