@@ -27,6 +27,7 @@ import Link from "next/link";
 import { Lock, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { usePermissions } from "@/components/PermissionContext";
+import TopCustomersCard from "@/components/TopCustomersCard";
 import {
   Select,
   SelectContent,
@@ -989,93 +990,10 @@ const DashboardPage = () => {
 
         {/* Top Customers Chart */}
         <div className="mb-4 relative overflow-hidden rounded-xl">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, delay: 0.6 }}
-            className="bg-white dark:bg-slate-800 p-3.5 sm:p-4 rounded-xl sm:rounded-2xl shadow-lg border border-gray-200 dark:border-gray-700"
-          >
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-base sm:text-lg font-semibold text-gray-800 dark:text-white">
-                Top Customers
-              </h3>
-              <TrendingUp className="w-4 h-4 sm:w-5 sm:h-5 text-green-500" />
-            </div>
-            <ResponsiveContainer width="100%" height={320} className="sm:h-[360px]">
-              <BarChart data={data.topCustomers.slice(0, 25)} margin={{ top: 5, right: 30, left: 0, bottom: 70 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#374151" opacity={0.1} />
-                <XAxis 
-                  dataKey="customer" 
-                  stroke="#6B7280" 
-                  angle={-45} 
-                  textAnchor="end" 
-                  height={80} 
-                  fontSize={10}
-                  interval={0}
-                />
-                <YAxis yAxisId="left" stroke="#6B7280" fontSize={12} />
-                <YAxis yAxisId="right" orientation="right" stroke="#6B7280" fontSize={12} />
-                <Tooltip 
-                  contentStyle={{ 
-                    backgroundColor: '#1F2937', 
-                    border: 'none', 
-                    borderRadius: '8px',
-                    color: '#F9FAFB',
-                    fontSize: '12px'
-                  }}
-                  formatter={(value: any, name: any) => [
-                    name === 'shipments' ? value : value.toLocaleString(),
-                    name === 'shipments' ? 'Shipments' : name === 'totalSpent' ? 'Total Spent' : 'Avg Order Value'
-                  ]}
-                  labelFormatter={(label: any) => label}
-                  content={({ active, payload, label }: any) => {
-                    if (active && payload && payload.length) {
-                      const customer = data.topCustomers.find(c => c.customer === label);
-                      const formattedDate = customer?.lastShipmentDate 
-                        ? new Date(customer.lastShipmentDate).toLocaleDateString('en-GB', { 
-                            year: '2-digit', 
-                            month: '2-digit', 
-                            day: '2-digit' 
-                          }).split('/').join('/')
-                        : null;
-                      
-                      return (
-                        <div style={{
-                          backgroundColor: '#1F2937',
-                          border: 'none',
-                          borderRadius: '8px',
-                          padding: '12px',
-                          color: '#F9FAFB',
-                          fontSize: '12px'
-                        }}>
-                          <div style={{ marginBottom: '8px', fontWeight: 'bold' }}>
-                            {label}
-                          </div>
-                          {payload.map((entry: any, index: number) => (
-                            <div key={index} style={{ color: entry.color, margin: '4px 0' }}>
-                              {entry.name === 'shipments' ? 'Shipments' : entry.name === 'totalSpent' ? 'Total Spent' : 'Avg Order Value'}: {entry.name === 'shipments' ? entry.value : entry.value.toLocaleString()}
-                            </div>
-                          ))}
-                          {formattedDate && (
-                            <div style={{ marginTop: '8px', borderTop: '1px solid #374151', paddingTop: '8px', fontSize: '10px', color: '#9CA3AF' }}>
-                              Last Shipment: {formattedDate}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    }
-                    return null;
-                  }}
-                />
-                <Bar yAxisId="left" dataKey="shipments" fill="#10B981" radius={[4, 4, 0, 0]} name="shipments" />
-                <Line yAxisId="right" type="monotone" dataKey="totalSpent" stroke="#F59E0B" strokeWidth={3} name="totalSpent" />
-                <Line yAxisId="right" type="monotone" dataKey="avgOrderValue" stroke="#EF4444" strokeWidth={2} name="avgOrderValue" />
-              </BarChart>
-            </ResponsiveContainer>
-            <div className="mt-2 text-xs sm:text-sm text-gray-600 dark:text-gray-400 text-center font-medium">
-              Shipments (bars), Total Spent (orange line), Avg Order Value (red line)
-            </div>
-          </motion.div>
+          <TopCustomersCard
+            customers={data.topCustomers}
+            currency={data.currency}
+          />
           {!hasFeature("customersPage") || !hasFeature("analytics") ? (
             <DashboardAccessPlaceholder type="upgrade" message="Upgrade to unlock customer directories and analytics performance tracking." />
           ) : !hasPermission("view_analytics") || !hasPermission("view_customers") ? (
