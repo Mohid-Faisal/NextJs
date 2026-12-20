@@ -451,6 +451,7 @@ const DashboardPage = () => {
               icon={<Truck className="w-5 h-5 sm:w-6 sm:h-6" />}
               bgColor="bg-gradient-to-r from-blue-500 to-indigo-600"
               iconColor="text-white"
+              onClick={hasPermission("view_kpis") ? () => router.push("/dashboard/shipments") : undefined}
               currentMonth={(data.currentMonthData?.shipments || 0).toLocaleString()}
             />
             {!hasPermission("view_kpis") && (
