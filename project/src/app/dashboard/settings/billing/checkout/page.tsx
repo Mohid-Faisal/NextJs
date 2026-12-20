@@ -73,9 +73,9 @@ const MANUAL_ACCOUNT_DETAILS: Record<
   Exclude<PaymentTabKey, "CARD">,
   {
     bankName: string;
-    accountTitle: string;
-    accountLabel: string;
-    accountValue: string;
+    accountTitle?: string;
+    accountLabel?: string;
+    accountValue?: string;
     logo: string;
     gradient: string;
     instructions: string;
@@ -93,9 +93,6 @@ const MANUAL_ACCOUNT_DETAILS: Record<
   },
   JAZZCASH: {
     bankName: "JazzCash Mobile Wallet",
-    accountTitle: "Zeeshan Ahmad",
-    accountLabel: "Mobile Number",
-    accountValue: "0310-7654321",
     logo: "/logo/jazzcash.png",
     gradient: "from-rose-600 via-red-700 to-amber-700",
     instructions:
@@ -103,9 +100,6 @@ const MANUAL_ACCOUNT_DETAILS: Record<
   },
   EASYPAISA: {
     bankName: "Easypaisa Mobile Wallet",
-    accountTitle: "Zeeshan Ahmad",
-    accountLabel: "Mobile Number",
-    accountValue: "0300-1234567",
     logo: "/logo/easypaisa.svg",
     gradient: "from-green-600 to-emerald-800",
     instructions:
@@ -570,9 +564,11 @@ function BillingCheckoutInner() {
                             <p className="font-bold text-sm leading-tight">
                               {manualInfo.bankName}
                             </p>
-                            <p className="text-[11px] text-white/80">
-                              Account Title: {manualInfo.accountTitle}
-                            </p>
+                            {manualInfo.accountTitle && (
+                              <p className="text-[11px] text-white/80">
+                                Account Title: {manualInfo.accountTitle}
+                              </p>
+                            )}
                           </div>
                         </div>
                         <Badge className="bg-white/20 hover:bg-white/20 text-white border-0 text-[10px]">
@@ -580,37 +576,39 @@ function BillingCheckoutInner() {
                         </Badge>
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 rounded-lg bg-black/20 px-3 py-2">
-                        <div className="min-w-0">
-                          <span className="text-[10px] uppercase tracking-wider text-white/75 block leading-none">
-                            {manualInfo.accountLabel}
-                          </span>
-                          <span className="font-mono font-bold text-sm tracking-wide break-all">
-                            {manualInfo.accountValue}
-                          </span>
+                      {manualInfo.accountValue && manualInfo.accountLabel && (
+                        <div className="flex items-center justify-between gap-2 rounded-lg bg-black/20 px-3 py-2">
+                          <div className="min-w-0">
+                            <span className="text-[10px] uppercase tracking-wider text-white/75 block leading-none">
+                              {manualInfo.accountLabel}
+                            </span>
+                            <span className="font-mono font-bold text-sm tracking-wide break-all">
+                              {manualInfo.accountValue}
+                            </span>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            onClick={() =>
+                              handleCopy(manualInfo.accountValue!, manualInfo.accountLabel!)
+                            }
+                            className="shrink-0 h-8 text-xs font-bold bg-white/95 hover:bg-white text-slate-900 cursor-pointer"
+                          >
+                            {copiedField === manualInfo.accountLabel ? (
+                              <>
+                                <Check className="w-3.5 h-3.5 mr-1 text-emerald-600" />
+                                Copied
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5 mr-1" />
+                                Copy
+                              </>
+                            )}
+                          </Button>
                         </div>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="secondary"
-                          onClick={() =>
-                            handleCopy(manualInfo.accountValue, manualInfo.accountLabel)
-                          }
-                          className="shrink-0 h-8 text-xs font-bold bg-white/95 hover:bg-white text-slate-900 cursor-pointer"
-                        >
-                          {copiedField === manualInfo.accountLabel ? (
-                            <>
-                              <Check className="w-3.5 h-3.5 mr-1 text-emerald-600" />
-                              Copied
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3.5 h-3.5 mr-1" />
-                              Copy
-                            </>
-                          )}
-                        </Button>
-                      </div>
+                      )}
                     </div>
 
                     <p className="text-xs text-slate-600 dark:text-slate-400">
@@ -641,38 +639,41 @@ function BillingCheckoutInner() {
                         <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">
                           Receipt Screenshot (optional)
                         </Label>
-                        <div className="flex items-center gap-2 h-10">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            disabled={uploading}
-                            asChild
-                            className="h-10 rounded-xl px-3.5 cursor-pointer"
-                          >
-                            <label className="flex items-center gap-2 cursor-pointer">
-                              {uploading ? (
-                                <Loader2 className="w-4 h-4 animate-spin" />
-                              ) : (
-                                <UploadCloud className="w-4 h-4" />
-                              )}
-                              <span className="text-xs font-semibold">
-                                {receiptUrl ? "Change File" : "Upload Receipt"}
-                              </span>
-                              <input
-                                type="file"
-                                accept="image/*"
-                                className="hidden"
-                                onChange={handleUpload}
-                                disabled={uploading}
-                              />
-                            </label>
-                          </Button>
-                          {receiptUrl && (
-                            <span className="text-xs font-semibold text-emerald-600 flex items-center gap-1">
-                              <Check className="w-3.5 h-3.5" /> Uploaded
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={uploading}
+                          asChild
+                          className={`w-full h-10 rounded-xl px-3.5 justify-center cursor-pointer ${
+                            receiptUrl
+                              ? "border-emerald-300 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-400"
+                              : ""
+                          }`}
+                        >
+                          <label className="flex w-full items-center justify-center gap-2 cursor-pointer">
+                            {uploading ? (
+                              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                            ) : receiptUrl ? (
+                              <Check className="w-4 h-4 shrink-0" />
+                            ) : (
+                              <UploadCloud className="w-4 h-4 shrink-0" />
+                            )}
+                            <span className="text-xs font-semibold truncate">
+                              {uploading
+                                ? "Uploading…"
+                                : receiptUrl
+                                ? "Receipt Uploaded (Change)"
+                                : "Upload Receipt"}
                             </span>
-                          )}
-                        </div>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={handleUpload}
+                              disabled={uploading}
+                            />
+                          </label>
+                        </Button>
                       </div>
                     </div>
 
