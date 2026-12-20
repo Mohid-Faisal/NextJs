@@ -234,7 +234,7 @@ function BillingPageInner() {
   };
 
   return (
-    <div className="px-3 sm:px-4 py-2 space-y-2.5 w-full transition-all duration-300 ease-in-out">
+    <div className="px-3 sm:px-4 py-2 sm:py-3 space-y-2.5 w-full xl:min-h-[calc(100dvh-4.5rem)] flex flex-col transition-all duration-300 ease-in-out">
       {/* Header section with top-right current plan circular indicators */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 w-full transition-all duration-300 ease-in-out">
         <div className="space-y-0.5 shrink-0">
@@ -346,8 +346,8 @@ function BillingPageInner() {
         </div>
       </div>
 
-      <div className="pt-2">
-        <div className="flex flex-wrap xl:flex-nowrap justify-center gap-3 w-full transition-all duration-300 ease-in-out">
+      <div className="pt-2 flex-1 flex flex-col">
+        <div className="flex flex-wrap xl:flex-nowrap justify-center items-stretch gap-3 w-full flex-1 transition-all duration-300 ease-in-out">
           {plans.map((p) => {
             const isCurrent = plan?.code === p.code;
             const isGrowth = p.code === "growth";
@@ -378,7 +378,7 @@ function BillingPageInner() {
             return (
               <Card 
                 key={p.id} 
-                className={`relative flex flex-col justify-between p-3.5 gap-0 transition-all duration-300 w-full sm:w-[calc(50%-0.5rem)] lg:flex-1 min-w-0 rounded-2xl ${
+                className={`relative flex flex-col justify-between p-4 sm:p-5 gap-0 transition-all duration-300 w-full sm:w-[calc(50%-0.5rem)] lg:flex-1 min-w-0 rounded-2xl ${
                   isCurrent 
                     ? "border-2 border-indigo-600 dark:border-indigo-500 shadow-xl bg-slate-50/50 dark:bg-slate-955/45 backdrop-blur-md" 
                     : isGrowth 
@@ -433,17 +433,17 @@ function BillingPageInner() {
 
                   <hr className="border-slate-100 dark:border-slate-800/50" />
 
-                  <ul className="space-y-1 text-[11px] text-slate-600 dark:text-slate-400 flex-1 leading-snug">
+                  <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-400 flex-1 py-1.5 leading-snug">
                     {getChecklistForPlan(p).map((item, idx) => (
-                      <li key={idx} className="flex items-start gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                      <li key={idx} className="flex items-start gap-2">
+                        <Check className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
                         <span>{item}</span>
                       </li>
                     ))}
                   </ul>
 
                   <Button
-                    className={`w-full mt-2 h-9 py-0 text-xs rounded-xl font-bold cursor-pointer transition-all ${
+                    className={`w-full mt-auto h-10 py-0 text-xs sm:text-sm rounded-xl font-bold cursor-pointer transition-all ${
                       isCurrent
                         ? "bg-slate-100 hover:bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500 cursor-not-allowed border border-slate-205 dark:border-slate-700"
                         : isGrowth
