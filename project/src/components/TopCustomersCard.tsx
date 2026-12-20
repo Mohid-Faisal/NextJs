@@ -637,9 +637,18 @@ export default function TopCustomersCard({
                             <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                               {secondaryText}
                             </span>
-                            {c.currentBalance > 0 && (
-                              <span className="text-[10px] font-semibold text-rose-600 dark:text-rose-400 shrink-0 tabular-nums">
-                                Due {currency} {formatCompact(c.currentBalance)}
+                            {Math.abs(c.currentBalance) >= 0.01 && (
+                              <span
+                                className={`text-[10px] font-semibold shrink-0 tabular-nums ${
+                                  c.currentBalance < 0
+                                    ? "text-rose-600 dark:text-rose-400"
+                                    : "text-amber-600 dark:text-amber-400"
+                                }`}
+                                title={formatExactMoney(c.currentBalance, currency)}
+                              >
+                                {c.currentBalance < 0
+                                  ? `Due ${currency} ${formatCompact(Math.abs(c.currentBalance))}`
+                                  : `Bal ${currency} ${formatCompact(c.currentBalance)}`}
                               </span>
                             )}
                           </div>
@@ -724,14 +733,16 @@ export default function TopCustomersCard({
                       </p>
                       <p
                         className={`text-xs sm:text-sm font-extrabold mt-1 tabular-nums break-words ${
-                          activeCustomer.currentBalance > 0
+                          Math.abs(activeCustomer.currentBalance) < 0.01
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : activeCustomer.currentBalance < 0
                             ? "text-rose-600 dark:text-rose-400"
-                            : "text-emerald-600 dark:text-emerald-400"
+                            : "text-amber-600 dark:text-amber-400"
                         }`}
                       >
-                        {activeCustomer.currentBalance > 0
-                          ? formatExactMoney(activeCustomer.currentBalance, currency)
-                          : "Settled"}
+                        {Math.abs(activeCustomer.currentBalance) < 0.01
+                          ? "Settled"
+                          : formatExactMoney(activeCustomer.currentBalance, currency)}
                       </p>
                     </div>
                   </div>
@@ -873,14 +884,21 @@ export default function TopCustomersCard({
                         </td>
                         <td
                           className={`py-2.5 px-3 text-right font-semibold tabular-nums whitespace-nowrap ${
-                            c.currentBalance > 0
+                            Math.abs(c.currentBalance) < 0.01
+                              ? "text-emerald-600 dark:text-emerald-400"
+                              : c.currentBalance < 0
                               ? "text-rose-600 dark:text-rose-400"
-                              : "text-emerald-600 dark:text-emerald-400"
+                              : "text-amber-600 dark:text-amber-400"
                           }`}
+                          title={
+                            Math.abs(c.currentBalance) < 0.01
+                              ? "Settled"
+                              : formatExactMoney(c.currentBalance, currency)
+                          }
                         >
-                          {c.currentBalance > 0
-                            ? `${currency} ${formatCompact(c.currentBalance)}`
-                            : "Settled"}
+                          {Math.abs(c.currentBalance) < 0.01
+                            ? "Settled"
+                            : `${currency} ${formatCompact(c.currentBalance)}`}
                         </td>
                         <td className="py-2.5 px-3 text-right whitespace-nowrap">
                           <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
