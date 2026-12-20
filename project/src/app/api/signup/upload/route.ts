@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { rateLimit, rateLimitResponse, getClientIp } from "@/lib/rateLimit";
+import { saveLocalUpload } from "@/lib/storage/localUploads";
 
 // Public upload endpoint for signup receipt screenshots (no auth required —
 // used before account creation). Hardened with strict type/extension checks,
@@ -21,7 +22,8 @@ export async function POST(request: NextRequest) {
 
     // Validate file type (declared MIME + extension must both be allowed)
     const allowedTypes = ["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"];
-    if (!allowedTypes.includes(file.type)) {
+    const normalizedType = file.type === "image/jpg" ? "image/jpeg" : file.type;
+    if (!allowedTypes.includes(normalizedType)) {
       return NextResponse.json({ error: "Invalid file type. Accepted: JPEG, PNG, WebP, GIF, PDF" }, { status: 400 });
     }
 
@@ -56,11 +58,11 @@ export async function POST(request: NextRequest) {
     const secretKey = process.env.CPANEL_UPLOAD_SECRET_KEY;
 
     if (!storageUrl || !secretKey) {
-      console.error("❌ cPanel storage environment variables are missing.");
-      return NextResponse.json(
-        { error: "Storage configuration is missing on the server" },
-        { status: 500 }
-      );
+      const saved = await saveLocalUpload(file, ext);
+      return NextResponse.json({
+        success: true,
+        url: saved.url,
+      });
     }
 
     const cpanelFormData = new FormData();

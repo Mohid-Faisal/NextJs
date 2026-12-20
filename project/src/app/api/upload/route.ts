@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/auth/requireApiSession";
 import { rateLimit, rateLimitResponse, getClientIp } from "@/lib/rateLimit";
+import {
+  deleteLocalUpload,
+  extractLocalUploadFilename,
+  saveLocalUpload,
+} from "@/lib/storage/localUploads";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +40,13 @@ async function sniffFileType(file: File): Promise<{ ok: boolean; reason?: string
       return { ok: false, reason: `File content (${detected.mime}) is not an allowed type` };
     }
     // Declared type must roughly agree with detected content
-    if (file.type && file.type !== "application/octet-stream" && file.type !== detected.mime) {
+    const normalizedType =
+      file.type === "image/jpg" ? "image/jpeg" : file.type;
+    if (
+      normalizedType &&
+      normalizedType !== "application/octet-stream" &&
+      normalizedType !== detected.mime
+    ) {
       return { ok: false, reason: "File content does not match its declared type" };
     }
     return { ok: true };
@@ -100,11 +111,8 @@ export async function POST(req: NextRequest) {
     const secretKey = process.env.CPANEL_UPLOAD_SECRET_KEY;
 
     if (!storageUrl || !secretKey) {
-      console.error("cPanel storage environment variables are missing.");
-      return NextResponse.json(
-        { success: false, error: "Storage configuration is missing on the server" },
-        { status: 500 }
-      );
+      const saved = await saveLocalUpload(file, ext);
+      return NextResponse.json({ success: true, url: saved.url });
     }
 
     const cpanelFormData = new FormData();
@@ -181,6 +189,11 @@ export async function DELETE(req: NextRequest) {
         { success: false, error: "File is not associated with your organization" },
         { status: 403 }
       );
+    }
+
+    if (extractLocalUploadFilename(url)) {
+      await deleteLocalUpload(url);
+      return NextResponse.json({ success: true });
     }
 
     const storageUrl = process.env.NEXT_PUBLIC_CPANEL_STORAGE_URL;
