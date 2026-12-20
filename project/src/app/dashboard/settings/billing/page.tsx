@@ -234,27 +234,27 @@ function BillingPageInner() {
   };
 
   return (
-    <div className="p-6 space-y-8 w-full transition-all duration-300 ease-in-out">
+    <div className="p-3 sm:p-4 space-y-4 w-full transition-all duration-300 ease-in-out">
       {/* Header section with top-right current plan circular indicators */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 w-full transition-all duration-300 ease-in-out">
-        <div className="space-y-1 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-indigo-50 dark:bg-indigo-950/30 rounded-xl text-indigo-600 dark:text-indigo-400">
-              <Wallet className="h-7 w-7" />
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 w-full transition-all duration-300 ease-in-out">
+        <div className="space-y-0.5 shrink-0">
+          <div className="flex items-center gap-2.5">
+            <div className="p-1.5 bg-indigo-50 dark:bg-indigo-950/30 rounded-xl text-indigo-600 dark:text-indigo-400">
+              <Wallet className="h-6 w-6" />
             </div>
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight text-slate-900 dark:text-white">
+            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 dark:text-white">
               Plan & Billing
             </h1>
           </div>
-          <p className="text-sm text-slate-500 dark:text-slate-400 pl-1">
-            Monitor organization limits, change subscription tiers, or submit local bank transfer proofs.
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 pl-0.5">
+            Monitor organization limits and manage your subscription tier.
           </p>
         </div>
 
         {/* Top-right Current Plan & Limits card */}
         {usage && (
-          <Card className="border-slate-200 dark:border-slate-800 bg-white/50 dark:bg-slate-900/50 backdrop-blur-sm shadow-sm rounded-2xl p-5 flex flex-row items-center gap-8 transition-all duration-300 ease-in-out md:ml-auto shrink-0 w-full md:w-auto">
-            <div className="flex items-center gap-4">
+          <Card className="border-slate-200 dark:border-slate-800 bg-white/50 dark:bg-slate-900/50 backdrop-blur-sm shadow-sm rounded-2xl px-4 py-2.5 flex flex-row items-center gap-5 transition-all duration-300 ease-in-out md:ml-auto shrink-0 w-full md:w-auto">
+            <div className="flex items-center gap-3">
               <CircularProgress
                 label="Shipments"
                 used={usage.shipmentsThisMonth}
@@ -271,14 +271,14 @@ function BillingPageInner() {
                 max={subStatus === "trialing" ? -1 : (usage.maxBranches || 0)}
               />
             </div>
-            <div className="h-14 w-px bg-slate-200 dark:bg-slate-800" />
-            <div className="flex flex-col justify-center pl-1">
+            <div className="h-12 w-px bg-slate-200 dark:bg-slate-800" />
+            <div className="flex flex-col justify-center">
               <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">Current Plan</p>
-              <p className="text-base font-black text-slate-800 dark:text-white capitalize mt-0.5">
+              <p className="text-sm font-black text-slate-800 dark:text-white capitalize mt-0.5">
                 {subStatus === "trialing" ? "Free Trial" : plan?.name ?? "—"}
               </p>
               {subStatus && (
-                <Badge className="mt-1.5 text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-950/20 dark:text-indigo-400 border border-indigo-100 w-max">
+                <Badge className="mt-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-950/20 dark:text-indigo-400 border border-indigo-100 w-max">
                   {subStatus === "trialing" ? "trial" : subStatus}
                 </Badge>
               )}
@@ -286,31 +286,31 @@ function BillingPageInner() {
           </Card>
         )}
       </div>
-      <hr className="border-slate-200/60 dark:border-slate-800/40 my-3" />
+      <hr className="border-slate-200/60 dark:border-slate-800/40" />
 
       {(trialExpired || inactive) && (
-        <Card className="border-rose-200 dark:border-rose-900/30 bg-rose-50/40 dark:bg-rose-950/10 rounded-2xl overflow-hidden shadow-sm">
-          <CardContent className="flex items-center gap-3 py-4">
-            <AlertTriangle className="h-5 w-5 text-rose-500 shrink-0" />
-            <p className="text-sm font-medium text-rose-800 dark:text-rose-300">
+        <Card className="border-rose-200 dark:border-rose-900/30 bg-rose-50/40 dark:bg-rose-950/10 rounded-xl overflow-hidden shadow-sm">
+          <CardContent className="flex items-center gap-2.5 py-2.5 px-4">
+            <AlertTriangle className="h-4 w-4 text-rose-500 shrink-0" />
+            <p className="text-xs sm:text-sm font-medium text-rose-800 dark:text-rose-300">
               {inactive
-                ? "Your subscription is inactive. Choose a plan or submit local payment proof below to restore full access."
-                : "Your free trial has ended. Choose a plan or submit local payment proof below to keep creating shipments."}
+                ? "Your subscription is inactive. Choose a plan below to restore full access."
+                : "Your free trial has ended. Choose a plan below to keep creating shipments."}
             </p>
           </CardContent>
         </Card>
       )}
 
       {/* Upgrade Tiers Header & Switcher */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white">Upgrade Tiers</h2>
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white">Upgrade Tiers</h2>
           {!canManage ? (
-            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Only organization owners and administrators can change subscription plans.
             </p>
           ) : (
-            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Choose a subscription tier that fits your shipping operations.
             </p>
           )}
@@ -346,8 +346,8 @@ function BillingPageInner() {
         </div>
       </div>
 
-      <div className="space-y-4">
-        <div className="flex flex-wrap xl:flex-nowrap justify-center gap-4 xl:gap-5 w-full transition-all duration-300 ease-in-out">
+      <div className="pt-1">
+        <div className="flex flex-wrap xl:flex-nowrap justify-center gap-3 w-full transition-all duration-300 ease-in-out">
           {plans.map((p) => {
             const isCurrent = plan?.code === p.code;
             const isGrowth = p.code === "growth";
@@ -378,7 +378,7 @@ function BillingPageInner() {
             return (
               <Card 
                 key={p.id} 
-                className={`relative flex flex-col justify-between p-5 transition-all duration-300 w-full sm:w-[calc(50%-0.5rem)] lg:flex-1 min-w-0 rounded-2xl ${
+                className={`relative flex flex-col justify-between p-4 transition-all duration-300 w-full sm:w-[calc(50%-0.5rem)] lg:flex-1 min-w-0 rounded-2xl ${
                   isCurrent 
                     ? "border-2 border-indigo-600 dark:border-indigo-500 shadow-xl bg-slate-50/50 dark:bg-slate-955/45 backdrop-blur-md" 
                     : isGrowth 
@@ -387,12 +387,12 @@ function BillingPageInner() {
                 }`}
               >
                 {isGrowth && (
-                  <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-gradient-to-r from-indigo-500 to-purple-600 text-white text-[10px] font-bold px-3.5 py-1.5 rounded-full uppercase flex items-center gap-1 shadow-md shadow-indigo-500/10">
-                    <Sparkles className="w-3 h-3 fill-white" /> Popular
+                  <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-gradient-to-r from-indigo-500 to-purple-600 text-white text-[9px] font-bold px-3 py-1 rounded-full uppercase flex items-center gap-1 shadow-md shadow-indigo-500/10">
+                    <Sparkles className="w-2.5 h-2.5 fill-white" /> Popular
                   </div>
                 )}
 
-                <div className="space-y-3 flex-1 flex flex-col justify-between">
+                <div className="space-y-2 flex-1 flex flex-col justify-between">
                   <div>
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
@@ -412,38 +412,38 @@ function BillingPageInner() {
                     )}
                   </div>
 
-                  <div className="pt-2">
+                  <div className="pt-1">
                     <div className="flex items-baseline gap-0.5">
-                      <span className="text-3xl font-extrabold text-slate-900 dark:text-white">
+                      <span className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">
                         {formattedPrice}
                       </span>
                       <span className="text-xs text-muted-foreground font-semibold">/month</span>
                     </div>
                     {billingPeriod === "yearly" ? (
-                      <p className="text-[10px] text-green-650 dark:text-green-400 font-bold mt-1">
+                      <p className="text-[10px] text-green-650 dark:text-green-400 font-bold mt-0.5">
                         Billed annually as {formattedAnnualPrice}
                       </p>
                     ) : (
-                      <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-1 font-semibold flex items-center justify-start flex-wrap gap-1">
+                      <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5 font-semibold flex items-center justify-start flex-wrap gap-1">
                         <span>{formattedAnnualPrice}/year</span>
                         <span className="text-green-650 dark:text-green-400 font-bold ml-0.5">(save {discountPercent}%)</span>
                       </p>
                     )}
                   </div>
 
-                  <hr className="border-slate-100 dark:border-slate-800/50 my-1" />
+                  <hr className="border-slate-100 dark:border-slate-800/50 my-0.5" />
 
-                  <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-400 flex-1 py-1">
+                  <ul className="space-y-1.5 text-xs text-slate-600 dark:text-slate-400 flex-1 py-0.5">
                     {getChecklistForPlan(p).map((item, idx) => (
                       <li key={idx} className="flex items-start gap-2">
-                        <Check className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                        <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
                         <span>{item}</span>
                       </li>
                     ))}
                   </ul>
 
                   <Button
-                    className={`w-full mt-4 py-3.5 rounded-xl font-bold cursor-pointer transition-all ${
+                    className={`w-full mt-2 py-2.5 h-10 rounded-xl font-bold cursor-pointer transition-all ${
                       isCurrent
                         ? "bg-slate-100 hover:bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500 cursor-not-allowed border border-slate-205 dark:border-slate-700"
                         : isGrowth

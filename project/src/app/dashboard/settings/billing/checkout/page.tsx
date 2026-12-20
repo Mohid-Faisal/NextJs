@@ -363,15 +363,15 @@ function BillingCheckoutInner() {
   const manualInfo = activeTab !== "CARD" ? MANUAL_ACCOUNT_DETAILS[activeTab] : null;
 
   return (
-    <div className="max-w-6xl mx-auto p-4 sm:p-6 space-y-6">
+    <div className="max-w-5xl mx-auto p-3 sm:p-4 space-y-3.5">
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div className="flex items-center gap-2.5">
           <Link href="/dashboard/settings/billing">
             <Button
               variant="outline"
               size="icon"
-              className="rounded-full bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 shadow-xs cursor-pointer"
+              className="h-9 w-9 rounded-full bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 shadow-xs cursor-pointer"
               aria-label="Back to Plan & Billing"
             >
               <ArrowLeft className="h-4 w-4" />
@@ -379,24 +379,24 @@ function BillingCheckoutInner() {
           </Link>
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+              <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
                 Select Payment Method
               </h1>
-              <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-900/60 capitalize">
+              <span className="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-900/60 capitalize">
                 {plan.name} Plan
               </span>
             </div>
-            <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-              Complete your subscription upgrade securely below.
+            <p className="text-xs text-muted-foreground">
+              Complete your subscription upgrade below.
             </p>
           </div>
         </div>
       </div>
 
       {/* Horizontal 5 Payment Method Tabs (Daraz Cashier layout) */}
-      <Card className="rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
-        <div className="px-4 sm:px-6 pt-5 pb-4 bg-slate-50/80 dark:bg-slate-950/50 border-b border-slate-200/80 dark:border-slate-800">
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+      <Card className="rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden gap-0 py-0">
+        <div className="px-3 sm:px-4 py-3 bg-slate-50/80 dark:bg-slate-950/50 border-b border-slate-200/80 dark:border-slate-800">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
             {PAYMENT_TABS.map((tab) => {
               const isSelected = activeTab === tab.key;
               const isCardDisabled = tab.key === "CARD" && !cardAvailable;
@@ -405,7 +405,7 @@ function BillingCheckoutInner() {
                   key={tab.key}
                   type="button"
                   onClick={() => setActiveTab(tab.key)}
-                  className={`relative flex flex-col items-center justify-center gap-2 rounded-xl px-3 py-4 text-center border transition-all cursor-pointer ${
+                  className={`relative flex flex-col items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 text-center border transition-all cursor-pointer ${
                     isSelected
                       ? "bg-white dark:bg-slate-900 border-indigo-500 ring-2 ring-indigo-500/15 shadow-sm"
                       : isCardDisabled
@@ -414,11 +414,11 @@ function BillingCheckoutInner() {
                   }`}
                 >
                   {isCardDisabled && (
-                    <span className="absolute top-2 right-2 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400 leading-none">
+                    <span className="absolute top-1.5 right-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400 leading-none">
                       Unavailable
                     </span>
                   )}
-                  <div className="w-11 h-11 rounded-xl bg-slate-50 dark:bg-slate-800 flex items-center justify-center p-1.5 shrink-0">
+                  <div className="w-9 h-9 rounded-lg bg-slate-50 dark:bg-slate-800 flex items-center justify-center p-1 shrink-0">
                     {tab.logo ? (
                       <img
                         src={tab.logo}
@@ -429,7 +429,7 @@ function BillingCheckoutInner() {
                       />
                     ) : (
                       <CreditCard
-                        className={`w-6 h-6 ${
+                        className={`w-5 h-5 ${
                           isCardDisabled
                             ? "text-slate-400"
                             : isSelected
@@ -441,7 +441,7 @@ function BillingCheckoutInner() {
                   </div>
                   <div className="min-w-0">
                     <p
-                      className={`text-xs sm:text-sm font-bold leading-tight ${
+                      className={`text-xs font-bold leading-tight ${
                         isSelected
                           ? "text-indigo-700 dark:text-indigo-300"
                           : "text-slate-800 dark:text-slate-200"
@@ -449,7 +449,7 @@ function BillingCheckoutInner() {
                     >
                       {tab.label}
                     </p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-none">
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-none">
                       {tab.sublabel}
                     </p>
                   </div>
@@ -460,12 +460,12 @@ function BillingCheckoutInner() {
         </div>
 
         {/* Two-Column Body: Active Payment Form (Left) + Order Summary (Right) */}
-        <CardContent className="p-5 sm:p-6">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <CardContent className="p-3.5 sm:p-4">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
             {/* Left: Payment Panel */}
-            <div className="lg:col-span-7 space-y-5">
+            <div className="lg:col-span-7 space-y-3.5">
               {activeTab === "CARD" ? (
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 space-y-4 bg-slate-50/50 dark:bg-slate-950/30">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 bg-slate-50/50 dark:bg-slate-950/30">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-2.5">
                       <CreditCard className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
@@ -495,7 +495,7 @@ function BillingCheckoutInner() {
                         type="button"
                         disabled={checkoutBusy}
                         onClick={handleCardCheckout}
-                        className="w-full h-12 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm cursor-pointer"
+                        className="w-full h-10 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm cursor-pointer"
                       >
                         {checkoutBusy ? (
                           <>
@@ -551,15 +551,15 @@ function BillingCheckoutInner() {
                 manualInfo && (
                   <form
                     onSubmit={(e) => handleManualSubmit(e, numericTotal)}
-                    className="space-y-5"
+                    className="space-y-3"
                   >
                     {/* Account Details Card */}
                     <div
-                      className={`rounded-2xl bg-gradient-to-br ${manualInfo.gradient} text-white p-5 shadow-md space-y-4`}
+                      className={`rounded-xl bg-gradient-to-br ${manualInfo.gradient} text-white p-3.5 shadow-md space-y-2.5`}
                     >
                       <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="flex items-center gap-3">
-                          <div className="w-11 h-11 rounded-xl bg-white p-1.5 flex items-center justify-center shrink-0 shadow-sm">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-9 h-9 rounded-lg bg-white p-1 flex items-center justify-center shrink-0 shadow-sm">
                             <img
                               src={manualInfo.logo}
                               alt={manualInfo.bankName}
@@ -567,10 +567,10 @@ function BillingCheckoutInner() {
                             />
                           </div>
                           <div>
-                            <p className="font-bold text-base leading-tight">
+                            <p className="font-bold text-sm leading-tight">
                               {manualInfo.bankName}
                             </p>
-                            <p className="text-xs text-white/80 mt-0.5">
+                            <p className="text-[11px] text-white/80">
                               Account Title: {manualInfo.accountTitle}
                             </p>
                           </div>
@@ -580,12 +580,12 @@ function BillingCheckoutInner() {
                         </Badge>
                       </div>
 
-                      <div className="flex items-center justify-between gap-3 rounded-xl bg-black/20 px-4 py-3">
+                      <div className="flex items-center justify-between gap-2 rounded-lg bg-black/20 px-3 py-2">
                         <div className="min-w-0">
-                          <span className="text-[10px] uppercase tracking-wider text-white/75 block">
+                          <span className="text-[10px] uppercase tracking-wider text-white/75 block leading-none">
                             {manualInfo.accountLabel}
                           </span>
-                          <span className="font-mono font-bold text-base tracking-wide break-all">
+                          <span className="font-mono font-bold text-sm tracking-wide break-all">
                             {manualInfo.accountValue}
                           </span>
                         </div>
@@ -596,7 +596,7 @@ function BillingCheckoutInner() {
                           onClick={() =>
                             handleCopy(manualInfo.accountValue, manualInfo.accountLabel)
                           }
-                          className="shrink-0 h-9 text-xs font-bold bg-white/95 hover:bg-white text-slate-900 cursor-pointer"
+                          className="shrink-0 h-8 text-xs font-bold bg-white/95 hover:bg-white text-slate-900 cursor-pointer"
                         >
                           {copiedField === manualInfo.accountLabel ? (
                             <>
@@ -613,13 +613,13 @@ function BillingCheckoutInner() {
                       </div>
                     </div>
 
-                    <p className="text-sm text-slate-600 dark:text-slate-400">
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
                       {manualInfo.instructions}
                     </p>
 
                     {/* Transaction Reference & Screenshot Upload */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div className="space-y-1.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1">
                         <Label
                           htmlFor="checkout-tid"
                           className="text-xs font-bold text-slate-700 dark:text-slate-300"
@@ -633,21 +633,21 @@ function BillingCheckoutInner() {
                           value={referenceId}
                           onChange={(e) => setReferenceId(e.target.value)}
                           required
-                          className="h-11 rounded-xl"
+                          className="h-10 rounded-xl"
                         />
                       </div>
 
-                      <div className="space-y-1.5">
+                      <div className="space-y-1">
                         <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">
                           Receipt Screenshot (optional)
                         </Label>
-                        <div className="flex items-center gap-2 h-11">
+                        <div className="flex items-center gap-2 h-10">
                           <Button
                             type="button"
                             variant="outline"
                             disabled={uploading}
                             asChild
-                            className="h-11 rounded-xl px-4 cursor-pointer"
+                            className="h-10 rounded-xl px-3.5 cursor-pointer"
                           >
                             <label className="flex items-center gap-2 cursor-pointer">
                               {uploading ? (
@@ -669,18 +669,18 @@ function BillingCheckoutInner() {
                           </Button>
                           {receiptUrl && (
                             <span className="text-xs font-semibold text-emerald-600 flex items-center gap-1">
-                              <Check className="w-4 h-4" /> Uploaded
+                              <Check className="w-3.5 h-3.5" /> Uploaded
                             </span>
                           )}
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex flex-col sm:flex-row gap-3 pt-1">
+                    <div className="flex flex-col sm:flex-row gap-2.5 pt-0.5">
                       <Button
                         type="submit"
                         disabled={submitting || uploading}
-                        className="flex-1 h-12 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow-md shadow-indigo-500/15 cursor-pointer"
+                        className="flex-1 h-10 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow-md shadow-indigo-500/15 cursor-pointer"
                       >
                         {submitting ? (
                           <>
@@ -696,7 +696,7 @@ function BillingCheckoutInner() {
                         variant="outline"
                         disabled={submitting}
                         onClick={() => router.push("/dashboard/settings/billing")}
-                        className="h-12 rounded-xl px-5 cursor-pointer"
+                        className="h-10 rounded-xl px-5 cursor-pointer"
                       >
                         Cancel
                       </Button>
@@ -708,8 +708,8 @@ function BillingCheckoutInner() {
 
             {/* Right: Order Summary */}
             <div className="lg:col-span-5">
-              <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/40 p-5 sm:p-6 space-y-4">
-                <h2 className="font-extrabold text-lg text-slate-900 dark:text-white">
+              <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/40 p-4 space-y-3">
+                <h2 className="font-extrabold text-base text-slate-900 dark:text-white">
                   Order Summary
                 </h2>
 
@@ -738,7 +738,7 @@ function BillingCheckoutInner() {
                   <button
                     type="button"
                     onClick={() => setBillingCycle("monthly")}
-                    className={`py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    className={`py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                       billingCycle === "monthly"
                         ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm"
                         : "text-slate-600 dark:text-slate-400"
@@ -749,7 +749,7 @@ function BillingCheckoutInner() {
                   <button
                     type="button"
                     onClick={() => setBillingCycle("yearly")}
-                    className={`py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    className={`py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                       billingCycle === "yearly"
                         ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm"
                         : "text-slate-600 dark:text-slate-400"
@@ -762,7 +762,7 @@ function BillingCheckoutInner() {
                   </button>
                 </div>
 
-                <div className="space-y-2.5 text-sm pt-1">
+                <div className="space-y-2 text-xs sm:text-sm pt-0.5">
                   <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
                     <span className="capitalize">
                       {plan.name} Plan ({billingCycle === "yearly" ? "12 months" : "1 month"})
@@ -789,16 +789,16 @@ function BillingCheckoutInner() {
                   </div>
                 </div>
 
-                <div className="border-t border-slate-200 dark:border-slate-700 pt-4 flex items-baseline justify-between gap-2">
+                <div className="border-t border-slate-200 dark:border-slate-700 pt-2.5 flex items-baseline justify-between gap-2">
                   <span className="font-bold text-sm text-slate-900 dark:text-white">
                     Total Amount
                   </span>
-                  <span className="text-2xl font-extrabold text-orange-600 dark:text-orange-400 tabular-nums">
+                  <span className="text-xl font-extrabold text-orange-600 dark:text-orange-400 tabular-nums">
                     {formatPlanPrice(numericTotal, currency)}
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 pt-1">
+                <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                   <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
                   <span>
                     {activeTab === "CARD" && cardAvailable
