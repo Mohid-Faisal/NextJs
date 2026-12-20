@@ -112,31 +112,50 @@ const Navbar = ({
       };
     }
 
+    const setGoogTransCookie = (value: string, expired = false) => {
+      const expires = expired ? "expires=Thu, 01 Jan 1970 00:00:00 UTC; " : "";
+      document.cookie = `googtrans=${value}; ${expires}path=/;`;
+      const host = window.location.hostname;
+      if (host && host !== "localhost") {
+        document.cookie = `googtrans=${value}; ${expires}path=/; domain=${host};`;
+        const parts = host.split(".");
+        if (parts.length >= 2) {
+          const rootDomain = `.${parts.slice(-2).join(".")}`;
+          document.cookie = `googtrans=${value}; ${expires}path=/; domain=${rootDomain};`;
+        }
+      }
+    };
+
     if (langCode === "en") {
-      document.cookie = "googtrans=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
-      document.cookie = `googtrans=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/; domain=${window.location.hostname};`;
+      setGoogTransCookie("", true);
       const combo = document.querySelector(".goog-te-combo") as HTMLSelectElement | null;
       if (combo && combo.value && combo.value !== "en") {
+        combo.value = "en";
+        combo.dispatchEvent(new Event("change", { bubbles: true }));
         window.location.reload();
       }
       return;
     }
 
     const cookieVal = `/en/${langCode}`;
-    document.cookie = `googtrans=${cookieVal}; path=/;`;
-    document.cookie = `googtrans=${cookieVal}; path=/; domain=${window.location.hostname};`;
+    setGoogTransCookie(cookieVal);
 
     const triggerCombo = () => {
       const combo = document.querySelector(".goog-te-combo") as HTMLSelectElement | null;
       if (combo) {
         combo.value = langCode;
-        combo.dispatchEvent(new Event("change"));
+        combo.dispatchEvent(new Event("change", { bubbles: true }));
         return true;
       }
       return false;
     };
 
     if (triggerCombo()) return;
+
+    const waitForComboAndTrigger = (attemptsLeft = 20) => {
+      if (triggerCombo() || attemptsLeft <= 0) return;
+      window.setTimeout(() => waitForComboAndTrigger(attemptsLeft - 1), 250);
+    };
 
     w.googleTranslateElementInit = () => {
       if (!w.google?.translate?.TranslateElement) return;
@@ -151,9 +170,7 @@ const Navbar = ({
           "google_translate_element"
         );
       }
-      window.setTimeout(() => {
-        triggerCombo();
-      }, 300);
+      waitForComboAndTrigger(20);
     };
 
     if (!document.getElementById("google-translate-script")) {
@@ -164,6 +181,8 @@ const Navbar = ({
       document.body.appendChild(script);
     } else if (w.google?.translate?.TranslateElement) {
       w.googleTranslateElementInit();
+    } else {
+      waitForComboAndTrigger(20);
     }
   }, []);
 
@@ -178,6 +197,16 @@ const Navbar = ({
         if (match.code !== "en") {
           applyGoogleTranslate(match.code);
         }
+      }
+    } else if (typeof navigator !== "undefined" && navigator.language) {
+      const navLang = navigator.language.toLowerCase();
+      const match =
+        TOP_LANGUAGES.find((l) => navLang === l.code.toLowerCase()) ||
+        TOP_LANGUAGES.find((l) => navLang.startsWith(`${l.code.split("-")[0].toLowerCase()}-`));
+      if (match && match.code !== "en") {
+        setLanguage(match.name);
+        document.documentElement.lang = match.code;
+        applyGoogleTranslate(match.code);
       }
     }
     void (async () => {
@@ -788,8 +817,12 @@ const Navbar = ({
         onClose={() => setShowBulkUpload(false)}
       />
 
-      {/* Hidden Google Translate container */}
-      <div id="google_translate_element" className="hidden" aria-hidden="true" />
+      {/* Off-screen Google Translate container (must not be display:none so widget initializes) */}
+      <div
+        id="google_translate_element"
+        className="fixed -left-[9999px] -top-[9999px] w-px h-px overflow-hidden opacity-0 pointer-events-none"
+        aria-hidden="true"
+      />
 
       {/* Select a Language Dialog */}
       <Dialog
