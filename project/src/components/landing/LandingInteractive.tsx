@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Search, Check, Plus, Send, ArrowRight, Sparkles, Loader2 } from "lucide-react";
+import { Search, Check, Plus, Send, ArrowRight, Sparkles, Loader2, Globe } from "lucide-react";
 import { formatPlanPrice } from "@/lib/planPricing";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -146,11 +146,90 @@ export function PricingSectionClient({
   trialFeatures?: string[];
 }) {
   const [annual, setAnnual] = useState(false);
+  const [displayPlans, setDisplayPlans] = useState<PublicPlan[]>(plans);
+  const [selectedCurrency, setSelectedCurrency] = useState<string>(
+    plans[0]?.currency || "PKR"
+  );
+  const [currencyLoading, setCurrencyLoading] = useState(false);
+
+  const applyConvertedApiPlans = (apiPlans: any[]) => {
+    const byId = new Map(apiPlans.map((p) => [p.id, p]));
+    const byCode = new Map(apiPlans.map((p) => [p.code, p]));
+    setDisplayPlans((prev) =>
+      prev.map((p) => {
+        const match = byId.get(p.id) ?? byCode.get(p.code);
+        if (!match) return p;
+        const curr =
+          match.localCurrency || match.features?.currency || p.currency;
+        const monthly =
+          typeof match.localPriceMonthly === "number"
+            ? match.localPriceMonthly
+            : Number(match.priceMonthlyUsd ?? p.priceMonthly);
+        const annualVal =
+          match.features?.annualPrice !== undefined &&
+          Number.isFinite(Number(match.features.annualPrice))
+            ? Number(match.features.annualPrice)
+            : undefined;
+        return {
+          ...p,
+          priceMonthly: monthly,
+          annualPrice: annualVal,
+          currency: curr,
+        };
+      })
+    );
+    const detected =
+      apiPlans.find((p) => p.code !== "trial" && p.code !== "free")
+        ?.localCurrency || apiPlans[0]?.localCurrency;
+    if (detected) setSelectedCurrency(detected);
+  };
+
+  useEffect(() => {
+    // If SSR defaulted to PKR because proxy geo-headers were missing,
+    // use the visitor's browser timezone as a zero-latency country signal.
+    if ((plans[0]?.currency || "PKR") !== "PKR") return;
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (!tz || tz === "Asia/Karachi") return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/plans?tz=${encodeURIComponent(tz)}`);
+        if (!res.ok) return;
+        const json = await res.json();
+        if (!cancelled && Array.isArray(json.plans) && json.plans.length > 0) {
+          applyConvertedApiPlans(json.plans);
+        }
+      } catch {
+        // Keep SSR plans on network failure
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [plans]);
+
+  const handleCurrencyChange = async (curr: string) => {
+    setSelectedCurrency(curr);
+    try {
+      setCurrencyLoading(true);
+      const res = await fetch(`/api/plans?currency=${encodeURIComponent(curr)}`);
+      if (!res.ok) return;
+      const json = await res.json();
+      if (Array.isArray(json.plans) && json.plans.length > 0) {
+        applyConvertedApiPlans(json.plans);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setCurrencyLoading(false);
+    }
+  };
 
   const formatMoney = (amount: number, currency: string) =>
     formatPlanPrice(amount, currency);
 
-  const positiveDiscounts = plans
+  const positiveDiscounts = displayPlans
     .map((p) => p.yearlyDiscountPercent)
     .filter((d) => Number.isFinite(d) && d > 0);
   const maxDiscount = positiveDiscounts.length
@@ -174,7 +253,7 @@ export function PricingSectionClient({
     trialDescription ||
     "Explore the complete courier and cargo platform with zero upfront commitment.";
 
-  const totalCards = 1 + plans.length;
+  const totalCards = 1 + displayPlans.length;
   const desktopGridColsClass =
     totalCards >= 5
       ? "lg:grid-cols-5"
@@ -196,48 +275,72 @@ export function PricingSectionClient({
           staff seats, and monthly consignments grow.
         </p>
 
-        <div
-          role="radiogroup"
-          aria-label="Billing interval"
-          className="mt-3.5 inline-flex items-center gap-1 rounded-full border border-blue-200/80 bg-[#F0F6FF] p-1 shadow-xs"
-        >
-          <button
-            type="button"
-            role="radio"
-            aria-checked={!annual}
-            onClick={() => setAnnual(false)}
-            className={`px-4 py-1.5 text-sm font-semibold rounded-full transition-all duration-200 cursor-pointer ${
-              !annual
-                ? "bg-[#0057FF] text-white shadow-sm"
-                : "text-[#475569] hover:text-[#0B1F3A]"
-            }`}
+        <div className="mt-3.5 flex flex-wrap items-center justify-center gap-3">
+          <div
+            role="radiogroup"
+            aria-label="Billing interval"
+            className="inline-flex items-center gap-1 rounded-full border border-blue-200/80 bg-[#F0F6FF] p-1 shadow-xs"
           >
-            Monthly billing
-          </button>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={annual}
-            onClick={() => setAnnual(true)}
-            className={`inline-flex items-center gap-2 px-4 py-1.5 text-sm font-semibold rounded-full transition-all duration-200 cursor-pointer ${
-              annual
-                ? "bg-[#0057FF] text-white shadow-sm"
-                : "text-[#475569] hover:text-[#0B1F3A]"
-            }`}
-          >
-            <span>Annual</span>
-            {toggleDiscountLabel && (
-              <span
-                className={`rounded-full px-2 py-0.5 text-[11px] font-bold tracking-tight transition-colors ${
-                  annual
-                    ? "bg-white/20 text-white"
-                    : "bg-[#0057FF]/12 text-[#0057FF]"
-                }`}
-              >
-                {toggleDiscountLabel}
-              </span>
-            )}
-          </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!annual}
+              onClick={() => setAnnual(false)}
+              className={`px-4 py-1.5 text-sm font-semibold rounded-full transition-all duration-200 cursor-pointer ${
+                !annual
+                  ? "bg-[#0057FF] text-white shadow-sm"
+                  : "text-[#475569] hover:text-[#0B1F3A]"
+              }`}
+            >
+              Monthly billing
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={annual}
+              onClick={() => setAnnual(true)}
+              className={`inline-flex items-center gap-2 px-4 py-1.5 text-sm font-semibold rounded-full transition-all duration-200 cursor-pointer ${
+                annual
+                  ? "bg-[#0057FF] text-white shadow-sm"
+                  : "text-[#475569] hover:text-[#0B1F3A]"
+              }`}
+            >
+              <span>Annual</span>
+              {toggleDiscountLabel && (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-bold tracking-tight transition-colors ${
+                    annual
+                      ? "bg-white/20 text-white"
+                      : "bg-[#0057FF]/12 text-[#0057FF]"
+                  }`}
+                >
+                  {toggleDiscountLabel}
+                </span>
+              )}
+            </button>
+          </div>
+
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-blue-200/80 bg-white px-3 py-1 shadow-xs">
+            <Globe className="w-3.5 h-3.5 text-[#0057FF]" />
+            <Select
+              value={selectedCurrency}
+              onValueChange={handleCurrencyChange}
+              disabled={currencyLoading}
+            >
+              <SelectTrigger className="h-7 w-[82px] border-0 bg-transparent p-0 text-xs font-semibold text-[#0B1F3A] focus:ring-0 shadow-none">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {["PKR", "USD", "EUR", "GBP", "AED", "SAR", "CAD", "AUD", "INR", "SGD"].map(
+                  (curr) => (
+                    <SelectItem key={curr} value={curr} className="text-xs font-medium">
+                      {curr}
+                    </SelectItem>
+                  )
+                )}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
       </div>
 
@@ -261,7 +364,7 @@ export function PricingSectionClient({
             </p>
             <div className="mt-3 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
               <span className="font-display text-[1.45rem] xl:text-[1.7rem] 2xl:text-[1.95rem] leading-[1.05] tracking-[-0.03em] font-bold text-[#0B1F3A] tabular-nums whitespace-nowrap">
-                {formatMoney(0, plans[0]?.currency || "PKR")}
+                {formatMoney(0, displayPlans[0]?.currency || selectedCurrency || "PKR")}
               </span>
               <span className="text-xs font-medium text-[#475569]">
                 / {trialDays} days
@@ -294,7 +397,7 @@ export function PricingSectionClient({
         </div>
 
         {/* Paid Tiers */}
-        {plans.map((plan) => {
+        {displayPlans.map((plan) => {
           const isPopular = plan.code === "growth" || plan.code === "business";
           const effectiveDiscount = plan.yearlyDiscountPercent;
           const annualTotal =

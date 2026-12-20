@@ -228,7 +228,9 @@ export default function SignupClient() {
   useEffect(() => {
     (async () => {
       try {
-        const res = await fetch("/api/plans");
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        const plansUrl = tz ? `/api/plans?tz=${encodeURIComponent(tz)}` : "/api/plans";
+        const res = await fetch(plansUrl);
         const data = await res.json();
         if (res.ok && data.plans?.length) {
           setPlans(data.plans);

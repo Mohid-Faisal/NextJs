@@ -2,7 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireSuperAdmin } from "@/lib/auth/requireSuperAdmin";
-import { getLocalPricingContext, resolveVisitorCountry } from "@/lib/planPricing";
+import {
+  getCountryForTimezone,
+  getLocalPricingContext,
+  getLocalPricingContextForCurrency,
+  resolveVisitorCountryAsync,
+} from "@/lib/planPricing";
 import { syncPlanFeaturesList } from "@/lib/planFeatures";
 
 /**
@@ -20,8 +25,32 @@ export async function GET(req: NextRequest) {
       }
     });
 
-    const countryHeader = resolveVisitorCountry(req.headers);
-    const { currency: targetCurrency, pkrToLocalRate } = await getLocalPricingContext(countryHeader);
+    const url = new URL(req.url);
+    const currencyParam = url.searchParams.get("currency");
+    const countryParam = url.searchParams.get("country");
+    const tzParam = url.searchParams.get("tz");
+
+    let targetCurrency: string;
+    let pkrToLocalRate: number;
+
+    if (currencyParam) {
+      const ctx = await getLocalPricingContextForCurrency(currencyParam);
+      targetCurrency = ctx.currency;
+      pkrToLocalRate = ctx.pkrToLocalRate;
+    } else if (countryParam) {
+      const ctx = await getLocalPricingContext(countryParam);
+      targetCurrency = ctx.currency;
+      pkrToLocalRate = ctx.pkrToLocalRate;
+    } else {
+      let countryHeader = await resolveVisitorCountryAsync(req.headers);
+      if (countryHeader === "PK" && tzParam) {
+        const tzCountry = getCountryForTimezone(tzParam);
+        if (tzCountry) countryHeader = tzCountry;
+      }
+      const ctx = await getLocalPricingContext(countryHeader);
+      targetCurrency = ctx.currency;
+      pkrToLocalRate = ctx.pkrToLocalRate;
+    }
 
     const convertedPlans = plans.map(plan => {
       let featuresObj = plan.features as any;

@@ -30,7 +30,7 @@ import OperationsWorkbench from "@/components/landing/OperationsWorkbench";
 import { ReviewsSection } from "@/components/landing/ReviewsSection";
 import { getLandingReviews } from "@/lib/reviews";
 import { syncPlanFeaturesList } from "@/lib/planFeatures";
-import { getLocalPricingContext, resolveVisitorCountry } from "@/lib/planPricing";
+import { getLocalPricingContext, resolveVisitorCountryAsync } from "@/lib/planPricing";
 
 export const dynamic = "force-dynamic";
 
@@ -286,7 +286,7 @@ async function getLandingPlans(): Promise<{
   let pricing = { currency: "PKR", pkrToLocalRate: 1.0 };
   try {
     const reqHeaders = await headers();
-    const country = resolveVisitorCountry(reqHeaders);
+    const country = await resolveVisitorCountryAsync(reqHeaders);
     pricing = await getLocalPricingContext(country);
   } catch {
     // Fallback to PKR if headers/rates are unavailable
