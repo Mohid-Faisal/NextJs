@@ -1,0 +1,304 @@
+import crypto from "node:crypto";
+import { prisma } from "@/lib/prisma";
+import { defaultAccounts } from "@/lib/accounts/defaultAccounts";
+
+export type SafepayEnvironment = "sandbox" | "production";
+
+export type SafepayConfig = {
+  environment: SafepayEnvironment;
+  apiKey: string;
+  v1Secret: string;
+  webhookSecret: string;
+  apiBaseUrl: string;
+  checkoutBaseUrl: string;
+};
+
+/**
+ * Load Safepay configuration from environment variables.
+ * Returns null if SAFEPAY_API_KEY is not configured.
+ */
+export function getSafepayConfig(): SafepayConfig | null {
+  const apiKey = process.env.SAFEPAY_API_KEY?.trim();
+  if (!apiKey) return null;
+
+  const envRaw = (process.env.SAFEPAY_ENVIRONMENT || "sandbox").toLowerCase().trim();
+  const environment: SafepayEnvironment = envRaw === "production" ? "production" : "sandbox";
+
+  return {
+    environment,
+    apiKey,
+    v1Secret: (process.env.SAFEPAY_V1_SECRET || "").trim(),
+    webhookSecret: (process.env.SAFEPAY_WEBHOOK_SECRET || "").trim(),
+    apiBaseUrl:
+      environment === "production"
+        ? "https://api.getsafepay.com"
+        : "https://sandbox.api.getsafepay.com",
+    checkoutBaseUrl:
+      environment === "production"
+        ? "https://www.getsafepay.com/components"
+        : "https://sandbox.api.getsafepay.com/components",
+  };
+}
+
+export function isSafepayConfigured(): boolean {
+  return getSafepayConfig() !== null;
+}
+
+/** Compute the PKR amount to charge for a plan and billing cycle. */
+export function calculatePlanAmountPkr(
+  plan: { priceMonthlyUsd: unknown; features: unknown },
+  billingCycle: string
+): { amountPkr: number; normalizedCycle: "monthly" | "yearly" } {
+  const isYearly = billingCycle === "yearly" || billingCycle === "annually";
+  const normalizedCycle: "monthly" | "yearly" = isYearly ? "yearly" : "monthly";
+
+  let featuresObj: Record<string, unknown> = {};
+  if (typeof plan.features === "string") {
+    try {
+      featuresObj = JSON.parse(plan.features);
+    } catch {
+      featuresObj = {};
+    }
+  } else if (plan.features && typeof plan.features === "object") {
+    featuresObj = plan.features as Record<string, unknown>;
+  }
+
+  const rawDiscount = featuresObj.yearlyDiscountPercent;
+  const discountPercent =
+    rawDiscount !== undefined && Number.isFinite(Number(rawDiscount))
+      ? Number(rawDiscount)
+      : 20;
+
+  // Base plan prices in the database are stored in PKR (field name is historical).
+  const monthlyPkr = Number(plan.priceMonthlyUsd) || 0;
+  const rawAnnual = featuresObj.annualPrice;
+  const annualPkr =
+    rawAnnual !== undefined && Number.isFinite(Number(rawAnnual))
+      ? Number(rawAnnual)
+      : monthlyPkr * 12 * (1 - discountPercent / 100);
+
+  const amountPkr = Math.round((isYearly ? annualPkr : monthlyPkr) * 100) / 100;
+  return { amountPkr, normalizedCycle };
+}
+
+/**
+ * Create a Safepay payment tracker, persist a pending PaymentProof record
+ * (so verification never trusts client-supplied data), and return the hosted
+ * checkout redirect URL.
+ */
+export async function createSafepayCheckoutSession(opts: {
+  config: SafepayConfig;
+  plan: {
+    id: number;
+    code: string;
+    name: string;
+    priceMonthlyUsd: unknown;
+    features: unknown;
+  };
+  billingCycle: string;
+  organizationId: number;
+  redirectUrl: string;
+  cancelUrl: string;
+}): Promise<{ url: string; tracker: string; orderId: string; amount: number; currency: string }> {
+  const { config, plan, organizationId } = opts;
+  const { amountPkr, normalizedCycle } = calculatePlanAmountPkr(plan, opts.billingCycle);
+
+  if (!Number.isFinite(amountPkr) || amountPkr <= 0) {
+    throw new Error("Invalid plan amount for Safepay checkout");
+  }
+
+  const orderId = `PSS-${organizationId}-${plan.code}-${normalizedCycle}-${Date.now()}`;
+
+  const res = await fetch(`${config.apiBaseUrl}/order/v1/init`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      client: config.apiKey,
+      amount: amountPkr,
+      currency: "PKR",
+      environment: config.environment,
+    }),
+  });
+
+  const payload = await res.json().catch(() => null);
+  const tracker: string | undefined = payload?.data?.token || payload?.token;
+
+  if (!res.ok || !tracker) {
+    const detail = payload?.status?.errors?.join(", ") || payload?.message || `HTTP ${res.status}`;
+    throw new Error(`Safepay init failed: ${detail}`);
+  }
+
+  // Record a pending PaymentProof keyed by the Safepay tracker token.
+  // Activation reads organizationId, planId, and billingCycle from this row.
+  await prisma.paymentProof.create({
+    data: {
+      organizationId,
+      planId: plan.id,
+      amount: amountPkr,
+      currency: "PKR",
+      method: "SAFEPAY",
+      referenceId: tracker,
+      status: "pending",
+      notes: JSON.stringify({ orderId, billingCycle: normalizedCycle }),
+    },
+  });
+
+  const params = new URLSearchParams({
+    env: config.environment,
+    beacon: tracker,
+    order_id: orderId,
+    redirect_url: opts.redirectUrl,
+    cancel_url: opts.cancelUrl,
+    source: "custom",
+    webhooks: "true",
+  });
+
+  return {
+    url: `${config.checkoutBaseUrl}?${params.toString()}`,
+    tracker,
+    orderId,
+    amount: amountPkr,
+    currency: "PKR",
+  };
+}
+
+function safeCompareHex(a: string, b: string): boolean {
+  const bufA = Buffer.from(a.trim().toLowerCase(), "utf8");
+  const bufB = Buffer.from(b.trim().toLowerCase(), "utf8");
+  if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+/**
+ * Verify Safepay's redirect signature: HMAC-SHA256(tracker, SAFEPAY_V1_SECRET).
+ */
+export function verifySafepayRedirectSignature(tracker: string, signature: string): boolean {
+  const config = getSafepayConfig();
+  if (!config?.v1Secret || !tracker || !signature) return false;
+  const expected = crypto
+    .createHmac("sha256", config.v1Secret)
+    .update(tracker, "utf8")
+    .digest("hex");
+  return safeCompareHex(signature, expected);
+}
+
+/**
+ * Verify Safepay's webhook signature header (X-SFPY-SIGNATURE):
+ * HMAC-SHA512(rawBody, SAFEPAY_WEBHOOK_SECRET).
+ */
+export function verifySafepayWebhookSignature(rawBody: string, signatureHeader: string): boolean {
+  const config = getSafepayConfig();
+  if (!config?.webhookSecret || !signatureHeader) return false;
+  const expected = crypto
+    .createHmac("sha512", config.webhookSecret)
+    .update(rawBody, "utf8")
+    .digest("hex");
+  return safeCompareHex(signatureHeader, expected);
+}
+
+/**
+ * Idempotently activate an organization, its subscription, owner accounts,
+ * and default Chart of Accounts for a completed Safepay payment tracker.
+ */
+export async function activateOrganizationFromSafepay(
+  tracker: string
+): Promise<{ activated: boolean; alreadyApproved?: boolean; organizationId?: number }> {
+  const proof = await prisma.paymentProof.findFirst({
+    where: { referenceId: tracker, method: "SAFEPAY" },
+  });
+
+  if (!proof) {
+    return { activated: false };
+  }
+
+  if (proof.status === "approved") {
+    return { activated: true, alreadyApproved: true, organizationId: proof.organizationId };
+  }
+
+  let billingCycle: "monthly" | "yearly" = "monthly";
+  if (proof.notes) {
+    try {
+      const parsed = JSON.parse(proof.notes);
+      if (parsed?.billingCycle === "yearly" || parsed?.billingCycle === "annually") {
+        billingCycle = "yearly";
+      }
+    } catch {
+      // Ignore malformed notes and default to monthly
+    }
+  }
+
+  const now = new Date();
+  const durationDays = billingCycle === "yearly" ? 365 : 30;
+  const currentPeriodEnd = new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000);
+
+  await prisma.paymentProof.update({
+    where: { id: proof.id },
+    data: { status: "approved" },
+  });
+
+  await prisma.subscription.upsert({
+    where: { organizationId: proof.organizationId },
+    update: {
+      status: "active",
+      planId: proof.planId,
+      currentPeriodEnd,
+    },
+    create: {
+      organizationId: proof.organizationId,
+      planId: proof.planId,
+      status: "active",
+      currentPeriodEnd,
+    },
+  });
+
+  // Never auto-suspend/overwrite the platform workspace status unnecessarily,
+  // but activating pending/suspended customer orgs is safe.
+  if (proof.organizationId !== 1) {
+    await prisma.organization.update({
+      where: { id: proof.organizationId },
+      data: { status: "active" },
+    });
+  }
+
+  // Activate any owner user still in signup/pending state
+  const owners = await prisma.organizationMember.findMany({
+    where: { organizationId: proof.organizationId, role: "OWNER" },
+    select: { userId: true },
+  });
+  const ownerIds = owners.map((m) => m.userId);
+  if (ownerIds.length > 0) {
+    await prisma.user.updateMany({
+      where: {
+        id: { in: ownerIds },
+        status: { in: ["PENDING_PLAN_SELECTION", "PENDING_APPROVAL", "PENDING_VERIFICATION"] },
+      },
+      data: { status: "ACTIVE" },
+    });
+  }
+
+  // Seed default Chart of Accounts if not yet created
+  const existingCount = await prisma.chartOfAccount.count({
+    where: { organizationId: proof.organizationId },
+  });
+  if (existingCount === 0) {
+    await prisma.chartOfAccount.createMany({
+      data: defaultAccounts.map((account) => ({
+        ...account,
+        organizationId: proof.organizationId,
+        isActive: true,
+      })),
+    });
+  }
+
+  return { activated: true, organizationId: proof.organizationId };
+}
+
+/**
+ * Mark a pending Safepay PaymentProof as rejected when Safepay reports failure.
+ */
+export async function markSafepayPaymentFailed(tracker: string): Promise<void> {
+  await prisma.paymentProof.updateMany({
+    where: { referenceId: tracker, method: "SAFEPAY", status: "pending" },
+    data: { status: "rejected" },
+  });
+}

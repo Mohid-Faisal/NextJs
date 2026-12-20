@@ -39,11 +39,17 @@ export const serverEnv = {
   get CRON_SECRET(): string | undefined {
     return optional("CRON_SECRET");
   },
-  get STRIPE_SECRET_KEY(): string | undefined {
-    return optional("STRIPE_SECRET_KEY");
+  get SAFEPAY_ENVIRONMENT(): string | undefined {
+    return optional("SAFEPAY_ENVIRONMENT");
   },
-  get STRIPE_WEBHOOK_SECRET(): string | undefined {
-    return optional("STRIPE_WEBHOOK_SECRET");
+  get SAFEPAY_API_KEY(): string | undefined {
+    return optional("SAFEPAY_API_KEY");
+  },
+  get SAFEPAY_V1_SECRET(): string | undefined {
+    return optional("SAFEPAY_V1_SECRET");
+  },
+  get SAFEPAY_WEBHOOK_SECRET(): string | undefined {
+    return optional("SAFEPAY_WEBHOOK_SECRET");
   },
   get RESEND_API_KEY(): string | undefined {
     return optional("RESEND_API_KEY");

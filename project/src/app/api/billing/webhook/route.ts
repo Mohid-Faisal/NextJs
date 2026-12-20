@@ -1,140 +1,68 @@
 import { NextRequest, NextResponse } from "next/server";
-import type Stripe from "stripe";
-import { prisma } from "@/lib/prisma";
 import {
-  activateOrganizationFromCheckout,
-  applySubscriptionStatus,
-  getStripe,
-  mapStripeStatus,
-} from "@/lib/billing/stripe";
+  activateOrganizationFromSafepay,
+  getSafepayConfig,
+  markSafepayPaymentFailed,
+  verifySafepayWebhookSignature,
+} from "@/lib/billing/safepay";
 
-// Stripe needs the raw, unparsed request body to verify the signature.
+// Safepay webhook verification requires the raw, unparsed request body.
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** Find which org a Stripe object belongs to. */
-async function resolveOrgId(opts: {
-  metadataOrgId?: string | null;
-  stripeSubscriptionId?: string | null;
-  stripeCustomerId?: string | null;
-}): Promise<number | null> {
-  if (opts.metadataOrgId) {
-    const n = parseInt(opts.metadataOrgId, 10);
-    if (!isNaN(n)) return n;
-  }
-  if (opts.stripeSubscriptionId) {
-    const sub = await prisma.subscription.findFirst({
-      where: { stripeSubscriptionId: opts.stripeSubscriptionId },
-      select: { organizationId: true },
-    });
-    if (sub) return sub.organizationId;
-  }
-  if (opts.stripeCustomerId) {
-    const sub = await prisma.subscription.findFirst({
-      where: { stripeCustomerId: opts.stripeCustomerId },
-      select: { organizationId: true },
-    });
-    if (sub) return sub.organizationId;
-  }
-  return null;
-}
-
-function periodEnd(sub: Stripe.Subscription): Date | null {
-  const top = (sub as unknown as { current_period_end?: number }).current_period_end;
-  const item = sub.items?.data?.[0] as unknown as { current_period_end?: number } | undefined;
-  const ts = top ?? item?.current_period_end;
-  return ts ? new Date(ts * 1000) : null;
-}
-
-async function syncSubscription(sub: Stripe.Subscription) {
-  const orgId = await resolveOrgId({
-    metadataOrgId: sub.metadata?.organizationId,
-    stripeSubscriptionId: sub.id,
-    stripeCustomerId: typeof sub.customer === "string" ? sub.customer : sub.customer?.id,
-  });
-  if (!orgId) {
-    console.warn("Webhook: could not resolve org for subscription", sub.id);
-    return;
-  }
-
-  const mapped = mapStripeStatus(sub.status);
-
-  // If the subscription metadata names a plan, sync the planId too.
-  let planId: number | undefined;
-  const planCode = sub.metadata?.planCode;
-  if (planCode) {
-    const plan = await prisma.plan.findUnique({ where: { code: planCode } });
-    if (plan) planId = plan.id;
-  }
-
-  await applySubscriptionStatus(orgId, {
-    subscriptionStatus: mapped.subscriptionStatus,
-    orgStatus: mapped.orgStatus,
-    stripeSubscriptionId: sub.id,
-    stripeCustomerId: typeof sub.customer === "string" ? sub.customer : sub.customer?.id,
-    currentPeriodEnd: periodEnd(sub),
-    planId,
-  });
-}
-
 export async function POST(req: NextRequest) {
-  const stripe = getStripe();
-  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
-  if (!stripe || !webhookSecret) {
+  const config = getSafepayConfig();
+  if (!config || !config.webhookSecret) {
     return NextResponse.json(
       { success: false, error: "Billing webhook not configured" },
       { status: 503 }
     );
   }
 
-  const signature = req.headers.get("stripe-signature");
+  const signature = req.headers.get("x-sfpy-signature");
   if (!signature) {
     return NextResponse.json({ success: false, error: "Missing signature" }, { status: 400 });
   }
 
-  let event: Stripe.Event;
-  try {
-    const rawBody = await req.text();
-    event = stripe.webhooks.constructEvent(rawBody, signature, webhookSecret);
-  } catch (err) {
-    console.error("Webhook signature verification failed:", err);
+  const rawBody = await req.text();
+  if (!verifySafepayWebhookSignature(rawBody, signature)) {
+    console.error("Safepay webhook signature verification failed");
     return NextResponse.json({ success: false, error: "Invalid signature" }, { status: 400 });
   }
 
+  let event: Record<string, any>;
   try {
-    switch (event.type) {
-      case "checkout.session.completed": {
-        const cs = event.data.object as Stripe.Checkout.Session;
-        await activateOrganizationFromCheckout(stripe, cs);
-        break;
-      }
-      case "customer.subscription.created":
-      case "customer.subscription.updated":
-      case "customer.subscription.deleted": {
-        await syncSubscription(event.data.object as Stripe.Subscription);
-        break;
-      }
-      case "invoice.payment_failed": {
-        const inv = event.data.object as Stripe.Invoice;
-        const subField = (inv as unknown as { subscription?: string | { id: string } }).subscription;
-        const subId = typeof subField === "string" ? subField : subField?.id;
-        const orgId = await resolveOrgId({
-          stripeSubscriptionId: subId,
-          stripeCustomerId: typeof inv.customer === "string" ? inv.customer : inv.customer?.id,
-        });
-        if (orgId) {
-          await applySubscriptionStatus(orgId, {
-            subscriptionStatus: "past_due",
-            orgStatus: "suspended",
-          });
-        }
-        break;
-      }
-      default:
-        break;
+    event = JSON.parse(rawBody);
+  } catch {
+    return NextResponse.json({ success: false, error: "Invalid JSON payload" }, { status: 400 });
+  }
+
+  const eventType = String(event?.type || event?.eventType || "").toLowerCase();
+  const data = event?.data || {};
+  const notification = data?.notification || data;
+  const tracker: string | undefined =
+    notification?.tracker || data?.tracker || notification?.token || data?.token;
+
+  if (!tracker) {
+    return NextResponse.json({ received: true, ignored: "no_tracker" });
+  }
+
+  try {
+    if (
+      eventType === "payment.succeeded" ||
+      eventType === "payment.completed" ||
+      notification?.state === "PAID"
+    ) {
+      await activateOrganizationFromSafepay(tracker);
+    } else if (
+      eventType === "payment.failed" ||
+      notification?.state === "FAILED" ||
+      notification?.state === "CANCELLED"
+    ) {
+      await markSafepayPaymentFailed(tracker);
     }
   } catch (err) {
-    console.error(`Error handling webhook ${event.type}:`, err);
+    console.error(`Error handling Safepay webhook ${eventType}:`, err);
     return NextResponse.json({ success: false, error: "Handler error" }, { status: 500 });
   }
 

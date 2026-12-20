@@ -27,7 +27,7 @@ export async function middleware(req: NextRequest) {
   // CSRF hardening: browsers ALWAYS attach an Origin header to cross-site
   // requests. If one is present on a state-changing API call and it does not
   // match our host, reject. Server-to-server callers (Bearer tokens, crons,
-  // Stripe webhooks) omit Origin entirely and are unaffected.
+  // Safepay webhooks) omit Origin entirely and are unaffected.
   if (
     pathname.startsWith("/api") &&
     !["GET", "HEAD", "OPTIONS"].includes(req.method)

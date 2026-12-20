@@ -57,7 +57,7 @@ const getPasswordStrength = (password: string) => {
 };
 
 const PAYMENT_METHODS = [
-  { value: "CARD", label: "Credit / Debit Card", icon: CreditCard, desc: "Visa, Mastercard, Apple Pay (Stripe)", disabled: false },
+  { value: "CARD", label: "Credit / Debit Card", icon: CreditCard, desc: "Visa, Mastercard, PayPak (Safepay)", disabled: false },
   { value: "BANK_TRANSFER", label: "Bank Transfer", icon: Landmark, desc: "Wire or bank deposit" },
   { value: "EASYPAISA", label: "Easypaisa", icon: Smartphone, desc: "Mobile wallet" },
   { value: "JAZZCASH", label: "JazzCash", icon: Smartphone, desc: "Mobile wallet" },
@@ -104,10 +104,13 @@ export default function SignupClient() {
 
   useEffect(() => {
     const checkoutParam = searchParams.get("checkout");
-    const sessionId = searchParams.get("session_id");
-    if (checkoutParam === "success" && sessionId) {
+    const tracker = searchParams.get("tracker") || searchParams.get("beacon");
+    const sig = searchParams.get("sig") || searchParams.get("signature");
+    if (checkoutParam === "success" && tracker && sig) {
       setIsLoading(true);
-      fetch(`/api/signup/checkout/verify?session_id=${encodeURIComponent(sessionId)}`)
+      fetch(
+        `/api/signup/checkout/verify?tracker=${encodeURIComponent(tracker)}&sig=${encodeURIComponent(sig)}`
+      )
         .then((res) => res.json())
         .then((data) => {
           if (data.success) {
@@ -130,31 +133,6 @@ export default function SignupClient() {
   useEffect(() => {
     const emailParam = searchParams.get("email");
     if (emailParam) setForm((prev) => ({ ...prev, email: emailParam }));
-  }, [searchParams]);
-
-  useEffect(() => {
-    const checkoutParam = searchParams.get("checkout");
-    const sessionId = searchParams.get("session_id");
-    if (checkoutParam === "success" && sessionId) {
-      setIsLoading(true);
-      fetch(`/api/signup/checkout/verify?session_id=${encodeURIComponent(sessionId)}`)
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.success) {
-            setActivatedViaCard(true);
-            setStep("pending");
-            toast.success("Payment verified! Your workspace is now active.");
-          } else {
-            toast.error(data.message || "Could not verify payment session.");
-          }
-        })
-        .catch(() => {
-          toast.error("Failed to verify card payment.");
-        })
-        .finally(() => setIsLoading(false));
-    } else if (checkoutParam === "cancelled") {
-      toast("Card payment cancelled. You can try again or select another method.");
-    }
   }, [searchParams]);
 
   useEffect(() => {
@@ -1243,10 +1221,10 @@ export default function SignupClient() {
                 <div className="bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900/60 rounded-2xl p-4 space-y-1.5 text-xs">
                   <p className="font-bold text-indigo-700 dark:text-indigo-300 flex items-center gap-2">
                     <CreditCard className="w-4 h-4" />
-                    Secure International Card Checkout (Stripe)
+                    Secure Card Checkout (Safepay)
                   </p>
                   <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                    You will be redirected to Stripe&apos;s encrypted checkout page to pay in your local currency with Visa, Mastercard, or Apple Pay. Your workspace activates immediately upon payment.
+                    You will be redirected to Safepay&apos;s encrypted checkout page to pay in PKR with Visa, Mastercard, or PayPak. Your workspace activates immediately upon payment.
                   </p>
                 </div>
               ) : (
@@ -1322,7 +1300,7 @@ export default function SignupClient() {
                 {isLoading || uploadingReceipt ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    {uploadingReceipt ? "Uploading..." : paymentMethod === "CARD" ? "Redirecting to Stripe..." : "Processing..."}
+                    {uploadingReceipt ? "Uploading..." : paymentMethod === "CARD" ? "Redirecting to Safepay..." : "Processing..."}
                   </>
                 ) : paymentMethod === "CARD" ? (
                   <>

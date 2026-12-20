@@ -4,20 +4,20 @@ import {
   PLAN_SELECTION_COOKIE,
   verifyPlanSelectionToken,
 } from "@/lib/auth/planSelectionToken";
-import { createPlanCheckoutSession, getStripe } from "@/lib/billing/stripe";
+import { createSafepayCheckoutSession, getSafepayConfig } from "@/lib/billing/safepay";
 
 /**
  * POST /api/signup/checkout
  * Authenticated via planSelectionToken for users in PENDING_PLAN_SELECTION state.
- * Creates a Stripe Checkout Session for international card payment during signup.
+ * Creates a Safepay hosted checkout session for card payment during signup.
  */
 export async function POST(request: NextRequest) {
-  const stripe = getStripe();
-  if (!stripe) {
+  const config = getSafepayConfig();
+  if (!config) {
     return NextResponse.json(
       {
         success: false,
-        code: "STRIPE_NOT_CONFIGURED",
+        code: "SAFEPAY_NOT_CONFIGURED",
         message: "Online card payment is not enabled yet. Please select Bank Transfer, Easypaisa, or JazzCash.",
       },
       { status: 503 }
@@ -76,15 +76,7 @@ export async function POST(request: NextRequest) {
 
     const ownership = await prisma.organizationMember.findFirst({
       where: { userId: user.id, role: "OWNER" },
-      select: {
-        organizationId: true,
-        organization: {
-          select: {
-            name: true,
-            subscription: { select: { stripeCustomerId: true } },
-          },
-        },
-      },
+      select: { organizationId: true },
     });
     if (!ownership) {
       return NextResponse.json(
@@ -104,23 +96,22 @@ export async function POST(request: NextRequest) {
     }
 
     const origin = request.nextUrl.origin;
-    const checkout = await createPlanCheckoutSession({
-      stripe,
-      headers: request.headers,
-      origin,
+    const checkout = await createSafepayCheckoutSession({
+      config,
       plan,
       billingCycle: String(billingCycle || "monthly"),
       organizationId: ownership.organizationId,
-      customerEmail: user.email,
-      customerName: ownership.organization?.name || user.name,
-      existingCustomerId: ownership.organization?.subscription?.stripeCustomerId ?? null,
-      successUrl: `${origin}/auth/signup?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+      redirectUrl: `${origin}/auth/signup?checkout=success`,
       cancelUrl: `${origin}/auth/signup?checkout=cancelled`,
     });
 
-    return NextResponse.json({ success: true, url: checkout.url });
+    return NextResponse.json({
+      success: true,
+      url: checkout.url,
+      tracker: checkout.tracker,
+    });
   } catch (error) {
-    console.error("Error creating signup checkout session:", error);
+    console.error("Error creating signup Safepay checkout session:", error);
     return NextResponse.json(
       { success: false, message: "Failed to initialize card payment" },
       { status: 500 }

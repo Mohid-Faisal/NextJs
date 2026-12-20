@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/auth/requireApiSession";
-import { createPlanCheckoutSession, getStripe } from "@/lib/billing/stripe";
+import { createSafepayCheckoutSession, getSafepayConfig } from "@/lib/billing/safepay";
 
 const MANAGE_ROLES = ["OWNER", "ADMIN"];
 
 /**
  * POST /api/billing/checkout
- * OWNER/ADMIN only. Creates a Stripe Checkout session to subscribe the current
- * org to the requested plan, and returns the redirect URL.
+ * OWNER/ADMIN only. Creates a Safepay hosted checkout session to upgrade or
+ * renew the current org's plan, and returns the redirect URL.
  */
 export async function POST(req: NextRequest) {
   const auth = await requireApiSession(req);
@@ -19,12 +19,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: "Forbidden" }, { status: 403 });
   }
 
-  const stripe = getStripe();
-  if (!stripe) {
+  const config = getSafepayConfig();
+  if (!config) {
     return NextResponse.json(
       {
         success: false,
-        code: "STRIPE_NOT_CONFIGURED",
+        code: "SAFEPAY_NOT_CONFIGURED",
         error: "Online card payment is not enabled yet. Please use another payment method or contact support.",
       },
       { status: 503 }
@@ -44,33 +44,24 @@ export async function POST(req: NextRequest) {
     }
 
     const billingCycle = String(body?.billingCycle || "monthly").trim();
-
-    const org = await prisma.organization.findUnique({
-      where: { id: session.organizationId },
-      select: {
-        name: true,
-        subscription: { select: { stripeCustomerId: true } },
-      },
-    });
-
     const origin = req.nextUrl.origin;
-    const checkout = await createPlanCheckoutSession({
-      stripe,
-      headers: req.headers,
-      origin,
+
+    const checkout = await createSafepayCheckoutSession({
+      config,
       plan,
       billingCycle,
       organizationId: session.organizationId,
-      customerEmail: session.email,
-      customerName: org?.name ?? session.email,
-      existingCustomerId: org?.subscription?.stripeCustomerId ?? null,
-      successUrl: `${origin}/dashboard/settings/billing?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+      redirectUrl: `${origin}/dashboard/settings/billing?checkout=success`,
       cancelUrl: `${origin}/dashboard/settings/billing?checkout=cancelled`,
     });
 
-    return NextResponse.json({ success: true, url: checkout.url });
+    return NextResponse.json({
+      success: true,
+      url: checkout.url,
+      tracker: checkout.tracker,
+    });
   } catch (error) {
-    console.error("Error creating checkout session:", error);
+    console.error("Error creating Safepay checkout session:", error);
     return NextResponse.json(
       { success: false, error: "Failed to start checkout" },
       { status: 500 }

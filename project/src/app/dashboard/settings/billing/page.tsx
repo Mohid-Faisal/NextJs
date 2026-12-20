@@ -153,12 +153,15 @@ function BillingPageInner() {
 
     let targetAmt = 0;
     if (manualCycle === "yearly") {
-      targetAmt = Math.round(basePrice * 12 * (1 - (discountPercent / 100)));
+      targetAmt = basePrice * 12 * (1 - (discountPercent / 100));
     } else {
       targetAmt = basePrice;
     }
 
-    setManualAmount(String(targetAmt));
+    const rounded = targetAmt > 0 && targetAmt < 10
+      ? Number(targetAmt.toFixed(2))
+      : Math.round(targetAmt);
+    setManualAmount(String(rounded));
   }, [manualPlan, manualCycle, plans]);
 
   const load = useCallback(async () => {
@@ -191,14 +194,29 @@ function BillingPageInner() {
 
   useEffect(() => {
     const status = searchParams.get("checkout");
-    const sessionId = searchParams.get("session_id");
+    const tracker = searchParams.get("tracker") || searchParams.get("beacon");
+    const sig = searchParams.get("sig") || searchParams.get("signature");
     if (status === "success") {
-      if (sessionId) {
-        fetch(`/api/signup/checkout/verify?session_id=${encodeURIComponent(sessionId)}`)
-          .then(() => load())
-          .catch(() => {});
+      if (tracker && sig) {
+        fetch(
+          `/api/signup/checkout/verify?tracker=${encodeURIComponent(tracker)}&sig=${encodeURIComponent(sig)}`
+        )
+          .then((res) => res.json())
+          .then((data) => {
+            if (data.success) {
+              toast.success("Payment successful — your plan has been activated.");
+            } else {
+              toast.error(data.message || "Could not verify payment session.");
+            }
+            load();
+          })
+          .catch(() => {
+            toast.error("Failed to verify payment session.");
+          });
+      } else {
+        toast.success("Payment submitted — refreshing billing status.");
+        load();
       }
-      toast.success("Payment successful — your plan has been activated.");
     }
     if (status === "cancelled") toast("Checkout cancelled.");
   }, [searchParams, load]);
@@ -214,7 +232,7 @@ function BillingPageInner() {
       });
       const data = await res.json();
       if (!res.ok) {
-        if (data.code === "STRIPE_NOT_CONFIGURED") {
+        if (data.code === "SAFEPAY_NOT_CONFIGURED") {
           setManualPlan(planCode);
           setManualCycle(cycle);
           toast.info("Online card payment is not enabled yet. Please complete your upgrade using the transfer form below.");
@@ -757,7 +775,7 @@ function BillingPageInner() {
                       <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded">Debit / Credit Card</span>
                     </div>
                     <p className="text-sm mt-3 opacity-90 leading-relaxed font-semibold">
-                      Pay via debit/credit card or use the instant Stripe checkout above, then enter your card transaction reference below.
+                      Pay via debit/credit card or use the instant Safepay checkout above, then enter your card transaction reference below.
                     </p>
                   </div>
                 )}
@@ -795,7 +813,9 @@ function BillingPageInner() {
 
                 {/* Row 2 */}
                 <div className="space-y-1 min-w-0">
-                  <Label htmlFor="amount" className="text-xs font-bold text-slate-600 dark:text-slate-400">Amount Paid (PKR)</Label>
+                  <Label htmlFor="amount" className="text-xs font-bold text-slate-600 dark:text-slate-400">
+                    Amount Paid ({((plans.find((p) => p.code === manualPlan)?.features as any)?.currency) || "PKR"})
+                  </Label>
                   <Input 
                     id="amount" 
                     type="number" 
