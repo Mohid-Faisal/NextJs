@@ -342,7 +342,7 @@ export default function VendorBalancesPage() {
           </div>
           <div className="px-4 py-2 text-xs sm:text-sm font-medium rounded-md flex flex-col items-center justify-center min-w-[130px] bg-blue-50 dark:bg-blue-900/30 text-indigo-600 dark:text-indigo-400 shadow-sm border border-gray-150/40">
             <span className="text-lg sm:text-xl font-bold text-blue-600 dark:text-blue-300">
-              ${totalBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              {totalBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </span>
             <span className="text-[11px] sm:text-xs text-gray-500 dark:text-gray-300 mt-0.5">
               Total Balance

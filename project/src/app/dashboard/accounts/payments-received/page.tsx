@@ -431,7 +431,7 @@ export default function PaymentsReceivedPage() {
           </div>
           <div className="px-4 py-2 text-xs sm:text-sm font-medium rounded-md flex flex-col items-center justify-center min-w-[140px] bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 shadow-sm border border-gray-150/40">
             <span className="text-lg sm:text-xl font-bold text-emerald-600 dark:text-emerald-300">
-              ${totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              {totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </span>
             <span className="text-[11px] sm:text-xs text-gray-500 dark:text-gray-300 mt-0.5">
               Total Payments Received
