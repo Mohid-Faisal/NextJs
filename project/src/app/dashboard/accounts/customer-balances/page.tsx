@@ -283,8 +283,8 @@ export default function CustomerBalancesPage() {
       c.id,
       c.CompanyName,
       c.PersonName || "-",
-      (c.currentBalance || 0).toLocaleString(),
-      (c.creditLimit || 0).toLocaleString()
+      Number(c.currentBalance || 0).toLocaleString("en-US"),
+      Number(c.creditLimit || 0).toLocaleString("en-US")
     ]);
     exportToExcel(data, headers, 'customer_balances');
   };
@@ -295,8 +295,8 @@ export default function CustomerBalancesPage() {
       c.id,
       c.CompanyName,
       c.PersonName || "-",
-      (c.currentBalance || 0).toLocaleString(),
-      (c.creditLimit || 0).toLocaleString()
+      Number(c.currentBalance || 0).toLocaleString("en-US"),
+      Number(c.creditLimit || 0).toLocaleString("en-US")
     ]);
     await exportToPrint(data, headers, 'Customer Balances Report');
   };
@@ -307,8 +307,8 @@ export default function CustomerBalancesPage() {
       c.id,
       c.CompanyName,
       c.PersonName || "-",
-      (c.currentBalance || 0).toLocaleString(),
-      (c.creditLimit || 0).toLocaleString()
+      Number(c.currentBalance || 0).toLocaleString("en-US"),
+      Number(c.creditLimit || 0).toLocaleString("en-US")
     ]);
     exportToPDF(data, headers, 'Customer Balances Report');
   };
@@ -455,11 +455,11 @@ export default function CustomerBalancesPage() {
                             : "text-slate-600 dark:text-slate-400"
                         }
                       >
-                        {customer.currentBalance.toLocaleString()}
+                        {Number(customer.currentBalance || 0).toLocaleString("en-US")}
                       </span>
                     </td>
                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                      {customer.creditLimit.toLocaleString()}
+                      {Number(customer.creditLimit || 0).toLocaleString("en-US")}
                     </td>
                     <td className="py-2.5 px-3 text-center whitespace-nowrap">
                       <Button

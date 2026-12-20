@@ -366,7 +366,7 @@ export default function PaymentsReceivedPage() {
     const data = filteredPayments.map(p => [
       format(parseISO(p.date), "dd/MM/yyyy HH:mm"),
       p.fromAccount || "-",
-      (p.amount || 0).toLocaleString(),
+      Number(p.amount || 0).toLocaleString("en-US"),
       p.mode || "-",
       p.invoice || "-",
       p.reference || "-",
@@ -380,7 +380,7 @@ export default function PaymentsReceivedPage() {
     const data = filteredPayments.map(p => [
       format(parseISO(p.date), "dd/MM/yyyy HH:mm"),
       p.fromAccount || "-",
-      (p.amount || 0).toLocaleString(),
+      Number(p.amount || 0).toLocaleString("en-US"),
       p.mode || "-",
       p.invoice || "-",
       p.reference || "-",
@@ -394,7 +394,7 @@ export default function PaymentsReceivedPage() {
     const data = filteredPayments.map(p => [
       format(parseISO(p.date), "dd/MM/yyyy HH:mm"),
       p.fromAccount || "-",
-      (p.amount || 0).toLocaleString(),
+      Number(p.amount || 0).toLocaleString("en-US"),
       p.mode || "-",
       p.invoice || "-",
       p.reference || "-",
@@ -581,7 +581,7 @@ export default function PaymentsReceivedPage() {
                     </td>
                     <td className="py-2.5 px-3 font-medium">{payment.fromAccount || "-"}</td>
                     <td className="py-2.5 px-3 text-right font-medium text-green-600 dark:text-green-400 whitespace-nowrap">
-                      {payment.amount.toLocaleString()}
+                      {Number(payment.amount || 0).toLocaleString("en-US")}
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap">{payment.mode || "-"}</td>
                     <td className="py-2.5 px-3 whitespace-nowrap">{payment.invoice || "-"}</td>
@@ -594,7 +594,7 @@ export default function PaymentsReceivedPage() {
                 <tr className="font-bold text-xs text-slate-800 dark:text-slate-200">
                   <td colSpan={2} className="py-2.5 px-3 text-right">Total:</td>
                   <td className="py-2.5 px-3 text-right text-green-600 dark:text-green-400 whitespace-nowrap">
-                    {totalAmount.toLocaleString()}
+                    {Number(totalAmount || 0).toLocaleString("en-US")}
                   </td>
                   <td colSpan={4}></td>
                 </tr>

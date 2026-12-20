@@ -284,8 +284,8 @@ export default function VendorBalancesPage() {
       v.id,
       v.CompanyName,
       v.PersonName || "-",
-      (v.currentBalance || 0).toLocaleString(),
-      (v.creditLimit || 0).toLocaleString()
+      Number(v.currentBalance || 0).toLocaleString("en-US"),
+      Number(v.creditLimit || 0).toLocaleString("en-US")
     ]);
     exportToExcel(data, headers, 'vendor_balances');
   };
@@ -296,8 +296,8 @@ export default function VendorBalancesPage() {
       v.id,
       v.CompanyName,
       v.PersonName || "-",
-      (v.currentBalance || 0).toLocaleString(),
-      (v.creditLimit || 0).toLocaleString()
+      Number(v.currentBalance || 0).toLocaleString("en-US"),
+      Number(v.creditLimit || 0).toLocaleString("en-US")
     ]);
     await exportToPrint(data, headers, 'Vendor Balances Report');
   };
@@ -308,8 +308,8 @@ export default function VendorBalancesPage() {
       v.id,
       v.CompanyName,
       v.PersonName || "-",
-      (v.currentBalance || 0).toLocaleString(),
-      (v.creditLimit || 0).toLocaleString()
+      Number(v.currentBalance || 0).toLocaleString("en-US"),
+      Number(v.creditLimit || 0).toLocaleString("en-US")
     ]);
     exportToPDF(data, headers, 'Vendor Balances Report');
   };
@@ -456,11 +456,11 @@ export default function VendorBalancesPage() {
                             : "text-slate-600 dark:text-slate-400"
                         }
                       >
-                        {vendor.currentBalance.toLocaleString()}
+                        {Number(vendor.currentBalance || 0).toLocaleString("en-US")}
                       </span>
                     </td>
                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                      {vendor.creditLimit.toLocaleString()}
+                      {Number(vendor.creditLimit || 0).toLocaleString("en-US")}
                     </td>
                     <td className="py-2.5 px-3 text-center whitespace-nowrap">
                       <Button

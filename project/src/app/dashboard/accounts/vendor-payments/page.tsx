@@ -386,7 +386,7 @@ export default function VendorPaymentsPage() {
       format(parseISO(p.date), "dd/MM/yyyy HH:mm"),
       p.invoice || "-",
       p.toAccount || "-",
-      (p.amount || 0).toLocaleString(),
+      Number(p.amount || 0).toLocaleString("en-US"),
       p.mode || "-",
       p.reference || "-",
       cleanAllocationDescription(p.description)
@@ -400,7 +400,7 @@ export default function VendorPaymentsPage() {
       format(parseISO(p.date), "dd/MM/yyyy HH:mm"),
       p.invoice || "-",
       p.toAccount || "-",
-      (p.amount || 0).toLocaleString(),
+      Number(p.amount || 0).toLocaleString("en-US"),
       p.mode || "-",
       p.reference || "-",
       cleanAllocationDescription(p.description)
@@ -414,7 +414,7 @@ export default function VendorPaymentsPage() {
       format(parseISO(p.date), "dd/MM/yyyy HH:mm"),
       p.invoice || "-",
       p.toAccount || "-",
-      (p.amount || 0).toLocaleString(),
+      Number(p.amount || 0).toLocaleString("en-US"),
       p.mode || "-",
       p.reference || "-",
       cleanAllocationDescription(p.description)
@@ -635,7 +635,7 @@ export default function VendorPaymentsPage() {
                     <td className="py-2.5 px-3 whitespace-nowrap">{payment.invoice || "-"}</td>
                     <td className="py-2.5 px-3 font-medium">{payment.toAccount || "-"}</td>
                     <td className="py-2.5 px-3 text-right font-medium text-orange-600 dark:text-orange-400 whitespace-nowrap">
-                      {payment.amount.toLocaleString()}
+                      {Number(payment.amount || 0).toLocaleString("en-US")}
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap">{payment.mode || "-"}</td>
                     <td className="py-2.5 px-3 whitespace-nowrap">{payment.reference || "-"}</td>
@@ -647,7 +647,7 @@ export default function VendorPaymentsPage() {
                 <tr className="font-bold text-xs text-slate-800 dark:text-slate-200">
                   <td colSpan={3} className="py-2.5 px-3 text-right">Total:</td>
                   <td className="py-2.5 px-3 text-right text-orange-600 dark:text-orange-400 whitespace-nowrap">
-                    {totalAmount.toLocaleString()}
+                    {Number(totalAmount || 0).toLocaleString("en-US")}
                   </td>
                   <td colSpan={3}></td>
                 </tr>
