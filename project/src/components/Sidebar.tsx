@@ -49,7 +49,6 @@ const links = [
 const adminLinks = [
   { href: "/dashboard/users", label: "Users & Teams", icon: Users },
   { href: "/dashboard/roles-permissions", label: "Roles & Permissions", icon: ShieldCheck },
-  { href: "/dashboard/settings/billing", label: "Plan & Billing", icon: CreditCard },
 ];
 
 const Sidebar = ({ isOpen }: { isOpen: boolean }) => {
@@ -740,12 +739,11 @@ const Sidebar = ({ isOpen }: { isOpen: boolean }) => {
             </div>
           )}
 
-          {/* Users & Teams, Roles & Permissions, Plan & Billing — after Reports, before Configuration */}
+          {/* Users & Teams, Roles & Permissions — after Reports, before Configuration */}
           {adminLinks
             .filter((link) => {
               if (link.href === "/dashboard/users") return isSuperAdmin || orgRole === "OWNER";
               if (link.href === "/dashboard/roles-permissions") return isSuperAdmin || orgRole === "OWNER";
-              if (link.href === "/dashboard/settings/billing") return !isSuperAdmin && orgRole === "OWNER";
               return true;
             })
             .map(({ href, label, icon: Icon }) => {
