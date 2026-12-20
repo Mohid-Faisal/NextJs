@@ -111,9 +111,10 @@ export async function POST(request: NextRequest) {
       tracker: checkout.tracker,
     });
   } catch (error) {
+    const message = error instanceof Error ? error.message : "Failed to initialize card payment";
     console.error("Error creating signup Safepay checkout session:", error);
     return NextResponse.json(
-      { success: false, message: "Failed to initialize card payment" },
+      { success: false, message },
       { status: 500 }
     );
   }

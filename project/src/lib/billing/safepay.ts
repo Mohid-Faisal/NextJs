@@ -35,8 +35,8 @@ export function getSafepayConfig(): SafepayConfig | null {
         : "https://sandbox.api.getsafepay.com",
     checkoutBaseUrl:
       environment === "production"
-        ? "https://www.getsafepay.com/components"
-        : "https://sandbox.api.getsafepay.com/components",
+        ? "https://getsafepay.com/embedded/"
+        : "https://sandbox.api.getsafepay.com/embedded/",
   };
 }
 
@@ -107,25 +107,73 @@ export async function createSafepayCheckoutSession(opts: {
     throw new Error("Invalid plan amount for Safepay checkout");
   }
 
-  const orderId = `PSS-${organizationId}-${plan.code}-${normalizedCycle}-${Date.now()}`;
+  if (!config.v1Secret) {
+    throw new Error("SAFEPAY_V1_SECRET is missing.");
+  }
 
-  const res = await fetch(`${config.apiBaseUrl}/order/v1/init`, {
+  const orderId = `PSS-${organizationId}-${plan.code}-${normalizedCycle}-${Date.now()}`;
+  const amountMinor = Math.round(amountPkr * 100); // Safepay v3 expects amount in paisas (lowest currency unit)
+
+  // Step 1: Create Payments 2.0 session (tracker)
+  const sessionRes = await fetch(`${config.apiBaseUrl}/order/payments/v3/`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "X-SFPY-MERCHANT-SECRET": config.v1Secret,
+    },
     body: JSON.stringify({
-      client: config.apiKey,
-      amount: amountPkr,
+      merchant_api_key: config.apiKey,
+      intent: "CYBERSOURCE",
+      mode: "payment",
       currency: "PKR",
-      environment: config.environment,
+      amount: amountMinor,
     }),
   });
 
-  const payload = await res.json().catch(() => null);
-  const tracker: string | undefined = payload?.data?.token || payload?.token;
+  const sessionPayload = await sessionRes.json().catch(() => null);
+  const tracker: string | undefined =
+    sessionPayload?.data?.tracker?.token ||
+    sessionPayload?.data?.token ||
+    sessionPayload?.token;
 
-  if (!res.ok || !tracker) {
-    const detail = payload?.status?.errors?.join(", ") || payload?.message || `HTTP ${res.status}`;
-    throw new Error(`Safepay init failed: ${detail}`);
+  if (!sessionRes.ok || !tracker) {
+    const errors: string[] = Array.isArray(sessionPayload?.status?.errors)
+      ? sessionPayload.status.errors
+      : [];
+    const detail = errors.join(", ") || sessionPayload?.message || `HTTP ${sessionRes.status}`;
+    if (
+      sessionRes.status === 401 ||
+      detail.toLowerCase().includes("client not permitted")
+    ) {
+      throw new Error(
+        "Safepay rejected this API key (account onboarding may be incomplete, or check SAFEPAY_ENVIRONMENT / SAFEPAY_V1_SECRET)."
+      );
+    }
+    throw new Error(`Safepay session init failed: ${detail}`);
+  }
+
+  // Step 2: Generate short-lived Time-Based Token (TBT / Passport)
+  const passportRes = await fetch(`${config.apiBaseUrl}/client/passport/v1/token`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-SFPY-MERCHANT-SECRET": config.v1Secret,
+    },
+    body: JSON.stringify({}),
+  });
+
+  const passportPayload = await passportRes.json().catch(() => null);
+  const tbt: string | undefined =
+    typeof passportPayload?.data === "string"
+      ? passportPayload.data
+      : passportPayload?.data?.token;
+
+  if (!passportRes.ok || !tbt) {
+    const detail =
+      (Array.isArray(passportPayload?.status?.errors)
+        ? passportPayload.status.errors.join(", ")
+        : "") || `HTTP ${passportRes.status}`;
+    throw new Error(`Safepay passport token failed: ${detail}`);
   }
 
   // Record a pending PaymentProof keyed by the Safepay tracker token.
@@ -145,11 +193,12 @@ export async function createSafepayCheckoutSession(opts: {
 
   const params = new URLSearchParams({
     env: config.environment,
-    beacon: tracker,
+    tracker,
+    tbt,
+    source: "hosted",
     order_id: orderId,
     redirect_url: opts.redirectUrl,
     cancel_url: opts.cancelUrl,
-    source: "custom",
     webhooks: "true",
   });
 

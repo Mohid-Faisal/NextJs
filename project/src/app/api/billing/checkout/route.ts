@@ -61,9 +61,10 @@ export async function POST(req: NextRequest) {
       tracker: checkout.tracker,
     });
   } catch (error) {
+    const message = error instanceof Error ? error.message : "Failed to start checkout";
     console.error("Error creating Safepay checkout session:", error);
     return NextResponse.json(
-      { success: false, error: "Failed to start checkout" },
+      { success: false, error: message },
       { status: 500 }
     );
   }
