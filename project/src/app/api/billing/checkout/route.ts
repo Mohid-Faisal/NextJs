@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/auth/requireApiSession";
-import { createSafepayCheckoutSession, getSafepayConfig } from "@/lib/billing/safepay";
+import {
+  SafepayUnavailableError,
+  createSafepayCheckoutSession,
+  getSafepayConfig,
+} from "@/lib/billing/safepay";
 
 const MANAGE_ROLES = ["OWNER", "ADMIN"];
 
@@ -61,6 +65,16 @@ export async function POST(req: NextRequest) {
       tracker: checkout.tracker,
     });
   } catch (error) {
+    if (error instanceof SafepayUnavailableError) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "SAFEPAY_UNAVAILABLE",
+          error: error.message,
+        },
+        { status: 503 }
+      );
+    }
     const message = error instanceof Error ? error.message : "Failed to start checkout";
     console.error("Error creating Safepay checkout session:", error);
     return NextResponse.json(

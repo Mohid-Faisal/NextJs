@@ -13,6 +13,92 @@ export type SafepayConfig = {
   checkoutBaseUrl: string;
 };
 
+/** Thrown when card checkout cannot accept payments right now (e.g. pending onboarding). */
+export class SafepayUnavailableError extends Error {
+  code = "SAFEPAY_UNAVAILABLE" as const;
+  constructor(message = "Card payments are currently unavailable. Please choose JazzCash, Easypaisa, Bank Transfer, or Cash.") {
+    super(message);
+    this.name = "SafepayUnavailableError";
+  }
+}
+
+type AvailabilityCache = {
+  available: boolean;
+  reason: string | null;
+  expiresAt: number;
+};
+
+let availabilityCache: AvailabilityCache | null = null;
+const AVAILABILITY_CACHE_TTL_MS = 5 * 60 * 1000;
+
+export function invalidateSafepayAvailabilityCache(): void {
+  availabilityCache = null;
+}
+
+/**
+ * Lightweight cached probe to check whether Safepay is configured AND allowed
+ * to accept requests (returns false while merchant onboarding is pending).
+ */
+export async function checkSafepayAvailability(): Promise<{
+  available: boolean;
+  reason: string | null;
+}> {
+  if (process.env.SAFEPAY_CARD_ENABLED?.toLowerCase().trim() === "false") {
+    return {
+      available: false,
+      reason: "Card payments are temporarily unavailable. Please choose another payment method.",
+    };
+  }
+
+  const config = getSafepayConfig();
+  if (!config || !config.v1Secret) {
+    return {
+      available: false,
+      reason: "Card payments are not enabled yet. Please choose another payment method.",
+    };
+  }
+
+  const now = Date.now();
+  if (availabilityCache && availabilityCache.expiresAt > now) {
+    return { available: availabilityCache.available, reason: availabilityCache.reason };
+  }
+
+  let available = false;
+  let reason: string | null = "Card payments are temporarily unavailable while verification is in progress.";
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    const res = await fetch(`${config.apiBaseUrl}/client/passport/v1/token`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-SFPY-MERCHANT-SECRET": config.v1Secret,
+      },
+      body: JSON.stringify({}),
+      signal: controller.signal,
+      cache: "no-store",
+    });
+    clearTimeout(timer);
+
+    if (res.ok) {
+      available = true;
+      reason = null;
+    } else {
+      console.warn(`[safepay] Availability probe returned HTTP ${res.status}`);
+    }
+  } catch (err) {
+    console.warn("[safepay] Availability probe failed:", err instanceof Error ? err.message : err);
+  }
+
+  availabilityCache = {
+    available,
+    reason,
+    expiresAt: now + AVAILABILITY_CACHE_TTL_MS,
+  };
+  return { available, reason };
+}
+
 /**
  * Load Safepay configuration from environment variables.
  * Returns null if SAFEPAY_API_KEY is not configured.
@@ -145,8 +231,10 @@ export async function createSafepayCheckoutSession(opts: {
       sessionRes.status === 401 ||
       detail.toLowerCase().includes("client not permitted")
     ) {
-      throw new Error(
-        "Safepay rejected this API key (account onboarding may be incomplete, or check SAFEPAY_ENVIRONMENT / SAFEPAY_V1_SECRET)."
+      invalidateSafepayAvailabilityCache();
+      console.error(`[safepay] Session init unauthorized (${sessionRes.status}): ${detail}`);
+      throw new SafepayUnavailableError(
+        "Card payments are temporarily unavailable. Please choose JazzCash, Easypaisa, Bank Transfer, or Cash."
       );
     }
     throw new Error(`Safepay session init failed: ${detail}`);

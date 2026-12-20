@@ -97,10 +97,29 @@ export default function SignupClient() {
   const [receiptPreview, setReceiptPreview] = useState<string>("");
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const [activatedViaCard, setActivatedViaCard] = useState(false);
+  const [cardAvailable, setCardAvailable] = useState<boolean>(false);
+  const [cardUnavailableReason, setCardUnavailableReason] = useState<string>(
+    "Temporarily unavailable — please use JazzCash, Easypaisa, Bank Transfer, or Cash."
+  );
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => setMounted(true), []);
   const isDark = mounted && resolvedTheme === "dark";
+
+  useEffect(() => {
+    fetch("/api/billing/status")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data) return;
+        const available = Boolean(data.cardAvailable);
+        setCardAvailable(available);
+        if (data.reason) setCardUnavailableReason(data.reason);
+        if (!available) {
+          setPaymentMethod((prev) => (prev === "CARD" ? "" : prev));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const checkoutParam = searchParams.get("checkout");
@@ -143,31 +162,6 @@ export default function SignupClient() {
   }, [searchParams]);
 
   useEffect(() => {
-    const checkoutParam = searchParams.get("checkout");
-    const sessionId = searchParams.get("session_id");
-    if (checkoutParam === "success" && sessionId) {
-      setIsLoading(true);
-      fetch(`/api/signup/checkout/verify?session_id=${encodeURIComponent(sessionId)}`)
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.success) {
-            setActivatedViaCard(true);
-            setStep("pending");
-            toast.success("Payment verified! Your workspace is now active.");
-          } else {
-            toast.error(data.message || "Could not verify payment session.");
-          }
-        })
-        .catch(() => {
-          toast.error("Failed to verify card payment.");
-        })
-        .finally(() => setIsLoading(false));
-    } else if (checkoutParam === "cancelled") {
-      toast("Card payment cancelled. You can try again or select another method.");
-    }
-  }, [searchParams]);
-
-  useEffect(() => {
     const stepParam = searchParams.get("step");
     const userIdParam = searchParams.get("userId");
     const orgIdParam = searchParams.get("orgId");
@@ -175,31 +169,6 @@ export default function SignupClient() {
       setUserId(parseInt(userIdParam));
       setOrgId(parseInt(orgIdParam));
       setStep("plan");
-    }
-  }, [searchParams]);
-
-  useEffect(() => {
-    const checkoutParam = searchParams.get("checkout");
-    const sessionId = searchParams.get("session_id");
-    if (checkoutParam === "success" && sessionId) {
-      setIsLoading(true);
-      fetch(`/api/signup/checkout/verify?session_id=${encodeURIComponent(sessionId)}`)
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.success) {
-            setActivatedViaCard(true);
-            setStep("pending");
-            toast.success("Payment verified! Your workspace is now active.");
-          } else {
-            toast.error(data.message || "Could not verify payment session.");
-          }
-        })
-        .catch(() => {
-          toast.error("Failed to verify card payment.");
-        })
-        .finally(() => setIsLoading(false));
-    } else if (checkoutParam === "cancelled") {
-      toast("Card payment cancelled. You can try again or select another method.");
     }
   }, [searchParams]);
 
@@ -411,6 +380,18 @@ export default function SignupClient() {
         });
         const data = await res.json();
         if (!res.ok || !data.url) {
+          if (
+            data.code === "SAFEPAY_UNAVAILABLE" ||
+            data.code === "SAFEPAY_NOT_CONFIGURED" ||
+            res.status === 503
+          ) {
+            setCardAvailable(false);
+            if (data.message) setCardUnavailableReason(data.message);
+            setPaymentMethod("");
+            toast.info("Card payments are temporarily unavailable. Please choose JazzCash, Easypaisa, Bank Transfer, or Cash.");
+            setIsLoading(false);
+            return;
+          }
           toast.error(data.message || "Failed to start card checkout");
           setIsLoading(false);
           return;
@@ -1102,7 +1083,9 @@ export default function SignupClient() {
                   {PAYMENT_METHODS.map((method) => {
                     const Icon = method.icon;
                     const active = paymentMethod === method.value;
-                    const isDisabled = method.disabled;
+                    const isCard = method.value === "CARD";
+                    const isDisabled = isCard ? !cardAvailable : method.disabled;
+                    const desc = isCard && !cardAvailable ? cardUnavailableReason : method.desc;
                     return (
                       <button
                         key={method.value}
@@ -1110,30 +1093,37 @@ export default function SignupClient() {
                         onClick={isDisabled ? undefined : () => setPaymentMethod(method.value)}
                         disabled={isDisabled}
                         className={`text-left rounded-xl border p-3.5 transition-all focus:outline-none ${
-                          method.value === "CARD" ? "col-span-2" : ""
+                          isCard ? "col-span-2" : ""
                         } ${
                           isDisabled
-                            ? "opacity-40 border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/20 cursor-not-allowed"
+                            ? "opacity-60 border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/20 cursor-not-allowed"
                             : active
                               ? "border-indigo-600 bg-indigo-50/80 dark:bg-indigo-950/40 dark:border-indigo-500 ring-2 ring-indigo-500/10 cursor-pointer scale-[1.02] shadow-sm"
                               : "border-slate-200 dark:border-slate-850 bg-slate-100/60 hover:bg-slate-100 hover:border-slate-300 dark:bg-slate-900/30 dark:hover:bg-slate-900/50 dark:hover:border-slate-700 cursor-pointer"
                         }`}
                       >
-                        <div className="flex items-center gap-2">
-                          <Icon
-                            className={`w-4 h-4 shrink-0 ${
-                              active ? "text-indigo-600 dark:text-indigo-400" : "text-slate-400"
-                            }`}
-                          />
-                          <span
-                            className={`text-xs font-bold ${
-                              active ? "text-indigo-600 dark:text-indigo-400" : "text-slate-700 dark:text-slate-300"
-                            }`}
-                          >
-                            {method.label}
-                          </span>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <Icon
+                              className={`w-4 h-4 shrink-0 ${
+                                active ? "text-indigo-600 dark:text-indigo-400" : "text-slate-400"
+                              }`}
+                            />
+                            <span
+                              className={`text-xs font-bold ${
+                                active ? "text-indigo-600 dark:text-indigo-400" : "text-slate-700 dark:text-slate-300"
+                              }`}
+                            >
+                              {method.label}
+                            </span>
+                          </div>
+                          {isCard && !cardAvailable && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border border-amber-300 bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 shrink-0">
+                              Unavailable
+                            </span>
+                          )}
                         </div>
-                        <p className="text-[9px] text-slate-400 mt-1 pl-6 leading-normal">{method.desc}</p>
+                        <p className="text-[9px] text-slate-400 mt-1 pl-6 leading-normal">{desc}</p>
                       </button>
                     );
                   })}

@@ -4,7 +4,11 @@ import {
   PLAN_SELECTION_COOKIE,
   verifyPlanSelectionToken,
 } from "@/lib/auth/planSelectionToken";
-import { createSafepayCheckoutSession, getSafepayConfig } from "@/lib/billing/safepay";
+import {
+  SafepayUnavailableError,
+  createSafepayCheckoutSession,
+  getSafepayConfig,
+} from "@/lib/billing/safepay";
 
 /**
  * POST /api/signup/checkout
@@ -111,6 +115,16 @@ export async function POST(request: NextRequest) {
       tracker: checkout.tracker,
     });
   } catch (error) {
+    if (error instanceof SafepayUnavailableError) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "SAFEPAY_UNAVAILABLE",
+          message: error.message,
+        },
+        { status: 503 }
+      );
+    }
     const message = error instanceof Error ? error.message : "Failed to initialize card payment";
     console.error("Error creating signup Safepay checkout session:", error);
     return NextResponse.json(

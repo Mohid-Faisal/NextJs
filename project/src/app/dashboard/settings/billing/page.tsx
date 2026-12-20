@@ -6,10 +6,17 @@ import { toast } from "sonner";
 import { 
   Wallet, Check, Zap, AlertTriangle, Landmark, 
   Smartphone, DollarSign, UploadCloud, Loader2,
-  MoreVertical, Sparkles, CreditCard, FileText
+  MoreVertical, Sparkles, CreditCard, FileText, Banknote
 } from "lucide-react";
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
 import { formatPlanPrice } from "@/lib/planPricing";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -128,6 +135,11 @@ function BillingPageInner() {
   const [loading, setLoading] = useState(true);
   const [checkoutPlan, setCheckoutPlan] = useState<string | null>(null);
   const [billingPeriod, setBillingPeriod] = useState<"monthly" | "yearly">("monthly");
+  const [paymentModalPlan, setPaymentModalPlan] = useState<Plan | null>(null);
+  const [cardAvailable, setCardAvailable] = useState<boolean>(false);
+  const [cardUnavailableReason, setCardUnavailableReason] = useState<string>(
+    "Card payments are temporarily unavailable. Please choose JazzCash, Easypaisa, Bank Transfer, or Cash."
+  );
 
   // Manual payment states
   const [manualPlan, setManualPlan] = useState("");
@@ -167,9 +179,10 @@ function BillingPageInner() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [usageRes, plansRes] = await Promise.all([
+      const [usageRes, plansRes, statusRes] = await Promise.all([
         fetch("/api/org/usage"),
         fetch("/api/plans"),
+        fetch("/api/billing/status").catch(() => null),
       ]);
       const usageData = await usageRes.json();
       const plansData = await plansRes.json();
@@ -180,6 +193,13 @@ function BillingPageInner() {
       if (plansRes.ok) {
         const filteredPlans = (plansData.plans ?? []).filter((p: any) => p.code !== "trial" && p.code !== "free");
         setPlans(filteredPlans);
+      }
+      if (statusRes && statusRes.ok) {
+        const statusData = await statusRes.json().catch(() => null);
+        setCardAvailable(Boolean(statusData?.cardAvailable));
+        if (statusData?.reason) {
+          setCardUnavailableReason(statusData.reason);
+        }
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to load billing");
@@ -232,17 +252,21 @@ function BillingPageInner() {
       });
       const data = await res.json();
       if (!res.ok) {
-        if (data.code === "SAFEPAY_NOT_CONFIGURED") {
-          setManualPlan(planCode);
-          setManualCycle(cycle);
-          toast.info("Online card payment is not enabled yet. Please complete your upgrade using the transfer form below.");
-          document.getElementById("manual-payment-section")?.scrollIntoView({ behavior: "smooth" });
+        if (
+          data.code === "SAFEPAY_NOT_CONFIGURED" ||
+          data.code === "SAFEPAY_UNAVAILABLE" ||
+          res.status === 503
+        ) {
+          setCardAvailable(false);
+          if (data.error) setCardUnavailableReason(data.error);
+          toast.info("Card payment is currently unavailable. Please choose JazzCash, Easypaisa, Bank Transfer, or Cash.");
           setCheckoutPlan(null);
           return;
         }
         throw new Error(data.error || "Could not start checkout");
       }
       if (data.url) {
+        setPaymentModalPlan(null);
         window.location.href = data.url;
         return;
       }
@@ -251,6 +275,17 @@ function BillingPageInner() {
       toast.error(err instanceof Error ? err.message : "Could not start checkout");
       setCheckoutPlan(null);
     }
+  };
+
+  const selectManualMethodFromModal = (method: "JAZZCASH" | "EASYPAISA" | "BANK_TRANSFER" | "CASH") => {
+    if (!paymentModalPlan) return;
+    setManualPlan(paymentModalPlan.code);
+    setManualCycle(billingPeriod);
+    setManualMethod(method);
+    setPaymentModalPlan(null);
+    setTimeout(() => {
+      document.getElementById("manual-payment-section")?.scrollIntoView({ behavior: "smooth" });
+    }, 100);
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -582,7 +617,7 @@ function BillingPageInner() {
                           : "bg-slate-950 hover:bg-slate-800 text-white dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-slate-200 shadow-md"
                     }`}
                     disabled={!canManage || isCurrent || checkoutPlan !== null}
-                    onClick={() => upgrade(p.code, billingPeriod)}
+                    onClick={() => setPaymentModalPlan(p)}
                   >
                     {checkoutPlan === p.code ? (
                       <Loader2 className="h-4 w-4 animate-spin mr-1.5" />
@@ -654,11 +689,13 @@ function BillingPageInner() {
                       <SelectValue placeholder="Select transfer method" />
                     </SelectTrigger>
                     <SelectContent className="rounded-xl border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-955">
+                      <SelectItem value="JAZZCASH">JazzCash</SelectItem>
+                      <SelectItem value="EASYPAISA">Easypaisa</SelectItem>
+                      <SelectItem value="BANK_TRANSFER">Bank Transfer</SelectItem>
                       <SelectItem value="CASH">Cash</SelectItem>
                       <SelectItem value="CARD">Card</SelectItem>
-                      <SelectItem value="BANK_TRANSFER">Bank Transfer</SelectItem>
                       <SelectItem value="CHEQUE">Cheque</SelectItem>
-                      <SelectItem value="ONLINE_WALLET">Online / Wallet</SelectItem>
+                      <SelectItem value="ONLINE_WALLET">Other Online Wallet</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -688,6 +725,56 @@ function BillingPageInner() {
                     <div className="text-sm space-y-1 mt-3 font-mono">
                       <p><span className="opacity-70">Account Title:</span> Zeeshan Ahmad Chaudhry</p>
                       <p><span className="opacity-70">IBAN:</span> PK95ABPA0010010882520048</p>
+                    </div>
+                  </div>
+                )}
+
+                {manualMethod === "JAZZCASH" && (
+                  <div className="sm:col-span-3 p-4 border border-amber-500/10 rounded-2xl bg-gradient-to-br from-rose-600 via-red-700 to-amber-700 text-white shadow-md relative overflow-hidden">
+                    <div className="absolute right-[-10px] bottom-[-25px] opacity-15">
+                      <Smartphone className="w-24 h-24" />
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-lg bg-white flex items-center justify-center shadow-sm shrink-0 p-1">
+                          <img
+                            src="/logo/jazzcash.png"
+                            alt="JazzCash"
+                            className="w-full h-full object-contain"
+                          />
+                        </div>
+                        <span className="font-bold text-base">JazzCash</span>
+                      </div>
+                      <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded">Mobile Wallet</span>
+                    </div>
+                    <div className="text-sm space-y-1 mt-3 font-mono">
+                      <p><span className="opacity-75">Title:</span> Zeeshan Ahmad</p>
+                      <p><span className="opacity-75">Number:</span> 0310-7654321</p>
+                    </div>
+                  </div>
+                )}
+
+                {manualMethod === "EASYPAISA" && (
+                  <div className="sm:col-span-3 p-4 border border-green-500/10 rounded-2xl bg-gradient-to-br from-green-600 to-emerald-800 text-white shadow-md relative overflow-hidden">
+                    <div className="absolute right-[-10px] bottom-[-25px] opacity-15">
+                      <Smartphone className="w-24 h-24" />
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-lg bg-white flex items-center justify-center shadow-sm shrink-0 p-1">
+                          <img
+                            src="/logo/easypaisa.svg"
+                            alt="Easypaisa"
+                            className="w-full h-full object-contain"
+                          />
+                        </div>
+                        <span className="font-bold text-base">Easypaisa</span>
+                      </div>
+                      <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded">Mobile Wallet</span>
+                    </div>
+                    <div className="text-sm space-y-1 mt-3 font-mono">
+                      <p><span className="opacity-75">Title:</span> Zeeshan Ahmad</p>
+                      <p><span className="opacity-75">Number:</span> 0300-1234567</p>
                     </div>
                   </div>
                 )}
@@ -893,6 +980,140 @@ function BillingPageInner() {
           </CardContent>
         </Card>
       )}
+
+      {/* Payment Method Picker Dialog */}
+      <Dialog
+        open={paymentModalPlan !== null}
+        onOpenChange={(open) => {
+          if (!open && checkoutPlan === null) setPaymentModalPlan(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-extrabold capitalize">
+              Upgrade to {paymentModalPlan?.name}
+            </DialogTitle>
+            <DialogDescription>
+              {paymentModalPlan
+                ? `Choose how you'd like to pay (${getPlanPriceLabel(paymentModalPlan, billingPeriod)}).`
+                : "Choose your preferred payment method."}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+            {/* Credit / Debit Card (Safepay) */}
+            <button
+              type="button"
+              disabled={!cardAvailable || checkoutPlan !== null}
+              onClick={() => {
+                if (paymentModalPlan && cardAvailable) {
+                  upgrade(paymentModalPlan.code, billingPeriod);
+                }
+              }}
+              className={`sm:col-span-2 text-left rounded-xl border p-4 transition-all ${
+                !cardAvailable
+                  ? "opacity-60 border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 cursor-not-allowed"
+                  : "border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/50 dark:bg-indigo-950/20 hover:border-indigo-500 hover:shadow-sm cursor-pointer"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <CreditCard
+                    className={`w-5 h-5 shrink-0 ${
+                      cardAvailable ? "text-indigo-600 dark:text-indigo-400" : "text-slate-400"
+                    }`}
+                  />
+                  <span className="font-bold text-sm text-slate-900 dark:text-white">
+                    Credit / Debit Card
+                  </span>
+                </div>
+                {cardAvailable ? (
+                  checkoutPlan === paymentModalPlan?.code ? (
+                    <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
+                  ) : (
+                    <Badge className="bg-emerald-100 text-emerald-700 hover:bg-emerald-100 text-[10px] font-bold">
+                      Available
+                    </Badge>
+                  )
+                ) : (
+                  <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 text-[10px] font-bold">
+                    Unavailable
+                  </Badge>
+                )}
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 pl-7">
+                {cardAvailable
+                  ? "Visa, Mastercard, PayPak via Safepay (instant activation)"
+                  : cardUnavailableReason}
+              </p>
+            </button>
+
+            {/* JazzCash */}
+            <button
+              type="button"
+              disabled={checkoutPlan !== null}
+              onClick={() => selectManualMethodFromModal("JAZZCASH")}
+              className="text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 hover:border-rose-500 hover:shadow-sm transition-all cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5">
+                <img src="/logo/jazzcash.png" alt="JazzCash" className="w-6 h-6 object-contain shrink-0" />
+                <span className="font-bold text-sm text-slate-900 dark:text-white">JazzCash</span>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 pl-8">
+                Mobile wallet transfer
+              </p>
+            </button>
+
+            {/* Easypaisa */}
+            <button
+              type="button"
+              disabled={checkoutPlan !== null}
+              onClick={() => selectManualMethodFromModal("EASYPAISA")}
+              className="text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 hover:border-emerald-500 hover:shadow-sm transition-all cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5">
+                <img src="/logo/easypaisa.svg" alt="Easypaisa" className="w-6 h-6 object-contain shrink-0" />
+                <span className="font-bold text-sm text-slate-900 dark:text-white">Easypaisa</span>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 pl-8">
+                Mobile wallet transfer
+              </p>
+            </button>
+
+            {/* Bank Transfer */}
+            <button
+              type="button"
+              disabled={checkoutPlan !== null}
+              onClick={() => selectManualMethodFromModal("BANK_TRANSFER")}
+              className="text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 hover:border-blue-500 hover:shadow-sm transition-all cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5">
+                <Landmark className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0" />
+                <span className="font-bold text-sm text-slate-900 dark:text-white">Bank Transfer</span>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 pl-7">
+                Allied Bank Limited (ABL)
+              </p>
+            </button>
+
+            {/* Cash */}
+            <button
+              type="button"
+              disabled={checkoutPlan !== null}
+              onClick={() => selectManualMethodFromModal("CASH")}
+              className="text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 hover:border-indigo-500 hover:shadow-sm transition-all cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5">
+                <Banknote className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <span className="font-bold text-sm text-slate-900 dark:text-white">Cash</span>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 pl-7">
+                Direct cash settlement
+              </p>
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
