@@ -34,6 +34,8 @@ type Organization = {
   currency: string;
   createdAt: string;
   memberCount: number;
+  ownerEmail?: string | null;
+  memberEmails?: string[];
   shipmentCount: number;
   plan: { code: string; name: string } | null;
   subscriptionStatus: string | null;
@@ -106,6 +108,8 @@ export default function SaasManageOrganizationsPage() {
         (o) =>
           o.name.toLowerCase().includes(q) ||
           o.slug.toLowerCase().includes(q) ||
+          (o.ownerEmail || "").toLowerCase().includes(q) ||
+          (o.memberEmails || []).some((e) => e.toLowerCase().includes(q)) ||
           (o.plan?.name || "").toLowerCase().includes(q)
       );
     }
@@ -297,7 +301,7 @@ export default function SaasManageOrganizationsPage() {
           <div className="relative w-full sm:w-72">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 w-3.5 h-3.5" />
             <Input
-              placeholder="Search by name or slug..."
+              placeholder="Search by name, slug, email, or plan..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="pl-8 h-9 text-xs rounded-lg border-slate-200 dark:border-zinc-800"
@@ -311,6 +315,7 @@ export default function SaasManageOrganizationsPage() {
                 <TableRow className="bg-slate-50/70 dark:bg-zinc-800/40 text-[11px] font-bold text-gray-500">
                   <TableHead className="py-3.5 font-bold">Name</TableHead>
                   <TableHead className="py-3.5 font-bold">Slug</TableHead>
+                  <TableHead className="py-3.5 font-bold">Email</TableHead>
                   <TableHead className="py-3.5 font-bold">Status</TableHead>
                   <TableHead className="py-3.5 font-bold">Plan</TableHead>
                   <TableHead className="py-3.5 text-right font-bold">Members</TableHead>
@@ -322,14 +327,14 @@ export default function SaasManageOrganizationsPage() {
               <TableBody className="text-xs">
                 {loading ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="text-center text-muted-foreground py-10">
+                    <TableCell colSpan={9} className="text-center text-muted-foreground py-10">
                       <RefreshCw className="h-6 w-6 animate-spin mx-auto text-slate-400 mb-2" />
                       Loading orgs...
                     </TableCell>
                   </TableRow>
                 ) : paginatedOrgs.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="text-center text-muted-foreground py-10">
+                    <TableCell colSpan={9} className="text-center text-muted-foreground py-10">
                       No orgs found.
                     </TableCell>
                   </TableRow>
@@ -349,6 +354,25 @@ export default function SaasManageOrganizationsPage() {
                         </div>
                       </TableCell>
                       <TableCell className="text-muted-foreground font-medium">{org.slug}</TableCell>
+                      <TableCell className="text-slate-700 dark:text-zinc-300 font-medium">
+                        {org.ownerEmail || org.memberEmails?.[0] ? (
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate max-w-[220px]" title={(org.memberEmails || []).join(", ")}>
+                              {org.ownerEmail || org.memberEmails?.[0]}
+                            </span>
+                            {org.memberEmails && org.memberEmails.length > 1 && (
+                              <span
+                                className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400"
+                                title={org.memberEmails.join(", ")}
+                              >
+                                +{org.memberEmails.length - 1}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </TableCell>
                       <TableCell>
                         <Badge variant={statusVariant(org.status)} className="capitalize text-[10px] px-2 py-0.5 rounded-full font-bold">
                           {org.status}

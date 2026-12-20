@@ -27,6 +27,13 @@ export async function GET(req: NextRequest) {
         currency: true,
         createdAt: true,
         _count: { select: { members: true } },
+        members: {
+          orderBy: { id: "asc" },
+          select: {
+            role: true,
+            user: { select: { email: true, name: true } },
+          },
+        },
         subscription: {
           select: {
             status: true,
@@ -54,23 +61,38 @@ export async function GET(req: NextRequest) {
       shipmentCounts.map((row) => [row.organizationId, row._count._all])
     );
 
-    const data = organizations.map((org) => ({
-      id: org.id,
-      name: org.name,
-      slug: org.slug,
-      status: org.status,
-      currency: org.currency,
-      createdAt: org.createdAt,
-      memberCount: org._count.members,
-      shipmentCount: shipmentCountByOrg.get(org.id) ?? 0,
-      plan: org.subscription?.plan
-        ? { code: org.subscription.plan.code, name: org.subscription.plan.name, priceMonthlyUsd: org.subscription.plan.priceMonthlyUsd }
-        : null,
-      subscriptionStatus: org.subscription?.status ?? null,
-      currentPeriodEnd: org.subscription?.currentPeriodEnd ?? null,
-      trialEndsAt: org.subscription?.trialEndsAt ?? null,
-      paymentProofs: org.paymentProofs || [],
-    }));
+    const data = organizations.map((org) => {
+      const ownerMember =
+        org.members.find((m) => m.role?.toUpperCase() === "OWNER") ??
+        org.members.find((m) => m.role?.toUpperCase() === "ADMIN") ??
+        org.members[0];
+      const memberEmails = Array.from(
+        new Set(
+          org.members
+            .map((m) => m.user?.email)
+            .filter((email): email is string => Boolean(email))
+        )
+      );
+      return {
+        id: org.id,
+        name: org.name,
+        slug: org.slug,
+        status: org.status,
+        currency: org.currency,
+        createdAt: org.createdAt,
+        memberCount: org._count.members,
+        ownerEmail: ownerMember?.user?.email ?? memberEmails[0] ?? null,
+        memberEmails,
+        shipmentCount: shipmentCountByOrg.get(org.id) ?? 0,
+        plan: org.subscription?.plan
+          ? { code: org.subscription.plan.code, name: org.subscription.plan.name, priceMonthlyUsd: org.subscription.plan.priceMonthlyUsd }
+          : null,
+        subscriptionStatus: org.subscription?.status ?? null,
+        currentPeriodEnd: org.subscription?.currentPeriodEnd ?? null,
+        trialEndsAt: org.subscription?.trialEndsAt ?? null,
+        paymentProofs: org.paymentProofs || [],
+      };
+    });
 
     // Calculate real stats from database
     const now = new Date();
