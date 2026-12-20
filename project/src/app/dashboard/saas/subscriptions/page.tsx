@@ -1,13 +1,15 @@
 "use client";
 
 import { getClientSession } from "@/lib/clientSession";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { FileText, ShieldAlert, BadgePercent, Clock, Activity, RefreshCw, ArrowLeft, Info, CreditCard, CheckCircle2 } from "lucide-react";
+import { FileText, ShieldAlert, BadgePercent, Clock, Activity, RefreshCw, ArrowLeft, Info, CreditCard, CheckCircle2, Search } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { TablePagination, TablePageSize } from "@/components/TablePagination";
 import {
   Dialog,
   DialogContent,
@@ -52,6 +54,13 @@ export default function SaasSubscriptionsPage() {
   const [loading, setLoading] = useState(true);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [mounted, setMounted] = useState(false);
+
+  // Filter & pagination state
+  const [searchTerm, setSearchTerm] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [planFilter, setPlanFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<TablePageSize>(10);
 
   // Manage modal state
   const [selectedSub, setSelectedSub] = useState<SubscriptionRecord | null>(null);
@@ -201,6 +210,44 @@ export default function SaasSubscriptionsPage() {
     }
   };
 
+  useEffect(() => {
+    setPage(1);
+  }, [searchTerm, statusFilter, planFilter]);
+
+  const filteredSubscriptions = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return subscriptions.filter((sub) => {
+      if (statusFilter !== "all" && sub.status !== statusFilter) return false;
+      if (planFilter !== "all" && sub.planCode !== planFilter) return false;
+      if (
+        q &&
+        !sub.orgName.toLowerCase().includes(q) &&
+        !sub.planName.toLowerCase().includes(q) &&
+        !sub.status.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [subscriptions, searchTerm, statusFilter, planFilter]);
+
+  const totalPages =
+    pageSize === "all"
+      ? 1
+      : Math.max(1, Math.ceil(filteredSubscriptions.length / pageSize));
+  const paginatedSubscriptions =
+    pageSize === "all"
+      ? filteredSubscriptions
+      : filteredSubscriptions.slice((page - 1) * pageSize, page * pageSize);
+
+  const planFilterOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    subscriptions.forEach((s) => {
+      if (s.planCode) map.set(s.planCode, s.planName);
+    });
+    return Array.from(map.entries());
+  }, [subscriptions]);
+
   if (!mounted) {
     return (
       <div className="p-6 flex items-center justify-center min-h-[300px]">
@@ -256,6 +303,9 @@ export default function SaasSubscriptionsPage() {
               <ArrowLeft className="h-4 w-4" />
             </Button>
           </Link>
+          <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200/70 dark:border-blue-900/60 flex items-center justify-center shrink-0 shadow-xs">
+            <FileText className="h-5 w-5 text-blue-500" />
+          </div>
           <div>
             <h1 className="text-2xl font-bold">Tenant Subscriptions</h1>
             <p className="text-xs text-muted-foreground mt-0.5 font-medium">Overview of all active and past tenant subscriptions.</p>
@@ -311,8 +361,46 @@ export default function SaasSubscriptionsPage() {
       </div>
 
       <Card>
-        <CardHeader>
+        <CardHeader className="pb-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           <CardTitle className="text-lg">Subscription Register</CardTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-full sm:w-60">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+              <Input
+                placeholder="Search organization or plan..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="pl-8 h-9 text-xs"
+              />
+            </div>
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger className="w-[140px] h-9 text-xs">
+                <SelectValue placeholder="All Statuses" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Statuses</SelectItem>
+                <SelectItem value="active">Active</SelectItem>
+                <SelectItem value="trialing">Trialing</SelectItem>
+                <SelectItem value="suspended">Suspended</SelectItem>
+                <SelectItem value="canceled">Canceled</SelectItem>
+                <SelectItem value="inactive">Inactive</SelectItem>
+                <SelectItem value="demo">Demo</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={planFilter} onValueChange={setPlanFilter}>
+              <SelectTrigger className="w-[155px] h-9 text-xs">
+                <SelectValue placeholder="All Plans" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Plans</SelectItem>
+                {planFilterOptions.map(([code, name]) => (
+                  <SelectItem key={code} value={code} className="capitalize">
+                    {name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </CardHeader>
         <CardContent>
           <Table>
@@ -328,7 +416,14 @@ export default function SaasSubscriptionsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {subscriptions.map((sub) => (
+              {paginatedSubscriptions.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
+                    {loading ? "Loading subscriptions..." : "No subscriptions match your filters."}
+                  </TableCell>
+                </TableRow>
+              ) : (
+                paginatedSubscriptions.map((sub) => (
                 <TableRow key={sub.id} className={sub.isDemo ? "bg-slate-50/50 dark:bg-slate-900/20" : ""}>
                   <TableCell className="font-semibold">
                     <div className="flex items-center gap-2">
@@ -377,9 +472,19 @@ export default function SaasSubscriptionsPage() {
                     </Button>
                   </TableCell>
                 </TableRow>
-              ))}
+              ))
+              )}
             </TableBody>
           </Table>
+          <TablePagination
+            page={page}
+            totalPages={totalPages}
+            total={filteredSubscriptions.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            entityName="subscriptions"
+          />
         </CardContent>
       </Card>
 

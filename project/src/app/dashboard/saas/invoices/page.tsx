@@ -1,13 +1,22 @@
 "use client";
 
 import { getClientSession } from "@/lib/clientSession";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Receipt, ShieldAlert, FileText, CheckCircle2, AlertCircle, RefreshCw, ArrowLeft } from "lucide-react";
+import { Receipt, ShieldAlert, FileText, CheckCircle2, AlertCircle, RefreshCw, ArrowLeft, Search } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { TablePagination, TablePageSize } from "@/components/TablePagination";
 import { toast } from "sonner";
 
 type SaaSInvoice = {
@@ -26,6 +35,10 @@ export default function SaasInvoicesPage() {
   const [loading, setLoading] = useState(true);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<TablePageSize>(10);
 
   useEffect(() => {
     setMounted(true);
@@ -90,6 +103,35 @@ export default function SaasInvoicesPage() {
     }
   }, [isSuperAdmin]);
 
+  useEffect(() => {
+    setPage(1);
+  }, [searchTerm, statusFilter]);
+
+  const filteredInvoices = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return invoices.filter((inv) => {
+      if (statusFilter !== "all" && inv.status !== statusFilter) return false;
+      if (
+        q &&
+        !inv.id.toLowerCase().includes(q) &&
+        !inv.orgName.toLowerCase().includes(q) &&
+        !inv.planName.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [invoices, searchTerm, statusFilter]);
+
+  const totalPages =
+    pageSize === "all"
+      ? 1
+      : Math.max(1, Math.ceil(filteredInvoices.length / pageSize));
+  const paginatedInvoices =
+    pageSize === "all"
+      ? filteredInvoices
+      : filteredInvoices.slice((page - 1) * pageSize, page * pageSize);
+
   if (!mounted) {
     return (
       <div className="p-6 flex items-center justify-center min-h-[300px]">
@@ -144,6 +186,9 @@ export default function SaasInvoicesPage() {
               <ArrowLeft className="h-4 w-4" />
             </Button>
           </Link>
+          <div className="w-10 h-10 rounded-xl bg-orange-50 dark:bg-orange-950/40 border border-orange-200/70 dark:border-orange-900/60 flex items-center justify-center shrink-0 shadow-xs">
+            <Receipt className="h-5 w-5 text-orange-500" />
+          </div>
           <div>
             <h1 className="text-2xl font-bold">Platform SaaS Invoices</h1>
             <p className="text-xs text-muted-foreground mt-0.5 font-medium">Platform service invoices generated for tenant organizations.</p>
@@ -191,8 +236,31 @@ export default function SaasInvoicesPage() {
       </div>
 
       <Card>
-        <CardHeader>
+        <CardHeader className="pb-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <CardTitle className="text-lg">Invoices Registry</CardTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-full sm:w-60">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+              <Input
+                placeholder="Search invoice, org, or plan..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="pl-8 h-9 text-xs"
+              />
+            </div>
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger className="w-[135px] h-9 text-xs">
+                <SelectValue placeholder="All Statuses" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Statuses</SelectItem>
+                <SelectItem value="paid">Paid</SelectItem>
+                <SelectItem value="open">Open</SelectItem>
+                <SelectItem value="void">Void</SelectItem>
+                <SelectItem value="uncollectible">Uncollectible</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </CardHeader>
         <CardContent>
           <Table>
@@ -209,7 +277,14 @@ export default function SaasInvoicesPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {invoices.map((inv) => (
+              {paginatedInvoices.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">
+                    {loading ? "Loading invoices..." : "No invoices match your filters."}
+                  </TableCell>
+                </TableRow>
+              ) : (
+                paginatedInvoices.map((inv) => (
                 <TableRow key={inv.id}>
                   <TableCell className="font-mono font-medium">{inv.id}</TableCell>
                   <TableCell className="font-semibold">{inv.orgName}</TableCell>
@@ -228,9 +303,19 @@ export default function SaasInvoicesPage() {
                     </Button>
                   </TableCell>
                 </TableRow>
-              ))}
+              ))
+              )}
             </TableBody>
           </Table>
+          <TablePagination
+            page={page}
+            totalPages={totalPages}
+            total={filteredInvoices.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            entityName="invoices"
+          />
         </CardContent>
       </Card>
     </div>

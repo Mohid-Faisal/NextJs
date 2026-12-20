@@ -275,6 +275,9 @@ export default function SaasManageOrganizationsPage() {
               <ArrowLeft className="h-4 w-4" />
             </Button>
           </Link>
+          <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200/70 dark:border-rose-900/60 flex items-center justify-center shrink-0 shadow-xs">
+            <Building2 className="h-5 w-5 text-rose-500" />
+          </div>
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Organizations</h1>
             <p className="text-xs text-muted-foreground mt-0.5">

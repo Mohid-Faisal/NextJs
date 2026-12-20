@@ -1,13 +1,22 @@
 "use client";
 
 import { getClientSession } from "@/lib/clientSession";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Wallet, ShieldAlert, DollarSign, ArrowUpRight, RefreshCw, ArrowLeft, Receipt } from "lucide-react";
+import { Wallet, ShieldAlert, DollarSign, ArrowUpRight, RefreshCw, ArrowLeft, Receipt, Search } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { TablePagination, TablePageSize } from "@/components/TablePagination";
 import {
   Dialog,
   DialogContent,
@@ -48,6 +57,12 @@ export default function SaasWalletsPage() {
   const [loading, setLoading] = useState(true);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [mounted, setMounted] = useState(false);
+
+  // Filter & pagination state
+  const [searchTerm, setSearchTerm] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<TablePageSize>(10);
 
   // Transactions modal state
   const [selectedWallet, setSelectedWallet] = useState<WalletRecord | null>(null);
@@ -134,6 +149,30 @@ export default function SaasWalletsPage() {
     }
   };
 
+  useEffect(() => {
+    setPage(1);
+  }, [searchTerm, statusFilter]);
+
+  const filteredWallets = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return wallets.filter((w) => {
+      if (statusFilter !== "all" && w.status !== statusFilter) return false;
+      if (q && !w.orgName.toLowerCase().includes(q) && !w.slug.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [wallets, searchTerm, statusFilter]);
+
+  const totalPages =
+    pageSize === "all"
+      ? 1
+      : Math.max(1, Math.ceil(filteredWallets.length / pageSize));
+  const paginatedWallets =
+    pageSize === "all"
+      ? filteredWallets
+      : filteredWallets.slice((page - 1) * pageSize, page * pageSize);
+
   if (!mounted) {
     return (
       <div className="p-6 flex items-center justify-center min-h-[300px]">
@@ -169,6 +208,9 @@ export default function SaasWalletsPage() {
               <ArrowLeft className="h-4 w-4" />
             </Button>
           </Link>
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-900/60 flex items-center justify-center shrink-0 shadow-xs">
+            <Wallet className="h-5 w-5 text-emerald-500" />
+          </div>
           <div>
             <h1 className="text-2xl font-bold">Tenant Wallets</h1>
             <p className="text-xs text-muted-foreground mt-0.5 font-medium">Manage virtual wallets and credit balances for organizations.</p>
@@ -218,8 +260,30 @@ export default function SaasWalletsPage() {
       </div>
 
       <Card>
-        <CardHeader>
+        <CardHeader className="pb-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <CardTitle className="text-lg">Organization Virtual Balances</CardTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-full sm:w-56">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+              <Input
+                placeholder="Search organization or slug..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="pl-8 h-9 text-xs"
+              />
+            </div>
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger className="w-[135px] h-9 text-xs">
+                <SelectValue placeholder="All Statuses" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Statuses</SelectItem>
+                <SelectItem value="active">Active</SelectItem>
+                <SelectItem value="trial">Trial</SelectItem>
+                <SelectItem value="inactive">Inactive</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </CardHeader>
         <CardContent>
           <Table>
@@ -234,7 +298,14 @@ export default function SaasWalletsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {wallets.map((wallet) => (
+              {paginatedWallets.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={6} className="h-24 text-center text-muted-foreground">
+                    {loading ? "Loading wallets..." : "No wallets match your filters."}
+                  </TableCell>
+                </TableRow>
+              ) : (
+                paginatedWallets.map((wallet) => (
                 <TableRow key={wallet.id}>
                   <TableCell className="font-semibold">{wallet.orgName}</TableCell>
                   <TableCell className="text-muted-foreground"><code>{wallet.slug}</code></TableCell>
@@ -257,9 +328,19 @@ export default function SaasWalletsPage() {
                     </Button>
                   </TableCell>
                 </TableRow>
-              ))}
+              ))
+              )}
             </TableBody>
           </Table>
+          <TablePagination
+            page={page}
+            totalPages={totalPages}
+            total={filteredWallets.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            entityName="wallets"
+          />
         </CardContent>
       </Card>
 

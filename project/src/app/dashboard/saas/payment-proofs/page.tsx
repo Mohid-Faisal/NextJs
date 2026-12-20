@@ -1,16 +1,25 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { 
   Landmark, RefreshCw, ShieldAlert, Check, X, 
-  Building2, ExternalLink, MessageSquare, Calendar, ArrowLeft
+  Building2, ExternalLink, MessageSquare, Calendar, ArrowLeft, Search
 } from "lucide-react";
 
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { TablePagination, TablePageSize } from "@/components/TablePagination";
 import {
   Table,
   TableBody,
@@ -56,6 +65,11 @@ export default function SaaSManualPaymentsPage() {
   const [loading, setLoading] = useState(true);
   const [forbidden, setForbidden] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [methodFilter, setMethodFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<TablePageSize>(10);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -80,6 +94,42 @@ export default function SaaSManualPaymentsPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [searchTerm, statusFilter, methodFilter]);
+
+  const filteredProofs = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return proofs.filter((proof) => {
+      if (statusFilter !== "all" && proof.status !== statusFilter) return false;
+      if (methodFilter !== "all" && proof.method.toUpperCase() !== methodFilter) return false;
+      if (
+        q &&
+        !proof.organization.name.toLowerCase().includes(q) &&
+        !proof.organization.slug.toLowerCase().includes(q) &&
+        !proof.plan.name.toLowerCase().includes(q) &&
+        !proof.referenceId.toLowerCase().includes(q) &&
+        !proof.method.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [proofs, searchTerm, statusFilter, methodFilter]);
+
+  const totalPages =
+    pageSize === "all"
+      ? 1
+      : Math.max(1, Math.ceil(filteredProofs.length / pageSize));
+  const paginatedProofs =
+    pageSize === "all"
+      ? filteredProofs
+      : filteredProofs.slice((page - 1) * pageSize, page * pageSize);
+
+  const methodOptions = useMemo(() => {
+    return Array.from(new Set(proofs.map((p) => p.method.toUpperCase()).filter(Boolean))).sort();
+  }, [proofs]);
 
   const handleApprove = async (proof: PaymentProof) => {
     const input = window.prompt(
@@ -182,6 +232,9 @@ export default function SaaSManualPaymentsPage() {
               <ArrowLeft className="h-4 w-4" />
             </Button>
           </Link>
+          <div className="w-10 h-10 rounded-xl bg-violet-50 dark:bg-violet-950/40 border border-violet-200/70 dark:border-violet-900/60 flex items-center justify-center shrink-0 shadow-xs">
+            <Landmark className="h-5 w-5 text-violet-500" />
+          </div>
           <div>
             <h1 className="text-2xl font-bold">Payments</h1>
             <p className="text-xs text-muted-foreground mt-0.5">
@@ -198,10 +251,45 @@ export default function SaaSManualPaymentsPage() {
       </div>
 
       <Card>
-        <CardHeader>
+        <CardHeader className="pb-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           <p className="text-sm text-muted-foreground">
-            {loading ? "Loading…" : `${proofs.length} payment proof(s) submitted`}
+            {loading ? "Loading…" : `${filteredProofs.length} payment proof(s) submitted`}
           </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-full sm:w-60">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+              <Input
+                placeholder="Search org, plan, or reference..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="pl-8 h-9 text-xs"
+              />
+            </div>
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger className="w-[135px] h-9 text-xs">
+                <SelectValue placeholder="All Statuses" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Statuses</SelectItem>
+                <SelectItem value="pending">Pending</SelectItem>
+                <SelectItem value="approved">Approved</SelectItem>
+                <SelectItem value="rejected">Rejected</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={methodFilter} onValueChange={setMethodFilter}>
+              <SelectTrigger className="w-[145px] h-9 text-xs">
+                <SelectValue placeholder="All Methods" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Methods</SelectItem>
+                {methodOptions.map((m) => (
+                  <SelectItem key={m} value={m}>
+                    {formatMethod(m)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </CardHeader>
         <CardContent>
           <Table>
@@ -220,14 +308,14 @@ export default function SaaSManualPaymentsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {proofs.length === 0 ? (
+              {paginatedProofs.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={10} className="h-24 text-center text-muted-foreground">
-                    {loading ? "Loading proofs..." : "No payment proofs submitted yet."}
+                    {loading ? "Loading proofs..." : proofs.length === 0 ? "No payment proofs submitted yet." : "No payment proofs match your filters."}
                   </TableCell>
                 </TableRow>
               ) : (
-                proofs.map((proof) => {
+                paginatedProofs.map((proof) => {
                   const isPending = proof.status === "pending";
                   const displayPkr = proof.amountPkr || (proof.currency === "PKR" ? proof.amount : 0);
                   return (
@@ -319,6 +407,15 @@ export default function SaaSManualPaymentsPage() {
               )}
             </TableBody>
           </Table>
+          <TablePagination
+            page={page}
+            totalPages={totalPages}
+            total={filteredProofs.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            entityName="payments"
+          />
         </CardContent>
       </Card>
     </div>

@@ -122,8 +122,10 @@ export default function PendingApprovalsPage() {
   return (
     <div className="p-6 space-y-4">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <UserCheck className="h-6 w-6" />
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900/60 flex items-center justify-center shrink-0 shadow-xs">
+            <UserCheck className="h-5 w-5 text-amber-500" />
+          </div>
           <h1 className="text-2xl font-bold">Pending Approvals</h1>
         </div>
         <div className="flex items-center gap-2">
