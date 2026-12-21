@@ -76,7 +76,9 @@ const Sidebar = ({ isOpen }: { isOpen: boolean }) => {
       pathname.startsWith("/dashboard/settings/hscodes")
   );
   const [reportsOpen, setReportsOpen] = useState(
-    pathname.startsWith("/dashboard/reports") || pathname.startsWith("/dashboard/accounts/ledger")
+    pathname.startsWith("/dashboard/reports") ||
+      pathname.startsWith("/dashboard/accounts/ledger") ||
+      pathname.startsWith("/dashboard/accounts/expenses")
   );
 
   const isLinkActive = (href: string) => {
@@ -254,6 +256,7 @@ const Sidebar = ({ isOpen }: { isOpen: boolean }) => {
     { href: "/dashboard/accounts/vendor-balances", label: "Vendor Balances", icon: Wallet },
     { href: "/dashboard/accounts/payments-received", label: "Payments Received", icon: ArrowDownCircle },
     { href: "/dashboard/accounts/vendor-payments", label: "Vendor Payments", icon: ArrowUpCircle },
+    { href: "/dashboard/accounts/expenses", label: "Expenses Detail", icon: PieChart },
   ];
 
   return (
@@ -673,7 +676,9 @@ const Sidebar = ({ isOpen }: { isOpen: boolean }) => {
               <button
                 onClick={() => setReportsOpen(!reportsOpen)}
                 className={`flex items-center justify-between w-full text-left transition-all duration-200 text-sm font-medium rounded-lg px-3 py-2 ${
-                  pathname.startsWith("/dashboard/reports") || pathname.startsWith("/dashboard/accounts/ledger")
+                  pathname.startsWith("/dashboard/reports") ||
+                  pathname.startsWith("/dashboard/accounts/ledger") ||
+                  pathname.startsWith("/dashboard/accounts/expenses")
                     ? "bg-sidebar-primary text-sidebar-primary-foreground"
                     : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                 }`}
