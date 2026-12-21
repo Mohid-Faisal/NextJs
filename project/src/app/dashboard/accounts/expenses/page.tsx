@@ -191,7 +191,7 @@ export default function ExpensesDetailReportPage() {
   const [error, setError] = useState<string | null>(null);
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
 
-  const [period, setPeriod] = useState<PeriodOption>("all");
+  const [period, setPeriod] = useState<PeriodOption>("month");
   const [customStartDate, setCustomStartDate] = useState("");
   const [customEndDate, setCustomEndDate] = useState("");
   const [scope, setScope] = useState<ScopeOption>("all");
@@ -346,14 +346,14 @@ export default function ExpensesDetailReportPage() {
   };
 
   const hasActiveFilters =
-    period !== "all" ||
+    period !== "month" ||
     scope !== "all" ||
     categoryFilter !== "all" ||
     modeFilter !== "all" ||
     searchTerm.trim() !== "";
 
   const resetFilters = () => {
-    setPeriod("all");
+    setPeriod("month");
     setCustomStartDate("");
     setCustomEndDate("");
     setScope("all");
