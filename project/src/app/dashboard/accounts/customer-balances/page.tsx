@@ -40,6 +40,7 @@ type Customer = {
   creditLimit: number;
 };
 
+type BalanceFilter = "withBalance" | "positive" | "negative" | "zero" | "all";
 type SortField = "id" | "companyName" | "balance";
 type SortOrder = "asc" | "desc";
 
@@ -49,6 +50,7 @@ export default function CustomerBalancesPage() {
   const [filteredCustomers, setFilteredCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
+  const [balanceFilter, setBalanceFilter] = useState<BalanceFilter>("withBalance");
   const [sortField, setSortField] = useState<SortField>("balance");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
   const [page, setPage] = useState(1);
@@ -61,7 +63,7 @@ export default function CustomerBalancesPage() {
   useEffect(() => {
     filterAndSortCustomers();
     setPage(1);
-  }, [customers, searchTerm, sortField, sortOrder]);
+  }, [customers, searchTerm, balanceFilter, sortField, sortOrder]);
 
   const fetchCustomers = async () => {
     try {
@@ -73,15 +75,12 @@ export default function CustomerBalancesPage() {
         // API returns { customers: [...], total: ... }
         const customersArray = Array.isArray(data.customers) ? data.customers : (Array.isArray(data) ? data : []);
         setCustomers(customersArray);
-        setFilteredCustomers(customersArray);
       } else {
         setCustomers([]);
-        setFilteredCustomers([]);
       }
     } catch (error) {
       console.error("Error fetching customers:", error);
       setCustomers([]);
-      setFilteredCustomers([]);
     } finally {
       setLoading(false);
     }
@@ -94,11 +93,23 @@ export default function CustomerBalancesPage() {
     }
     let filtered = [...customers];
 
+    // Apply balance filter (defaults to only customers with non-zero balances)
+    if (balanceFilter === "withBalance") {
+      filtered = filtered.filter((c) => Number(c.currentBalance || 0) !== 0);
+    } else if (balanceFilter === "positive") {
+      filtered = filtered.filter((c) => Number(c.currentBalance || 0) > 0);
+    } else if (balanceFilter === "negative") {
+      filtered = filtered.filter((c) => Number(c.currentBalance || 0) < 0);
+    } else if (balanceFilter === "zero") {
+      filtered = filtered.filter((c) => Number(c.currentBalance || 0) === 0);
+    }
+
     // Apply search filter
     if (searchTerm) {
+      const q = searchTerm.toLowerCase();
       filtered = filtered.filter(c => 
-        c.CompanyName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        c.PersonName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (c.CompanyName || "").toLowerCase().includes(q) ||
+        c.PersonName?.toLowerCase().includes(q) ||
         c.id.toString().includes(searchTerm)
       );
     }
@@ -113,12 +124,12 @@ export default function CustomerBalancesPage() {
           bValue = b.id;
           break;
         case "companyName":
-          aValue = a.CompanyName.toLowerCase();
-          bValue = b.CompanyName.toLowerCase();
+          aValue = (a.CompanyName || "").toLowerCase();
+          bValue = (b.CompanyName || "").toLowerCase();
           break;
         case "balance":
-          aValue = a.currentBalance;
-          bValue = b.currentBalance;
+          aValue = Number(a.currentBalance || 0);
+          bValue = Number(b.currentBalance || 0);
           break;
         default:
           return 0;
@@ -322,10 +333,18 @@ export default function CustomerBalancesPage() {
             Customer Balances Report
           </h2>
           <p className="text-gray-600 dark:text-gray-400 mt-2">
-            View all customers with their current account balances
+            View customers with current account balances
           </p>
           <p className="text-sm text-blue-600 dark:text-blue-400 mt-1 font-medium">
-            Showing current balances for all customers
+            {balanceFilter === "withBalance"
+              ? "Showing customers with non-zero balances"
+              : balanceFilter === "positive"
+              ? "Showing customers with positive balances (> 0)"
+              : balanceFilter === "negative"
+              ? "Showing customers with negative balances (< 0)"
+              : balanceFilter === "zero"
+              ? "Showing customers with zero balances (0)"
+              : "Showing current balances for all customers"}
           </p>
         </div>
 
@@ -351,16 +370,34 @@ export default function CustomerBalancesPage() {
       </div>
 
       {/* Filters */}
-      <div className="mb-3.5 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-3">
-        {/* Left side - Search bar */}
-        <div className="relative w-full max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4.5 h-4.5" />
-          <Input
-            placeholder="Search customers..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-9 text-sm rounded-lg"
-          />
+      <div className="mb-3.5 flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3">
+        {/* Left side - Search bar & Balance filter */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
+          <div className="relative w-full sm:w-72">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4.5 h-4.5" />
+            <Input
+              placeholder="Search customers..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="pl-9 text-sm rounded-lg"
+            />
+          </div>
+
+          <Select
+            value={balanceFilter}
+            onValueChange={(value) => setBalanceFilter(value as BalanceFilter)}
+          >
+            <SelectTrigger className="w-full sm:w-[200px] text-sm rounded-lg bg-white dark:bg-zinc-900">
+              <SelectValue placeholder="Filter by balance" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="withBalance">With Balance</SelectItem>
+              <SelectItem value="positive">Positive Balance (&gt; 0)</SelectItem>
+              <SelectItem value="negative">Negative Balance (&lt; 0)</SelectItem>
+              <SelectItem value="zero">Zero Balance (0)</SelectItem>
+              <SelectItem value="all">All Customers</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
 
         {/* Export Button */}
@@ -401,7 +438,9 @@ export default function CustomerBalancesPage() {
             <div className="text-center py-10 text-sm text-slate-500">Loading...</div>
           ) : filteredCustomers.length === 0 ? (
             <div className="text-center py-10 text-sm text-slate-400">
-              No customers found.
+              {balanceFilter === "withBalance" && !searchTerm
+                ? "No customers with non-zero balances found."
+                : "No customers found."}
             </div>
           ) : (
             <table className="w-full text-xs text-left">
