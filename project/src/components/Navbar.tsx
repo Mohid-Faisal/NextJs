@@ -684,16 +684,18 @@ const Navbar = ({
               </Link>
             </DropdownMenuItem>
 
-            {/* Account sharing */}
-            <DropdownMenuItem asChild>
-              <Link
-                href="/dashboard/settings/team"
-                className="flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-900 text-sm font-medium transition-colors cursor-pointer text-foreground"
-              >
-                <Users className="w-4 h-4 text-slate-500" />
-                Account sharing
-              </Link>
-            </DropdownMenuItem>
+            {/* Users, Teams & Roles */}
+            {(isSuperAdmin || orgRole === "OWNER") && (
+              <DropdownMenuItem asChild>
+                <Link
+                  href="/dashboard/users"
+                  className="flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-900 text-sm font-medium transition-colors cursor-pointer text-foreground"
+                >
+                  <Users className="w-4 h-4 text-slate-500" />
+                  Users, Teams &amp; Roles
+                </Link>
+              </DropdownMenuItem>
+            )}
 
             {/* Security */}
             <DropdownMenuItem asChild>

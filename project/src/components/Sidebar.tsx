@@ -30,7 +30,6 @@ import {
   Wallet,
   ArrowDownCircle,
   ArrowUpCircle,
-  ShieldCheck,
   UserCheck,
   Crown,
   Palette,
@@ -46,17 +45,11 @@ const links = [
   { href: "/dashboard/vendors", label: "Vendors", icon: Building2 },
 ];
 
-const adminLinks = [
-  { href: "/dashboard/users", label: "Users & Teams", icon: Users },
-  { href: "/dashboard/roles-permissions", label: "Roles & Permissions", icon: ShieldCheck },
-];
-
 const Sidebar = ({ isOpen }: { isOpen: boolean }) => {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
-  const [orgRole, setOrgRole] = useState<string | null>(null);
   const { hasPermission, hasFeature } = usePermissions();
   const [isHovered, setIsHovered] = useState(false);
   const [shipmentOpen, setShipmentOpen] = useState(
@@ -110,7 +103,6 @@ const Sidebar = ({ isOpen }: { isOpen: boolean }) => {
     getClientSession().then((user) => {
       if (cancelled || !user) return;
       setIsSuperAdmin(user.platformRole === "SUPER_ADMIN");
-      setOrgRole(user.orgRole || null);
     });
     return () => {
       cancelled = true;
@@ -738,39 +730,6 @@ const Sidebar = ({ isOpen }: { isOpen: boolean }) => {
               </AnimatePresence>
             </div>
           )}
-
-          {/* Users & Teams, Roles & Permissions — after Reports, before Configuration */}
-          {adminLinks
-            .filter((link) => {
-              if (link.href === "/dashboard/users") return isSuperAdmin || orgRole === "OWNER";
-              if (link.href === "/dashboard/roles-permissions") return isSuperAdmin || orgRole === "OWNER";
-              return true;
-            })
-            .map(({ href, label, icon: Icon }) => {
-              const isActive = pathname === href;
-              return (
-                <Link
-                  key={href}
-                  href={href}
-                  className={`flex items-center gap-4 transition-all duration-200 text-sm font-medium rounded-lg px-3 py-2 group ${
-                    isActive
-                      ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                      : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                  }`}
-                >
-                  <Icon className="w-5 h-5 shrink-0" />
-                  <span
-                    className={`whitespace-nowrap transition-all duration-200 ${
-                      shouldExpand
-                        ? "opacity-100"
-                        : "opacity-0 w-0 overflow-hidden"
-                    }`}
-                  >
-                    {label}
-                  </span>
-                </Link>
-              );
-            })}
 
           {/* Settings Collapsible */}
           {(hasPermission("view_config") || hasPermission("manage_statuses") || hasPermission("manage_billing") || hasPermission("view_map") || hasPermission("manage_hscodes")) && (
