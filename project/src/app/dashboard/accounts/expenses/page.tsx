@@ -1027,8 +1027,8 @@ export default function ExpensesDetailReportPage() {
             <Receipt className="w-7 sm:w-8 h-7 sm:h-8 text-rose-600 shrink-0" />
             Expenses Detail Report
           </h2>
-          <p className="text-gray-600 dark:text-gray-400 mt-1 text-xs sm:text-sm">
-            Detailed expense breakdown, spending trends, category analytics, and GL account totals
+          <p className="text-gray-600 dark:text-gray-400 mt-1 text-xs sm:text-sm truncate">
+            Expense breakdown, spending trends, and GL account totals
           </p>
           <p className="text-xs text-blue-600 dark:text-blue-400 mt-0.5 font-medium">
             {PERIOD_LABELS[period]}
@@ -1279,15 +1279,15 @@ export default function ExpensesDetailReportPage() {
           </CardHeader>
           <CardContent className="pt-1">
             {loading ? (
-              <div className="h-[320px] xl:h-[calc(100vh-395px)] min-h-[290px] max-h-[500px] flex items-center justify-center text-sm text-slate-400">
+              <div className="h-[350px] xl:h-[calc(100vh-342px)] min-h-[320px] max-h-[540px] flex items-center justify-center text-sm text-slate-400">
                 Loading chart...
               </div>
             ) : (data?.monthlyTrend || []).length === 0 ? (
-              <div className="h-[320px] xl:h-[calc(100vh-395px)] min-h-[290px] max-h-[500px] flex items-center justify-center text-sm text-slate-400">
+              <div className="h-[350px] xl:h-[calc(100vh-342px)] min-h-[320px] max-h-[540px] flex items-center justify-center text-sm text-slate-400">
                 No trend data for the selected filters.
               </div>
             ) : (
-              <div className="h-[320px] xl:h-[calc(100vh-395px)] min-h-[290px] max-h-[500px] w-full">
+              <div className="h-[350px] xl:h-[calc(100vh-342px)] min-h-[320px] max-h-[540px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <ComposedChart data={data?.monthlyTrend || []} margin={{ top: 24, right: 16, left: 0, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" className="dark:opacity-20" />
@@ -1351,16 +1351,16 @@ export default function ExpensesDetailReportPage() {
           </CardHeader>
           <CardContent className="pt-1">
             {loading ? (
-              <div className="h-[320px] xl:h-[calc(100vh-395px)] min-h-[290px] max-h-[500px] flex items-center justify-center text-sm text-slate-400">
+              <div className="h-[350px] xl:h-[calc(100vh-342px)] min-h-[320px] max-h-[540px] flex items-center justify-center text-sm text-slate-400">
                 Loading chart...
               </div>
             ) : pieData.length === 0 ? (
-              <div className="h-[320px] xl:h-[calc(100vh-395px)] min-h-[290px] max-h-[500px] flex items-center justify-center text-sm text-slate-400">
+              <div className="h-[350px] xl:h-[calc(100vh-342px)] min-h-[320px] max-h-[540px] flex items-center justify-center text-sm text-slate-400">
                 No category data available.
               </div>
             ) : (
-              <div className="flex flex-col h-[320px] xl:h-[calc(100vh-395px)] min-h-[290px] max-h-[500px]">
-                <div className="h-[210px] shrink-0 w-full relative">
+              <div className="flex flex-col h-[350px] xl:h-[calc(100vh-342px)] min-h-[320px] max-h-[540px]">
+                <div className="h-[230px] shrink-0 w-full relative">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
@@ -1369,8 +1369,8 @@ export default function ExpensesDetailReportPage() {
                         nameKey="name"
                         cx="50%"
                         cy="50%"
-                        innerRadius={56}
-                        outerRadius={86}
+                        innerRadius={62}
+                        outerRadius={92}
                         paddingAngle={2}
                         label={({ percent }: any) =>
                           percent >= 0.06 ? `${Math.round(percent * 100)}%` : ""
