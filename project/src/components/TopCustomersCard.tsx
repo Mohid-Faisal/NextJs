@@ -10,6 +10,7 @@ import {
   Package,
   Wallet,
   Calendar,
+  CreditCard,
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
@@ -23,6 +24,8 @@ export type TopCustomerRow = {
   avgOrderValue: number;
   currentBalance: number;
   lastShipmentDate: string | null;
+  lastPaymentAmount?: number | null;
+  lastPaymentDate?: string | null;
 };
 
 type MetricKey = "totalSpent" | "shipments" | "avgOrderValue";
@@ -342,6 +345,10 @@ export default function TopCustomersCard({
 
   const activeDateInfo = activeCustomer
     ? formatRelativeDate(activeCustomer.lastShipmentDate)
+    : null;
+
+  const activePaymentDateInfo = activeCustomer?.lastPaymentDate
+    ? formatRelativeDate(activeCustomer.lastPaymentDate)
     : null;
 
   const activeSharePct = activeCustomer
@@ -698,19 +705,37 @@ export default function TopCustomersCard({
                     </div>
                   </div>
 
-                  <div>
+                  <div className="pt-3 mt-3 border-t border-slate-200/70 dark:border-slate-700/70 space-y-2">
                     {activeDateInfo && (
-                      <div className="mt-3 pt-3 border-t border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between text-xs">
-                        <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                      <div className="flex items-center justify-between text-xs gap-2">
+                        <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5 shrink-0">
                           <Calendar className="w-3.5 h-3.5" /> Last Shipment
                         </span>
-                        <span className="font-bold text-slate-800 dark:text-slate-200">
+                        <span className="font-bold text-slate-800 dark:text-slate-200 tabular-nums">
                           {activeDateInfo.formatted}
                         </span>
                       </div>
                     )}
 
-                    <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-3 text-center">
+                    <div className="flex items-center justify-between text-xs gap-2">
+                      <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5 shrink-0">
+                        <CreditCard className="w-3.5 h-3.5" /> Last Payment
+                      </span>
+                      {activeCustomer.lastPaymentAmount != null && activePaymentDateInfo ? (
+                        <span className="font-bold text-emerald-600 dark:text-emerald-400 tabular-nums text-right truncate">
+                          {formatExactMoney(activeCustomer.lastPaymentAmount, currency)}
+                          <span className="text-slate-500 dark:text-slate-400 font-medium ml-1.5">
+                            · {activePaymentDateInfo.formatted}
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="font-medium text-slate-400 dark:text-slate-500">
+                          No payments
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="text-[10px] text-slate-400 dark:text-slate-500 pt-1 text-center">
                       Hover or click any customer row to inspect details
                     </p>
                   </div>

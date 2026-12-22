@@ -239,7 +239,7 @@ const DashboardPage = () => {
       customers: 0,
     },
     customerDestinationMap: [] as { customer: string; destination: string; shipments: number }[],
-    topCustomers: [] as { customer: string; shipments: number; totalSpent: number; avgOrderValue: number; currentBalance: number; lastShipmentDate: string | null }[],
+    topCustomers: [] as { customer: string; shipments: number; totalSpent: number; avgOrderValue: number; currentBalance: number; lastShipmentDate: string | null; lastPaymentAmount?: number | null; lastPaymentDate?: string | null }[],
     deliveriesByCountry: [] as { country: string; deliveries: number }[],
   });
 

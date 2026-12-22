@@ -597,7 +597,7 @@ export async function GET(req: Request) {
     const topCustomerIds = topCustomerStats.map((row) => row.customerId);
     const destMapCustomerIds = topCustomerIds.slice(0, 8);
 
-    const [topCustomerRows, destMapInvoices, lastShipmentRows, receivableRows, totalDelivered, failedShipments, deliveredSample] =
+    const [topCustomerRows, destMapInvoices, lastShipmentRows, lastPaymentRows, receivableRows, totalDelivered, failedShipments, deliveredSample] =
       await Promise.all([
         topCustomerIds.length > 0
           ? prisma.customers.findMany({
@@ -627,6 +627,21 @@ export async function GET(req: Request) {
               },
               orderBy: { createdAt: "desc" },
               take: 250,
+            })
+          : Promise.resolve([]),
+        topCustomerIds.length > 0
+          ? prisma.payment.findMany({
+              where: org({
+                transactionType: "INCOME",
+                fromCustomerId: { in: topCustomerIds },
+              }),
+              select: {
+                fromCustomerId: true,
+                amount: true,
+                date: true,
+              },
+              orderBy: [{ fromCustomerId: "asc" }, { date: "desc" }, { id: "desc" }],
+              distinct: ["fromCustomerId"],
             })
           : Promise.resolve([]),
         prisma.customers.findMany({
@@ -659,6 +674,15 @@ export async function GET(req: Request) {
       }
     }
 
+    const lastPaymentByCustomer = new Map<number, { amount: number; date: Date }>();
+    for (const row of lastPaymentRows) {
+      if (row.fromCustomerId == null || !row.date) continue;
+      lastPaymentByCustomer.set(row.fromCustomerId, {
+        amount: money(row.amount),
+        date: row.date,
+      });
+    }
+
     const transformedTopCustomers = topCustomerStats
       .map((stat) => {
         const customer = customerById.get(stat.customerId);
@@ -666,6 +690,7 @@ export async function GET(req: Request) {
         const shipments = stat._count.id;
         const totalSpent = money(stat._sum.totalAmount);
         const last = lastShipmentByCustomer.get(stat.customerId);
+        const lastPay = lastPaymentByCustomer.get(stat.customerId);
         return {
           customer: customer.CompanyName,
           shipments,
@@ -673,6 +698,8 @@ export async function GET(req: Request) {
           avgOrderValue: shipments > 0 ? totalSpent / shipments : 0,
           currentBalance: money(customer.currentBalance),
           lastShipmentDate: last ? last.toISOString() : null,
+          lastPaymentAmount: lastPay ? lastPay.amount : null,
+          lastPaymentDate: lastPay ? lastPay.date.toISOString() : null,
         };
       })
       .filter((row): row is NonNullable<typeof row> => row != null);
