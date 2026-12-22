@@ -460,13 +460,49 @@ export async function DELETE(
           `Payment-${payment.id}`,
           `PAY-${payment.id}`,
         ].filter((r): r is string => Boolean(r));
-        const vendorTransactions = await prisma.vendorTransaction.findMany({
-          where: orgWhere(session, {
-            vendorId: payment.toVendorId,
-            reference: { in: refCandidates },
-            type: "CREDIT",
-          }),
-        });
+        const hasOtherPaymentWithSameRef = payment.reference?.trim()
+          ? (await prisma.payment.count({
+              where: orgWhere(session, {
+                id: { not: payment.id },
+                toVendorId: payment.toVendorId,
+                reference: payment.reference.trim(),
+              }),
+            })) > 0
+          : false;
+        let vendorTransactions = payment.invoice
+          ? await prisma.vendorTransaction.findMany({
+              where: orgWhere(session, {
+                vendorId: payment.toVendorId,
+                reference: { in: refCandidates },
+                invoice: payment.invoice,
+                type: "CREDIT",
+              }),
+            })
+          : [];
+        if (vendorTransactions.length === 0 && !hasOtherPaymentWithSameRef) {
+          vendorTransactions = await prisma.vendorTransaction.findMany({
+            where: orgWhere(session, {
+              vendorId: payment.toVendorId,
+              reference: { in: refCandidates },
+              type: "CREDIT",
+            }),
+          });
+        }
+        // If another Payment shares the exact same reference, only delete the single row matching this payment.
+        if (hasOtherPaymentWithSameRef && vendorTransactions.length > 1) {
+          const payAmt = Number(payment.amount) || 0;
+          const payTime = payment.date ? new Date(payment.date).getTime() : 0;
+          const exactAmt = vendorTransactions.filter(
+            (t) => Math.abs((Number(t.amount) || 0) - payAmt) < 0.01
+          );
+          const pool = exactAmt.length > 0 ? exactAmt : vendorTransactions;
+          pool.sort(
+            (a, b) =>
+              Math.abs(new Date(a.createdAt).getTime() - payTime) -
+              Math.abs(new Date(b.createdAt).getTime() - payTime)
+          );
+          vendorTransactions = [pool[0]];
+        }
 
         let totalDeletedVendorCredit = 0;
         for (const transaction of vendorTransactions) {

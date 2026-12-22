@@ -257,45 +257,10 @@ export async function GET(
           // Fast list path already computes chronological runningBal and updates vendor.currentBalance
         }
 
-        // Deduplicate exact duplicate CREDIT payment rows (same reference + invoice + amount),
-        // keeping the earliest row so repeated imports/saves never subtract a payment twice.
-        const allCreditTxsForDedup = await prisma.vendorTransaction.findMany({
-          where: orgWhere(session, {
-            vendorId,
-            type: "CREDIT",
-          }),
-          orderBy: { id: "asc" },
-          select: { id: true, reference: true, invoice: true, amount: true, description: true },
-        });
-        const seenCreditKeys = new Set<string>();
-        const duplicateCreditIds: number[] = [];
-        for (const t of allCreditTxsForDedup) {
-          const ref = (t.reference || "").trim();
-          if (
-            !ref ||
-            ref.startsWith("STARTING-BALANCE") ||
-            ref.startsWith("CREDIT-") ||
-            isVendorDebitNoteReference(ref) ||
-            isVendorDebitNoteReference(t.invoice) ||
-            /^(Adjustment|Credit Note|Debit Note)\s*:/i.test(t.description || "")
-          ) {
-            continue;
-          }
-          const amtKey = Number(t.amount || 0).toFixed(2);
-          const invKey = (t.invoice || "").trim();
-          const key = `${ref}|${invKey}|${amtKey}`;
-          if (seenCreditKeys.has(key)) {
-            duplicateCreditIds.push(t.id);
-          } else {
-            seenCreditKeys.add(key);
-          }
-        }
-        if (duplicateCreditIds.length > 0) {
-          await prisma.vendorTransaction.deleteMany({
-            where: { id: { in: duplicateCreditIds } },
-          });
-          // Fast list path already computes chronological runningBal and updates vendor.currentBalance
-        }
+        // NOTE: Do NOT blindly delete CREDIT rows by reference|invoice|amount —
+        // separate legitimate payments (e.g. Excel imports referencing an invoice
+        // or repeated equal-amount installments) can share those fields. Missing
+        // CREDIT rows backed by Payment records are restored below.
 
         // Clean up orphan vendor transactions left behind by deleted shipments:
         // (a) Fake ADJUST- / REFUND- rows created for deleted shipments
@@ -720,6 +685,184 @@ export async function GET(
               },
             });
           }
+        }
+      }
+      // Restore any legitimate vendor CREDIT rows backed by Payment records
+      // (e.g. rows mistakenly removed by prior reference|invoice|amount dedup).
+      const vendorPaymentsForRestore = await prisma.payment.findMany({
+        where: orgWhere(session, {
+          toVendorId: vendorId,
+          transactionType: "EXPENSE",
+        }),
+        orderBy: { id: "asc" },
+        select: {
+          id: true,
+          date: true,
+          amount: true,
+          reference: true,
+          invoice: true,
+          description: true,
+          category: true,
+          createdAt: true,
+        },
+      });
+
+      const restoreCandidates = vendorPaymentsForRestore.filter((p) => {
+        const amt = Number(p.amount) || 0;
+        const ref = (p.reference || "").trim();
+        if (amt <= 0 || !ref) return false;
+        if (
+          ref.startsWith("STARTING-BALANCE") ||
+          ref.startsWith("CREDIT-") ||
+          isVendorDebitNoteReference(ref) ||
+          isVendorDebitNoteReference(p.invoice) ||
+          /debit note|credit note|adjustment/i.test(p.category || "") ||
+          /^(Adjustment|Credit Note|Debit Note)\s*:/i.test(p.description || "")
+        ) {
+          return false;
+        }
+        return true;
+      });
+
+      if (restoreCandidates.length > 0) {
+        const existingCredits = await prisma.vendorTransaction.findMany({
+          where: orgWhere(session, {
+            vendorId,
+            type: "CREDIT",
+          }),
+          orderBy: { id: "asc" },
+          select: {
+            id: true,
+            amount: true,
+            reference: true,
+            invoice: true,
+            description: true,
+            createdAt: true,
+          },
+        });
+
+        const usedCreditIds = new Set<number>();
+        const matchedPaymentIds = new Set<number>();
+        const DAY_MS = 24 * 60 * 60 * 1000;
+        const normRef = (r: string | null | undefined) => (r || "").trim().toLowerCase();
+        const baseRef = (r: string) => r.replace(/-\d+$/, "");
+        const nearDate = (a: Date, b: Date) => Math.abs(a.getTime() - b.getTime()) <= DAY_MS;
+
+        // Pass 1: exact ref + invoice + amount, or Payment-{id} / PAY-{id}
+        for (const p of restoreCandidates) {
+          const pRef = normRef(p.reference);
+          const pInv = (p.invoice || "").trim();
+          const pAmt = Number(p.amount) || 0;
+          const match = existingCredits.find((c) => {
+            if (usedCreditIds.has(c.id)) return false;
+            const cRef = normRef(c.reference);
+            const cInv = (c.invoice || "").trim();
+            const cAmt = Number(c.amount) || 0;
+            if (cRef === `payment-${p.id}` || cRef === `pay-${p.id}`) return true;
+            return cRef === pRef && cInv === pInv && Math.abs(cAmt - pAmt) <= 0.01;
+          });
+          if (match) {
+            usedCreditIds.add(match.id);
+            matchedPaymentIds.add(p.id);
+          }
+        }
+
+        // Pass 2: exact ref + amount
+        for (const p of restoreCandidates) {
+          if (matchedPaymentIds.has(p.id)) continue;
+          const pRef = normRef(p.reference);
+          const pAmt = Number(p.amount) || 0;
+          const match = existingCredits.find((c) => {
+            if (usedCreditIds.has(c.id)) return false;
+            return (
+              normRef(c.reference) === pRef &&
+              Math.abs((Number(c.amount) || 0) - pAmt) <= 0.01
+            );
+          });
+          if (match) {
+            usedCreditIds.add(match.id);
+            matchedPaymentIds.add(p.id);
+          }
+        }
+
+        // Pass 3: exact ref (handles payments whose amount was edited without updating ledger)
+        for (const p of restoreCandidates) {
+          if (matchedPaymentIds.has(p.id)) continue;
+          const pRef = normRef(p.reference);
+          const match = existingCredits.find((c) => {
+            if (usedCreditIds.has(c.id)) return false;
+            return normRef(c.reference) === pRef;
+          });
+          if (match) {
+            usedCreditIds.add(match.id);
+            matchedPaymentIds.add(p.id);
+          }
+        }
+
+        // Pass 4: stripped duplicate-ref suffix (-1, -2) + same amount + within 1 day
+        for (const p of restoreCandidates) {
+          if (matchedPaymentIds.has(p.id)) continue;
+          const pBase = baseRef(normRef(p.reference));
+          const pAmt = Number(p.amount) || 0;
+          const pDate = p.date || p.createdAt;
+          const match = existingCredits.find((c) => {
+            if (usedCreditIds.has(c.id)) return false;
+            const cRef = normRef(c.reference);
+            if (!cRef || baseRef(cRef) !== pBase) return false;
+            return (
+              Math.abs((Number(c.amount) || 0) - pAmt) <= 0.01 &&
+              nearDate(c.createdAt, pDate)
+            );
+          });
+          if (match) {
+            usedCreditIds.add(match.id);
+            matchedPaymentIds.add(p.id);
+          }
+        }
+
+        // Pass 5: same invoice + same amount + within 1 day
+        for (const p of restoreCandidates) {
+          if (matchedPaymentIds.has(p.id)) continue;
+          const pInv = (p.invoice || "").trim();
+          if (!pInv) continue;
+          const pAmt = Number(p.amount) || 0;
+          const pDate = p.date || p.createdAt;
+          const match = existingCredits.find((c) => {
+            if (usedCreditIds.has(c.id)) return false;
+            return (
+              (c.invoice || "").trim() === pInv &&
+              Math.abs((Number(c.amount) || 0) - pAmt) <= 0.01 &&
+              nearDate(c.createdAt, pDate)
+            );
+          });
+          if (match) {
+            usedCreditIds.add(match.id);
+            matchedPaymentIds.add(p.id);
+          }
+        }
+
+        const missingPayments = restoreCandidates.filter(
+          (p) => !matchedPaymentIds.has(p.id)
+        );
+        for (const p of missingPayments) {
+          const pAmt = Number(p.amount) || 0;
+          const cleanDesc =
+            (p.description || "").replace(/\s*\|\s*ALLOCATIONS:[^\s]*/i, "").trim() ||
+            (p.invoice ? `Payment for invoice ${p.invoice}` : "Vendor Payment");
+          await prisma.vendorTransaction.create({
+            data: {
+              organizationId: session.organizationId,
+              vendorId,
+              type: "CREDIT",
+              amount: pAmt,
+              description: cleanDesc,
+              reference: p.reference!.trim(),
+              invoice: p.invoice || null,
+              previousBalance: 0,
+              newBalance: -pAmt,
+              createdAt: p.date || p.createdAt,
+            },
+          });
         }
       }
     } catch (healErr) {
