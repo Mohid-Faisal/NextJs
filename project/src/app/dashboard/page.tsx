@@ -866,8 +866,8 @@ const DashboardPage = () => {
                       </span>
                     </div>
                   </div>
-                  <div className="space-y-1.5 max-h-[168px] overflow-y-auto pr-0.5">
-                    {accountsAnalytics.expenseBreakdown.map((item, idx) => {
+                  <div className="space-y-1.5">
+                    {accountsAnalytics.expenseBreakdown.slice(0, 5).map((item, idx) => {
                       const pct =
                         accountsAnalytics.totalExpenses > 0
                           ? Math.round((item.amount / accountsAnalytics.totalExpenses) * 10000) / 100
