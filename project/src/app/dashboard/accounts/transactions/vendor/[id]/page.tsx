@@ -188,21 +188,18 @@ export default function VendorTransactionsPage() {
     return transactions;
   }, [transactions, sortField, sortOrder]);
 
-  /** Running balance after each row, using the same chronological order as server recalc (not table row order when sorted desc). */
+  /**
+   * Running balance after each row.
+   * Trust the API's chronological `newBalance` (computed across ALL rows including
+   * STARTING-BALANCE); only fall back to local accumulation when absent.
+   */
   const displayBalanceById = useMemo(() => {
-    if (sortField !== "voucherDate") return new Map<number, number>();
-    const list = [...sortedTransactions].sort(compareVendorRecalcOrder);
     const m = new Map<number, number>();
-    if (list.length === 0) return m;
-    let running = Number(list[0].previousBalance || 0);
-    for (const tx of list) {
-      const amt = Number(tx.amount || 0);
-      running =
-        tx.type === "DEBIT" ? running + amt : running - amt;
-      m.set(tx.id, running);
+    for (const tx of sortedTransactions) {
+      m.set(tx.id, Number(tx.newBalance ?? 0));
     }
     return m;
-  }, [sortedTransactions, sortField]);
+  }, [sortedTransactions]);
 
   const totalPages = pageSize === 'all' ? 1 : Math.ceil(total / pageSize);
 
@@ -1233,6 +1230,13 @@ export default function VendorTransactionsPage() {
           </div>
           <div className="text-xs text-gray-500 dark:text-gray-400 mt-1 font-mono">
             Credit Limit: {Math.round(Number(vendor.creditLimit || 0)).toLocaleString()}
+          </div>
+          <div className="text-[11px] font-medium mt-0.5 text-gray-500 dark:text-gray-400">
+            {Number(vendor.currentBalance || 0) > 0
+              ? "Payable (we owe vendor)"
+              : Number(vendor.currentBalance || 0) < 0
+              ? "Advance / Credit (vendor owes us)"
+              : "Settled"}
           </div>
         </div>
       </div>

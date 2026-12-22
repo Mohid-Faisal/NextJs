@@ -257,6 +257,46 @@ export async function GET(
           // Fast list path already computes chronological runningBal and updates vendor.currentBalance
         }
 
+        // Deduplicate exact duplicate CREDIT payment rows (same reference + invoice + amount),
+        // keeping the earliest row so repeated imports/saves never subtract a payment twice.
+        const allCreditTxsForDedup = await prisma.vendorTransaction.findMany({
+          where: orgWhere(session, {
+            vendorId,
+            type: "CREDIT",
+          }),
+          orderBy: { id: "asc" },
+          select: { id: true, reference: true, invoice: true, amount: true, description: true },
+        });
+        const seenCreditKeys = new Set<string>();
+        const duplicateCreditIds: number[] = [];
+        for (const t of allCreditTxsForDedup) {
+          const ref = (t.reference || "").trim();
+          if (
+            !ref ||
+            ref.startsWith("STARTING-BALANCE") ||
+            ref.startsWith("CREDIT-") ||
+            isVendorDebitNoteReference(ref) ||
+            isVendorDebitNoteReference(t.invoice) ||
+            /^(Adjustment|Credit Note|Debit Note)\s*:/i.test(t.description || "")
+          ) {
+            continue;
+          }
+          const amtKey = Number(t.amount || 0).toFixed(2);
+          const invKey = (t.invoice || "").trim();
+          const key = `${ref}|${invKey}|${amtKey}`;
+          if (seenCreditKeys.has(key)) {
+            duplicateCreditIds.push(t.id);
+          } else {
+            seenCreditKeys.add(key);
+          }
+        }
+        if (duplicateCreditIds.length > 0) {
+          await prisma.vendorTransaction.deleteMany({
+            where: { id: { in: duplicateCreditIds } },
+          });
+          // Fast list path already computes chronological runningBal and updates vendor.currentBalance
+        }
+
         // Clean up orphan vendor transactions left behind by deleted shipments:
         // (a) Fake ADJUST- / REFUND- rows created for deleted shipments
         // (b) DEBIT rows where neither invoice nor shipment exists in DB

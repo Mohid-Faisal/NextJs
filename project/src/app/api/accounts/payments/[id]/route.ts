@@ -455,11 +455,15 @@ export async function DELETE(
       }
 
       if (payment.toVendorId && payment.transactionType === "EXPENSE") {
+        const refCandidates = [
+          payment.reference?.trim(),
+          `Payment-${payment.id}`,
+          `PAY-${payment.id}`,
+        ].filter((r): r is string => Boolean(r));
         const vendorTransactions = await prisma.vendorTransaction.findMany({
           where: orgWhere(session, {
             vendorId: payment.toVendorId,
-            reference: payment.reference || `Payment-${payment.id}`,
-            ...(payment.invoice ? { invoice: payment.invoice } : {}),
+            reference: { in: refCandidates },
             type: "CREDIT",
           }),
         });
