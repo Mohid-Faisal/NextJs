@@ -1267,8 +1267,8 @@ export default function ExpensesDetailReportPage() {
 
       {/* Charts Row 1: Monthly Trend + Category Donut */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-        <Card className="xl:col-span-2 rounded-2xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs">
-          <CardHeader className="pb-2">
+        <Card className="xl:col-span-2 rounded-2xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs py-4 gap-2">
+          <CardHeader className="pb-1">
             <CardTitle className="text-base font-bold flex items-center gap-2 text-slate-800 dark:text-white">
               <BarChart3 className="w-4.5 h-4.5 text-blue-600" />
               Monthly Expense Trend
@@ -1277,17 +1277,17 @@ export default function ExpensesDetailReportPage() {
               Operating / direct expenses vs. vendor payments with total spend line
             </p>
           </CardHeader>
-          <CardContent className="pt-2">
+          <CardContent className="pt-1">
             {loading ? (
-              <div className="h-[360px] xl:h-[calc(100vh-350px)] min-h-[340px] max-h-[540px] flex items-center justify-center text-sm text-slate-400">
+              <div className="h-[320px] xl:h-[calc(100vh-395px)] min-h-[290px] max-h-[500px] flex items-center justify-center text-sm text-slate-400">
                 Loading chart...
               </div>
             ) : (data?.monthlyTrend || []).length === 0 ? (
-              <div className="h-[360px] xl:h-[calc(100vh-350px)] min-h-[340px] max-h-[540px] flex items-center justify-center text-sm text-slate-400">
+              <div className="h-[320px] xl:h-[calc(100vh-395px)] min-h-[290px] max-h-[500px] flex items-center justify-center text-sm text-slate-400">
                 No trend data for the selected filters.
               </div>
             ) : (
-              <div className="h-[360px] xl:h-[calc(100vh-350px)] min-h-[340px] max-h-[540px] w-full">
+              <div className="h-[320px] xl:h-[calc(100vh-395px)] min-h-[290px] max-h-[500px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <ComposedChart data={data?.monthlyTrend || []} margin={{ top: 24, right: 16, left: 0, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" className="dark:opacity-20" />
@@ -1339,8 +1339,8 @@ export default function ExpensesDetailReportPage() {
           </CardContent>
         </Card>
 
-        <Card className="rounded-2xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs">
-          <CardHeader className="pb-2">
+        <Card className="rounded-2xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs py-4 gap-2">
+          <CardHeader className="pb-1">
             <CardTitle className="text-base font-bold flex items-center gap-2 text-slate-800 dark:text-white">
               <PieChartIcon className="w-4.5 h-4.5 text-rose-600" />
               Expense Share by Category
@@ -1349,18 +1349,18 @@ export default function ExpensesDetailReportPage() {
               Percentage distribution across categories
             </p>
           </CardHeader>
-          <CardContent className="pt-2">
+          <CardContent className="pt-1">
             {loading ? (
-              <div className="h-[360px] xl:h-[calc(100vh-350px)] min-h-[340px] max-h-[540px] flex items-center justify-center text-sm text-slate-400">
+              <div className="h-[320px] xl:h-[calc(100vh-395px)] min-h-[290px] max-h-[500px] flex items-center justify-center text-sm text-slate-400">
                 Loading chart...
               </div>
             ) : pieData.length === 0 ? (
-              <div className="h-[360px] xl:h-[calc(100vh-350px)] min-h-[340px] max-h-[540px] flex items-center justify-center text-sm text-slate-400">
+              <div className="h-[320px] xl:h-[calc(100vh-395px)] min-h-[290px] max-h-[500px] flex items-center justify-center text-sm text-slate-400">
                 No category data available.
               </div>
             ) : (
-              <div className="flex flex-col h-[360px] xl:h-[calc(100vh-350px)] min-h-[340px] max-h-[540px]">
-                <div className="h-[235px] shrink-0 w-full relative">
+              <div className="flex flex-col h-[320px] xl:h-[calc(100vh-395px)] min-h-[290px] max-h-[500px]">
+                <div className="h-[210px] shrink-0 w-full relative">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
@@ -1369,8 +1369,8 @@ export default function ExpensesDetailReportPage() {
                         nameKey="name"
                         cx="50%"
                         cy="50%"
-                        innerRadius={62}
-                        outerRadius={94}
+                        innerRadius={56}
+                        outerRadius={86}
                         paddingAngle={2}
                         label={({ percent }: any) =>
                           percent >= 0.06 ? `${Math.round(percent * 100)}%` : ""
