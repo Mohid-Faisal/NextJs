@@ -120,27 +120,28 @@ function buildTrendSlices(
     Math.ceil((to.getTime() - from.getTime()) / (1000 * 60 * 60 * 24))
   );
 
-  // Weekly slices for <= 45 days (e.g. 1m or short custom)
+  // Daily slices for <= 45 days (e.g. 1m or short custom) — show every calendar day
   if (rangeKey === "1m" || diffDays <= 45) {
     const slices: Array<{ label: string; startInclusive: Date; endExclusive: Date }> = [];
-    const stepDays = Math.max(1, Math.ceil(diffDays / 6));
-    const cursor = new Date(from);
-    while (cursor < to) {
+    const cursor = new Date(from.getFullYear(), from.getMonth(), from.getDate(), 0, 0, 0, 0);
+    const endDay = new Date(to.getFullYear(), to.getMonth(), to.getDate(), 0, 0, 0, 0);
+    while (cursor <= endDay) {
       const sliceStart = new Date(cursor);
-      const next = new Date(cursor);
-      next.setDate(next.getDate() + stepDays);
-      const pointDate = next > to ? new Date(to) : next;
       const endExclusive = new Date(
-        pointDate.getFullYear(),
-        pointDate.getMonth(),
-        pointDate.getDate() + 1
+        cursor.getFullYear(),
+        cursor.getMonth(),
+        cursor.getDate() + 1,
+        0,
+        0,
+        0,
+        0
       );
       slices.push({
-        label: formatPointLabel(pointDate, true),
+        label: formatPointLabel(sliceStart, true),
         startInclusive: sliceStart,
         endExclusive,
       });
-      cursor.setDate(cursor.getDate() + stepDays);
+      cursor.setDate(cursor.getDate() + 1);
     }
     if (slices.length === 0) {
       slices.push({
@@ -158,7 +159,7 @@ function buildTrendSlices(
     (to.getMonth() - from.getMonth()) +
     1;
   const stepMonths =
-    totalMonths <= 14 ? 1 : totalMonths <= 36 ? 3 : 6;
+    totalMonths <= 24 ? 1 : totalMonths <= 60 ? 3 : 6;
 
   const slices: Array<{ label: string; startInclusive: Date; endExclusive: Date }> = [];
   const cursor = new Date(Date.UTC(from.getFullYear(), from.getMonth(), 1));

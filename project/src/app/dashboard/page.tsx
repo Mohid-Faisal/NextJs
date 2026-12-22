@@ -617,7 +617,7 @@ const DashboardPage = () => {
                         </linearGradient>
                       </defs>
                       <CartesianGrid strokeDasharray="3 3" stroke="#374151" opacity={0.1} />
-                      <XAxis dataKey="month" stroke="#6B7280" fontSize={11} />
+                      <XAxis dataKey="month" stroke="#6B7280" fontSize={11} minTickGap={16} />
                       <YAxis
                         stroke="#6B7280"
                         fontSize={11}
@@ -670,7 +670,7 @@ const DashboardPage = () => {
                       margin={{ top: 8, right: 12, left: 4, bottom: 4 }}
                     >
                       <CartesianGrid strokeDasharray="3 3" stroke="#374151" opacity={0.1} />
-                      <XAxis dataKey="month" stroke="#6B7280" fontSize={11} />
+                      <XAxis dataKey="month" stroke="#6B7280" fontSize={11} minTickGap={16} />
                       <YAxis
                         stroke="#6B7280"
                         fontSize={11}
@@ -728,7 +728,7 @@ const DashboardPage = () => {
                         </linearGradient>
                       </defs>
                       <CartesianGrid strokeDasharray="3 3" stroke="#374151" opacity={0.1} />
-                      <XAxis dataKey="month" stroke="#6B7280" fontSize={11} />
+                      <XAxis dataKey="month" stroke="#6B7280" fontSize={11} minTickGap={16} />
                       <YAxis
                         stroke="#6B7280"
                         fontSize={11}
