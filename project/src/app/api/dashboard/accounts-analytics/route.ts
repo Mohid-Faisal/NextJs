@@ -37,16 +37,20 @@ async function resolveRange(
 
   switch (rangeKey) {
     case "1m":
-      from = new Date(now.getFullYear(), now.getMonth() - 1, now.getDate(), 0, 0, 0, 0);
+      // Current month (MTD): 1st of current month through today
+      from = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
       break;
     case "3m":
-      from = new Date(now.getFullYear(), now.getMonth() - 3, now.getDate(), 0, 0, 0, 0);
+      // Current month + previous 2 months starting from 1st
+      from = new Date(now.getFullYear(), now.getMonth() - 2, 1, 0, 0, 0, 0);
       break;
     case "6m":
-      from = new Date(now.getFullYear(), now.getMonth() - 6, now.getDate(), 0, 0, 0, 0);
+      // Current month + previous 5 months starting from 1st
+      from = new Date(now.getFullYear(), now.getMonth() - 5, 1, 0, 0, 0, 0);
       break;
     case "5y":
-      from = new Date(now.getFullYear() - 5, now.getMonth(), now.getDate(), 0, 0, 0, 0);
+      // Current month + previous 59 months (60 calendar months) starting from 1st
+      from = new Date(now.getFullYear(), now.getMonth() - 59, 1, 0, 0, 0, 0);
       break;
     case "max": {
       const [earliestJe, earliestPay, earliestInv] = await Promise.all([
@@ -83,7 +87,7 @@ async function resolveRange(
           0
         );
       } else {
-        from = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate(), 0, 0, 0, 0);
+        from = new Date(now.getFullYear(), now.getMonth() - 11, 1, 0, 0, 0, 0);
       }
       break;
     }
@@ -93,12 +97,13 @@ async function resolveRange(
       if (pFrom && pTo && !isNaN(pFrom.getTime()) && !isNaN(pTo.getTime())) {
         return { from: pFrom, to: pTo };
       }
-      from = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate(), 0, 0, 0, 0);
+      from = new Date(now.getFullYear(), now.getMonth() - 11, 1, 0, 0, 0, 0);
       break;
     }
     case "1y":
     default:
-      from = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate(), 0, 0, 0, 0);
+      // Current month + previous 11 months (12 calendar months) starting from 1st
+      from = new Date(now.getFullYear(), now.getMonth() - 11, 1, 0, 0, 0, 0);
       break;
   }
 

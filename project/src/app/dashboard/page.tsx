@@ -585,8 +585,8 @@ const DashboardPage = () => {
                   <Calendar className="w-3.5 h-3.5 text-slate-400" />
                   {accountsAnalytics.range ? (
                     <span>
-                      {format(parseISO(accountsAnalytics.range.from), "MMM d, yyyy")} →{" "}
-                      {format(parseISO(accountsAnalytics.range.to), "MMM d, yyyy")}
+                      {format(parseISO(accountsAnalytics.range.from.slice(0, 10)), "MMM d, yyyy")} →{" "}
+                      {format(parseISO(accountsAnalytics.range.to.slice(0, 10)), "MMM d, yyyy")}
                     </span>
                   ) : (
                     <span>Last 12 Months</span>

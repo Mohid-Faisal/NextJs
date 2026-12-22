@@ -28,33 +28,15 @@ export function computeDateRangeForPeriod(
       startDate = new Date(now.getFullYear(), now.getMonth(), 1);
       break;
     case "last3month": {
-      const threeMonthsAgo = new Date(now);
-      threeMonthsAgo.setMonth(now.getMonth() - 3);
-      startDate = new Date(
-        threeMonthsAgo.getFullYear(),
-        threeMonthsAgo.getMonth(),
-        1
-      );
+      startDate = new Date(now.getFullYear(), now.getMonth() - 2, 1);
       break;
     }
     case "last6month": {
-      const sixMonthsAgo = new Date(now);
-      sixMonthsAgo.setMonth(now.getMonth() - 6);
-      startDate = new Date(
-        sixMonthsAgo.getFullYear(),
-        sixMonthsAgo.getMonth(),
-        1
-      );
+      startDate = new Date(now.getFullYear(), now.getMonth() - 5, 1);
       break;
     }
     case "year": {
-      const twelveMonthsAgo = new Date(now);
-      twelveMonthsAgo.setMonth(now.getMonth() - 12);
-      startDate = new Date(
-        twelveMonthsAgo.getFullYear(),
-        twelveMonthsAgo.getMonth(),
-        twelveMonthsAgo.getDate()
-      );
+      startDate = new Date(now.getFullYear(), now.getMonth() - 11, 1);
       break;
     }
     case "financialyear":
@@ -86,13 +68,7 @@ export function computeDateRangeForPeriod(
         return { from, to };
       }
     default: {
-      const defaultThreeMonthsAgo = new Date(now);
-      defaultThreeMonthsAgo.setMonth(now.getMonth() - 3);
-      startDate = new Date(
-        defaultThreeMonthsAgo.getFullYear(),
-        defaultThreeMonthsAgo.getMonth(),
-        1
-      );
+      startDate = new Date(now.getFullYear(), now.getMonth() - 2, 1);
     }
   }
 

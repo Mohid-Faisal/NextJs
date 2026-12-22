@@ -76,19 +76,13 @@ export default function PaymentsReceivedPage() {
         startDate = new Date(now.getFullYear(), now.getMonth(), 1);
         break;
       case 'last3month':
-        const threeMonthsAgo = new Date(now);
-        threeMonthsAgo.setMonth(now.getMonth() - 3);
-        startDate = new Date(threeMonthsAgo.getFullYear(), threeMonthsAgo.getMonth(), 1);
+        startDate = new Date(now.getFullYear(), now.getMonth() - 2, 1);
         break;
       case 'last6month':
-        const sixMonthsAgo = new Date(now);
-        sixMonthsAgo.setMonth(now.getMonth() - 6);
-        startDate = new Date(sixMonthsAgo.getFullYear(), sixMonthsAgo.getMonth(), 1);
+        startDate = new Date(now.getFullYear(), now.getMonth() - 5, 1);
         break;
       case 'last12month':
-        const twelveMonthsAgo = new Date(now);
-        twelveMonthsAgo.setMonth(now.getMonth() - 12);
-        startDate = new Date(twelveMonthsAgo.getFullYear(), twelveMonthsAgo.getMonth(), twelveMonthsAgo.getDate());
+        startDate = new Date(now.getFullYear(), now.getMonth() - 11, 1);
         break;
       case 'custom':
         // Validate that dates are complete (YYYY-MM-DD format, 10 characters)

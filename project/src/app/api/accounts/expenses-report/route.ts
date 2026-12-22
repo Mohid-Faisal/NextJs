@@ -45,21 +45,13 @@ function resolveDateRange(
       from = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
       break;
     case "last3month":
-      from = new Date(now.getFullYear(), now.getMonth() - 3, 1, 0, 0, 0, 0);
+      from = new Date(now.getFullYear(), now.getMonth() - 2, 1, 0, 0, 0, 0);
       break;
     case "last6month":
-      from = new Date(now.getFullYear(), now.getMonth() - 6, 1, 0, 0, 0, 0);
+      from = new Date(now.getFullYear(), now.getMonth() - 5, 1, 0, 0, 0, 0);
       break;
     case "last12month":
-      from = new Date(
-        now.getFullYear(),
-        now.getMonth() - 12,
-        now.getDate(),
-        0,
-        0,
-        0,
-        0
-      );
+      from = new Date(now.getFullYear(), now.getMonth() - 11, 1, 0, 0, 0, 0);
       break;
     case "financialyear":
       from =
