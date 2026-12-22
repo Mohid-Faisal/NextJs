@@ -141,12 +141,13 @@ function vendorNetAsOf(sorted: WithVoucher[], endExclusive: Date): number {
 
 async function buildInvoicesShipmentMap(
   prisma: PrismaClient,
+  organizationId: number,
   invoiceNumbers: string[]
 ): Promise<Map<string, InvoiceFieldsForDebitVoucher>> {
   const map = new Map<string, InvoiceFieldsForDebitVoucher>();
   if (invoiceNumbers.length === 0) return map;
   const invoices = await prisma.invoice.findMany({
-    where: { invoiceNumber: { in: invoiceNumbers } },
+    where: { organizationId, invoiceNumber: { in: invoiceNumbers } },
     include: {
       shipment: { select: { shipmentDate: true } },
     },
@@ -169,7 +170,14 @@ export async function computeMonthlyPartyNetsUsingVoucherDates(
   prisma: PrismaClient,
   organizationId: number,
   endExclusiveDates: Date[]
-): Promise<Array<{ customerNet: number; vendorNet: number }>> {
+): Promise<
+  Array<{
+    customerNet: number;
+    vendorNet: number;
+    receivableGross: number;
+    payableGross: number;
+  }>
+> {
   const [allCustomerTx, allVendorTx] = await Promise.all([
     prisma.customerTransaction.findMany({
       where: { organizationId },
@@ -221,7 +229,7 @@ export async function computeMonthlyPartyNetsUsingVoucherDates(
   const debitNotesMap = new Map<string, Date>();
 
   const [invoicesMap, creditNotes, debitNotes] = await Promise.all([
-    buildInvoicesShipmentMap(prisma, allInvoiceNums),
+    buildInvoicesShipmentMap(prisma, organizationId, allInvoiceNums),
     creditNoteRefs.length > 0
       ? prisma.creditNote.findMany({
           where: { creditNoteNumber: { in: creditNoteRefs } },
@@ -415,20 +423,30 @@ export async function computeMonthlyPartyNetsUsingVoucherDates(
   const results = endExclusiveDates.map(() => ({
     customerNet: 0,
     vendorNet: 0,
+    receivableGross: 0,
+    payableGross: 0,
   }));
 
   for (let m = 0; m < endExclusiveDates.length; m++) {
     const endExclusive = endExclusiveDates[m];
     let customerSum = 0;
+    let receivableGross = 0;
     for (const sorted of customerSorted.values()) {
-      customerSum += customerNetAsOf(sorted, endExclusive);
+      const bal = customerNetAsOf(sorted, endExclusive);
+      customerSum += bal;
+      if (bal < 0) receivableGross += Math.abs(bal);
     }
     let vendorSum = 0;
+    let payableGross = 0;
     for (const sorted of vendorSorted.values()) {
-      vendorSum += vendorNetAsOf(sorted, endExclusive);
+      const bal = vendorNetAsOf(sorted, endExclusive);
+      vendorSum += bal;
+      if (bal > 0) payableGross += bal;
     }
     results[m].customerNet = customerSum;
     results[m].vendorNet = vendorSum;
+    results[m].receivableGross = receivableGross;
+    results[m].payableGross = payableGross;
   }
 
   return results;

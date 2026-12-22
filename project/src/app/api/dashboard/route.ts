@@ -915,13 +915,16 @@ export async function GET(req: Request) {
       receivable: number;
       payable: number;
     }[] = monthSlices.map(({ targetDate }, i) => {
-      const net = voucherMonthNets[i] || { customerNet: 0, vendorNet: 0 };
-      const cNet = money(net.customerNet);
-      const vNet = money(net.vendorNet);
+      const net = voucherMonthNets[i] || {
+        customerNet: 0,
+        vendorNet: 0,
+        receivableGross: 0,
+        payableGross: 0,
+      };
       return {
         month: `${monthNamesForAccounts[targetDate.getUTCMonth()]} ${targetDate.getUTCFullYear().toString().slice(-2)}`,
-        receivable: Math.abs(Math.min(cNet, 0)),
-        payable: Math.max(vNet, 0),
+        receivable: money(net.receivableGross),
+        payable: money(net.payableGross),
       };
     });
 

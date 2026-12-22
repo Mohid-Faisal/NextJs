@@ -303,15 +303,18 @@ export async function GET(request: NextRequest) {
     }
 
     const monthlyAccountsData = slices.map((slice, idx) => {
-      const net = voucherNets[idx] || { customerNet: 0, vendorNet: 0 };
-      const cNet = money(net.customerNet);
-      const vNet = money(net.vendorNet);
+      const net = voucherNets[idx] || {
+        customerNet: 0,
+        vendorNet: 0,
+        receivableGross: 0,
+        payableGross: 0,
+      };
       const rev = round2(sliceStats[idx].revenue);
       const exp = round2(sliceStats[idx].expenses);
       return {
         month: slice.label,
-        receivable: round2(Math.abs(Math.min(cNet, 0))),
-        payable: round2(Math.max(vNet, 0)),
+        receivable: round2(money(net.receivableGross)),
+        payable: round2(money(net.payableGross)),
         revenue: rev,
         expenses: exp,
         netProfit: round2(rev - exp),
