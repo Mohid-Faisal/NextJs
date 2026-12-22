@@ -29,6 +29,7 @@ import {
   CartesianGrid,
   Cell,
   ComposedChart,
+  LabelList,
   Legend,
   Line,
   Pie,
@@ -184,6 +185,99 @@ const PERIOD_LABELS: Record<PeriodOption, string> = {
   financialyear: "Financial Year",
   custom: "Custom Range",
 };
+
+const escapeHtml = (value: unknown): string =>
+  String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
+  const rad = ((angleDeg - 90) * Math.PI) / 180;
+  return {
+    x: cx + r * Math.cos(rad),
+    y: cy + r * Math.sin(rad),
+  };
+}
+
+function describeDonutSlicePath(
+  cx: number,
+  cy: number,
+  outerR: number,
+  innerR: number,
+  startAngle: number,
+  endAngle: number
+): string {
+  const sweep = endAngle - startAngle;
+  if (sweep <= 0.01) return "";
+  if (sweep >= 359.99) {
+    // Full donut via two 180° arcs (works in both browser SVG and @react-pdf/renderer)
+    const mid = startAngle + 180;
+    const o1 = polarToCartesian(cx, cy, outerR, startAngle);
+    const o2 = polarToCartesian(cx, cy, outerR, mid);
+    const i1 = polarToCartesian(cx, cy, innerR, startAngle);
+    const i2 = polarToCartesian(cx, cy, innerR, mid);
+    return [
+      `M ${o1.x} ${o1.y}`,
+      `A ${outerR} ${outerR} 0 1 1 ${o2.x} ${o2.y}`,
+      `A ${outerR} ${outerR} 0 1 1 ${o1.x} ${o1.y}`,
+      `M ${i1.x} ${i1.y}`,
+      `A ${innerR} ${innerR} 0 1 0 ${i2.x} ${i2.y}`,
+      `A ${innerR} ${innerR} 0 1 0 ${i1.x} ${i1.y}`,
+      "Z",
+    ].join(" ");
+  }
+
+  const outerStart = polarToCartesian(cx, cy, outerR, startAngle);
+  const outerEnd = polarToCartesian(cx, cy, outerR, endAngle);
+  const innerEnd = polarToCartesian(cx, cy, innerR, endAngle);
+  const innerStart = polarToCartesian(cx, cy, innerR, startAngle);
+  const largeArc = sweep > 180 ? 1 : 0;
+
+  return [
+    `M ${outerStart.x} ${outerStart.y}`,
+    `A ${outerR} ${outerR} 0 ${largeArc} 1 ${outerEnd.x} ${outerEnd.y}`,
+    `L ${innerEnd.x} ${innerEnd.y}`,
+    `A ${innerR} ${innerR} 0 ${largeArc} 0 ${innerStart.x} ${innerStart.y}`,
+    "Z",
+  ].join(" ");
+}
+
+type DonutSlice = {
+  name: string;
+  amount: number;
+  count: number;
+  sharePct: number;
+  color: string;
+  path: string;
+};
+
+function buildDonutSlices(
+  items: Array<{ name: string; amount: number; count: number; sharePct: number }>,
+  cx: number,
+  cy: number,
+  outerR: number,
+  innerR: number
+): DonutSlice[] {
+  const positive = items.filter((item) => item.amount > 0);
+  const sum = positive.reduce((acc, item) => acc + item.amount, 0);
+  if (sum <= 0) return [];
+
+  let cursor = 0;
+  return positive.map((item, idx) => {
+    const sweep = (item.amount / sum) * 360;
+    const startAngle = cursor;
+    const endAngle = cursor + sweep;
+    cursor = endAngle;
+    return {
+      ...item,
+      color: CHART_COLORS[idx % CHART_COLORS.length],
+      path: describeDonutSlicePath(cx, cy, outerR, innerR, startAngle, endAngle),
+    };
+  });
+}
 
 export default function ExpensesDetailReportPage() {
   const [data, setData] = useState<ExpenseReportData | null>(null);
@@ -393,6 +487,191 @@ export default function ExpensesDetailReportPage() {
     URL.revokeObjectURL(url);
   };
 
+  const buildPrintAnalyticsHTML = () => {
+    const k = data?.kpis;
+    const trend = data?.monthlyTrend || [];
+    const modes = data?.modeBreakdown || [];
+    const topCats = topCategoriesBar;
+    const opShare =
+      k && k.totalExpenses > 0
+        ? Math.round((k.operatingExpenses / k.totalExpenses) * 1000) / 10
+        : 0;
+    const vShare =
+      k && k.totalExpenses > 0
+        ? Math.round((k.vendorExpenses / k.totalExpenses) * 1000) / 10
+        : 0;
+
+    // 1. Monthly Trend stacked bar chart SVG
+    const tW = 460;
+    const tH = 165;
+    const tPad = { top: 22, right: 12, bottom: 26, left: 46 };
+    const tInnerW = tW - tPad.left - tPad.right;
+    const tInnerH = tH - tPad.top - tPad.bottom;
+    const maxTrend = Math.max(1, ...trend.map((d) => Number(d.total || 0)));
+    const slotW = trend.length > 0 ? tInnerW / trend.length : tInnerW;
+    const barW = Math.min(36, Math.max(8, slotW * 0.58));
+
+    const trendSvg =
+      trend.length === 0
+        ? `<div style="font-size:11px;color:#94a3b8;padding:30px 0;text-align:center;">No trend data</div>`
+        : `<svg viewBox="0 0 ${tW} ${tH}" style="width:100%;height:auto;display:block;">
+            ${[0, 0.5, 1]
+              .map((frac) => {
+                const y = tPad.top + tInnerH - frac * tInnerH;
+                const val = maxTrend * frac;
+                return `<line x1="${tPad.left}" y1="${y}" x2="${tW - tPad.right}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="3 3" />
+                        <text x="${tPad.left - 6}" y="${y + 3}" text-anchor="end" font-size="8.5" fill="#64748b">${escapeHtml(
+                  formatCompact(val)
+                )}</text>`;
+              })
+              .join("")}
+            ${trend
+              .map((d, i) => {
+                const cx = tPad.left + slotW * i + slotW / 2;
+                const x = cx - barW / 2;
+                const opH = (Number(d.operating || 0) / maxTrend) * tInnerH;
+                const vH = (Number(d.vendor || 0) / maxTrend) * tInnerH;
+                const opY = tPad.top + tInnerH - opH;
+                const vY = opY - vH;
+                const topY = Math.min(opY, vY);
+                return `
+                  <rect x="${x}" y="${opY}" width="${barW}" height="${opH}" fill="#f59e0b" />
+                  <rect x="${x}" y="${vY}" width="${barW}" height="${vH}" fill="#2563eb" rx="2" />
+                  <text x="${cx}" y="${Math.max(10, topY - 4)}" text-anchor="middle" font-size="8" font-weight="bold" fill="#0f172a">${escapeHtml(
+                  formatCompact(d.total)
+                )}</text>
+                  <text x="${cx}" y="${tH - 8}" text-anchor="middle" font-size="8.5" fill="#475569">${escapeHtml(
+                  d.month
+                )}</text>
+                `;
+              })
+              .join("")}
+          </svg>
+          <div style="display:flex;gap:12px;justify-content:center;font-size:9px;color:#475569;margin-top:4px;">
+            <span><span style="display:inline-block;width:8px;height:8px;background:#f59e0b;border-radius:2px;margin-right:4px;"></span>Operating / Direct</span>
+            <span><span style="display:inline-block;width:8px;height:8px;background:#2563eb;border-radius:2px;margin-right:4px;"></span>Vendor Payments</span>
+          </div>`;
+
+    // 2. Category Donut Pie SVG
+    const slices = buildDonutSlices(pieData, 70, 70, 58, 34);
+    const pieSvg =
+      slices.length === 0
+        ? `<div style="font-size:11px;color:#94a3b8;padding:30px 0;text-align:center;">No category data</div>`
+        : `<div style="display:flex;align-items:center;gap:14px;">
+            <svg viewBox="0 0 140 140" style="width:130px;height:130px;flex-shrink:0;">
+              ${slices
+                .map((s) => `<path d="${s.path}" fill="${s.color}" stroke="#ffffff" stroke-width="1" />`)
+                .join("")}
+              <text x="70" y="66" text-anchor="middle" font-size="8" fill="#64748b">TOTAL</text>
+              <text x="70" y="79" text-anchor="middle" font-size="11" font-weight="bold" fill="#0f172a">${escapeHtml(
+                formatCompact(k?.totalExpenses || 0)
+              )}</text>
+            </svg>
+            <div style="flex:1;display:flex;flex-direction:column;gap:4px;font-size:9px;">
+              ${slices
+                .map(
+                  (s) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                    <span style="display:flex;align-items:center;gap:5px;min-width:0;">
+                      <span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${s.color};flex-shrink:0;"></span>
+                      <span style="color:#334155;">${escapeHtml(s.name)}</span>
+                    </span>
+                    <span style="font-weight:700;color:#0f172a;white-space:nowrap;">${escapeHtml(
+                      formatAmount(s.amount)
+                    )} (${s.sharePct}%)</span>
+                  </div>`
+                )
+                .join("")}
+            </div>
+          </div>`;
+
+    // 3. Top Categories horizontal bars
+    const maxCat = Math.max(1, ...topCats.map((c) => c.amount));
+    const topCatsHtml =
+      topCats.length === 0
+        ? `<div style="font-size:10px;color:#94a3b8;">No category data</div>`
+        : topCats
+            .map((c) => {
+              const pct = Math.max(2, (c.amount / maxCat) * 100);
+              return `<div style="margin-bottom:5px;">
+                <div style="display:flex;justify-content:space-between;font-size:9px;margin-bottom:2px;">
+                  <span style="color:#334155;font-weight:600;">${escapeHtml(c.name)}</span>
+                  <span style="color:#0f172a;font-weight:700;">${escapeHtml(formatAmount(c.amount))} (${c.sharePct}%)</span>
+                </div>
+                <div style="height:6px;background:#e2e8f0;border-radius:3px;overflow:hidden;">
+                  <div style="height:100%;width:${pct}%;background:#10b981;border-radius:3px;"></div>
+                </div>
+              </div>`;
+            })
+            .join("");
+
+    // 4. Payment Modes horizontal bars
+    const maxMode = Math.max(1, ...modes.map((m) => m.amount));
+    const modesHtml =
+      modes.length === 0
+        ? `<div style="font-size:10px;color:#94a3b8;">No payment mode data</div>`
+        : modes
+            .map((m) => {
+              const pct = Math.max(2, (m.amount / maxMode) * 100);
+              return `<div style="margin-bottom:5px;">
+                <div style="display:flex;justify-content:space-between;font-size:9px;margin-bottom:2px;">
+                  <span style="color:#334155;font-weight:600;">${escapeHtml(formatModeLabel(m.mode))} (${m.count} txns)</span>
+                  <span style="color:#0f172a;font-weight:700;">${escapeHtml(formatAmount(m.amount))} (${m.sharePct}%)</span>
+                </div>
+                <div style="height:6px;background:#e2e8f0;border-radius:3px;overflow:hidden;">
+                  <div style="height:100%;width:${pct}%;background:#8b5cf6;border-radius:3px;"></div>
+                </div>
+              </div>`;
+            })
+            .join("");
+
+    return `
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px;">
+        <div style="border:1px solid #fecdd3;background:#fff1f2;border-radius:6px;padding:8px 10px;">
+          <div style="font-size:8.5px;font-weight:700;color:#be123c;text-transform:uppercase;">Total Expenses</div>
+          <div style="font-size:15px;font-weight:700;color:#0f172a;margin-top:2px;">${escapeHtml(formatAmount(k?.totalExpenses || 0))}</div>
+          <div style="font-size:8.5px;color:#64748b;margin-top:2px;">${k?.transactionCount || 0} transactions${k?.changePct !== null && k?.changePct !== undefined ? ` · ${k.changePct > 0 ? "+" : ""}${k.changePct}% vs prev` : ""}</div>
+        </div>
+        <div style="border:1px solid #fde68a;background:#fffbeb;border-radius:6px;padding:8px 10px;">
+          <div style="font-size:8.5px;font-weight:700;color:#b45309;text-transform:uppercase;">Operating / Direct</div>
+          <div style="font-size:15px;font-weight:700;color:#0f172a;margin-top:2px;">${escapeHtml(formatAmount(k?.operatingExpenses || 0))}</div>
+          <div style="font-size:8.5px;color:#64748b;margin-top:2px;">${opShare}% of total</div>
+        </div>
+        <div style="border:1px solid #bfdbfe;background:#eff6ff;border-radius:6px;padding:8px 10px;">
+          <div style="font-size:8.5px;font-weight:700;color:#1d4ed8;text-transform:uppercase;">Vendor Payments</div>
+          <div style="font-size:15px;font-weight:700;color:#0f172a;margin-top:2px;">${escapeHtml(formatAmount(k?.vendorExpenses || 0))}</div>
+          <div style="font-size:8.5px;color:#64748b;margin-top:2px;">${vShare}% of total</div>
+        </div>
+        <div style="border:1px solid #ddd6fe;background:#f5f3ff;border-radius:6px;padding:8px 10px;">
+          <div style="font-size:8.5px;font-weight:700;color:#6d28d9;text-transform:uppercase;">Avg Expense / GL</div>
+          <div style="font-size:15px;font-weight:700;color:#0f172a;margin-top:2px;">${escapeHtml(formatAmount(k?.averageExpense || 0))}</div>
+          <div style="font-size:8.5px;color:#64748b;margin-top:2px;">GL: ${escapeHtml(formatAmount(k?.glTotalExpense || 0))}</div>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1.15fr 1fr;gap:10px;margin-bottom:10px;page-break-inside:avoid;">
+        <div style="border:1px solid #e2e8f0;border-radius:6px;padding:10px;">
+          <div style="font-size:11px;font-weight:700;color:#0f172a;margin-bottom:6px;">Monthly Expense Trend</div>
+          ${trendSvg}
+        </div>
+        <div style="border:1px solid #e2e8f0;border-radius:6px;padding:10px;">
+          <div style="font-size:11px;font-weight:700;color:#0f172a;margin-bottom:6px;">Expense Share by Category</div>
+          ${pieSvg}
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;page-break-inside:avoid;">
+        <div style="border:1px solid #e2e8f0;border-radius:6px;padding:10px;">
+          <div style="font-size:11px;font-weight:700;color:#0f172a;margin-bottom:6px;">Top Categories</div>
+          ${topCatsHtml}
+        </div>
+        <div style="border:1px solid #e2e8f0;border-radius:6px;padding:10px;">
+          <div style="font-size:11px;font-weight:700;color:#0f172a;margin-bottom:6px;">Payment Modes</div>
+          ${modesHtml}
+        </div>
+      </div>
+    `;
+  };
+
   const handleExportPrint = async () => {
     const headers = ["Date", "Category", "Payee / Vendor", "Mode", "Reference", "Description", "Amount"];
     await printReport({
@@ -400,18 +679,43 @@ export default function ExpensesDetailReportPage() {
       headers,
       rows: getExportRows(),
       rightAlignColumns: [6],
+      landscape: true,
       summaryItems: [
         { label: "Period", value: PERIOD_LABELS[period] },
+        {
+          label: "Filter",
+          value:
+            scope === "operating"
+              ? "Operating / Direct"
+              : scope === "vendor"
+              ? "Vendor Payments"
+              : "All Expenses",
+        },
         { label: "Transactions", value: data?.kpis.transactionCount || 0 },
         { label: "Total Expenses", value: formatAmount(data?.kpis.totalExpenses || 0) },
       ],
+      extraBodyHTML: buildPrintAnalyticsHTML(),
     });
   };
 
   const handleExportPDF = async () => {
     setIsGeneratingPDF(true);
     try {
-      const { Document, Page, Text, View, StyleSheet, pdf } = await import("@react-pdf/renderer");
+      const { Document, Page, Text, View, StyleSheet, Svg, G, Path, Rect, Line: PdfLine, pdf } =
+        await import("@react-pdf/renderer");
+      const k = data?.kpis;
+      const trend = data?.monthlyTrend || [];
+      const modes = data?.modeBreakdown || [];
+      const topCats = topCategoriesBar;
+      const opShare =
+        k && k.totalExpenses > 0
+          ? Math.round((k.operatingExpenses / k.totalExpenses) * 1000) / 10
+          : 0;
+      const vShare =
+        k && k.totalExpenses > 0
+          ? Math.round((k.vendorExpenses / k.totalExpenses) * 1000) / 10
+          : 0;
+
       const headers = ["Date", "Category", "Payee", "Mode", "Reference", "Amount"];
       const rows = sortedTransactions.map((t) => [
         format(parseISO(t.date), "dd/MM/yyyy"),
@@ -422,39 +726,260 @@ export default function ExpensesDetailReportPage() {
         formatAmount(t.amount),
       ]);
 
+      // Donut geometry for PDF SVG
+      const pdfSlices = buildDonutSlices(pieData, 60, 60, 50, 29);
+
+      // Trend chart geometry for PDF SVG
+      const tW = 390;
+      const tH = 128;
+      const tPadL = 36;
+      const tPadR = 10;
+      const tPadT = 16;
+      const tPadB = 20;
+      const tInnerW = tW - tPadL - tPadR;
+      const tInnerH = tH - tPadT - tPadB;
+      const maxTrend = Math.max(1, ...trend.map((d) => Number(d.total || 0)));
+      const slotW = trend.length > 0 ? tInnerW / trend.length : tInnerW;
+      const barW = Math.min(28, Math.max(6, slotW * 0.56));
+
+      const maxCat = Math.max(1, ...topCats.map((c) => c.amount));
+      const maxMode = Math.max(1, ...modes.map((m) => m.amount));
+
       const styles = StyleSheet.create({
-        page: { flexDirection: "column", backgroundColor: "#ffffff", padding: 28 },
-        table: { width: "auto", borderStyle: "solid", borderWidth: 1, borderRightWidth: 0, borderBottomWidth: 0 },
+        page: { flexDirection: "column", backgroundColor: "#ffffff", padding: 24, fontFamily: "Helvetica" },
+        kpiRow: { flexDirection: "row", gap: 8, marginBottom: 10 },
+        kpiCard: { flex: 1, borderWidth: 1, borderRadius: 5, padding: 8 },
+        kpiLabel: { fontSize: 6.5, fontWeight: "bold", textTransform: "uppercase" },
+        kpiValue: { fontSize: 13, fontWeight: "bold", color: "#0f172a", marginTop: 2 },
+        kpiSub: { fontSize: 6.5, color: "#64748b", marginTop: 2 },
+        chartRow: { flexDirection: "row", gap: 8, marginBottom: 10 },
+        chartBox: { flex: 1, borderWidth: 1, borderColor: "#e2e8f0", borderRadius: 5, padding: 8 },
+        chartTitle: { fontSize: 9, fontWeight: "bold", color: "#0f172a", marginBottom: 6 },
+        legendRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 3 },
+        table: { width: "auto", borderStyle: "solid", borderWidth: 1, borderColor: "#cbd5e1" },
         row: { flexDirection: "row" },
-        colHeader: { width: "16.66%", borderStyle: "solid", borderWidth: 1, backgroundColor: "#1e293b", padding: 6 },
-        col: { width: "16.66%", borderStyle: "solid", borderWidth: 1, padding: 5 },
-        headerText: { fontSize: 8, fontWeight: "bold", color: "#ffffff" },
-        cellText: { fontSize: 8, color: "#1e293b" },
+        colHeader: { width: "16.66%", borderRightWidth: 1, borderColor: "#334155", backgroundColor: "#1e293b", padding: 5 },
+        col: { width: "16.66%", borderRightWidth: 1, borderTopWidth: 1, borderColor: "#e2e8f0", padding: 4 },
+        headerText: { fontSize: 7.5, fontWeight: "bold", color: "#ffffff" },
+        cellText: { fontSize: 7, color: "#1e293b" },
       });
 
       const PdfDoc = () => (
         <Document>
           <Page size="A4" orientation="landscape" style={styles.page}>
-            <Text style={{ fontSize: 16, fontWeight: "bold", marginBottom: 4 }}>
+            <Text style={{ fontSize: 16, fontWeight: "bold", color: "#0f172a", marginBottom: 2 }}>
               Expenses Detail Report
             </Text>
-            <Text style={{ fontSize: 9, color: "#64748b", marginBottom: 14 }}>
-              Period: {PERIOD_LABELS[period]} | Transactions: {data?.kpis.transactionCount || 0} | Total:{" "}
-              {formatAmount(data?.kpis.totalExpenses || 0)}
+            <Text style={{ fontSize: 8, color: "#64748b", marginBottom: 10 }}>
+              Period: {PERIOD_LABELS[period]} | Generated:{" "}
+              {new Date().toLocaleDateString("en-GB")} | Transactions: {k?.transactionCount || 0}
+            </Text>
+
+            {/* KPI Cards */}
+            <View style={styles.kpiRow}>
+              <View style={[styles.kpiCard, { borderColor: "#fecdd3", backgroundColor: "#fff1f2" }]}>
+                <Text style={[styles.kpiLabel, { color: "#be123c" }]}>Total Expenses</Text>
+                <Text style={styles.kpiValue}>{formatAmount(k?.totalExpenses || 0)}</Text>
+                <Text style={styles.kpiSub}>
+                  {k?.transactionCount || 0} txns
+                  {k?.changePct !== null && k?.changePct !== undefined
+                    ? ` · ${k.changePct > 0 ? "+" : ""}${k.changePct}% vs prev`
+                    : ""}
+                </Text>
+              </View>
+              <View style={[styles.kpiCard, { borderColor: "#fde68a", backgroundColor: "#fffbeb" }]}>
+                <Text style={[styles.kpiLabel, { color: "#b45309" }]}>Operating / Direct</Text>
+                <Text style={styles.kpiValue}>{formatAmount(k?.operatingExpenses || 0)}</Text>
+                <Text style={styles.kpiSub}>{opShare}% of total</Text>
+              </View>
+              <View style={[styles.kpiCard, { borderColor: "#bfdbfe", backgroundColor: "#eff6ff" }]}>
+                <Text style={[styles.kpiLabel, { color: "#1d4ed8" }]}>Vendor Payments</Text>
+                <Text style={styles.kpiValue}>{formatAmount(k?.vendorExpenses || 0)}</Text>
+                <Text style={styles.kpiSub}>{vShare}% of total</Text>
+              </View>
+              <View style={[styles.kpiCard, { borderColor: "#ddd6fe", backgroundColor: "#f5f3ff" }]}>
+                <Text style={[styles.kpiLabel, { color: "#6d28d9" }]}>Avg Expense / GL</Text>
+                <Text style={styles.kpiValue}>{formatAmount(k?.averageExpense || 0)}</Text>
+                <Text style={styles.kpiSub}>GL: {formatAmount(k?.glTotalExpense || 0)}</Text>
+              </View>
+            </View>
+
+            {/* Charts Row 1: Trend + Donut Pie */}
+            <View style={styles.chartRow}>
+              <View style={[styles.chartBox, { flex: 1.2 }]}>
+                <Text style={styles.chartTitle}>Monthly Expense Trend</Text>
+                {trend.length === 0 ? (
+                  <Text style={{ fontSize: 8, color: "#94a3b8" }}>No trend data</Text>
+                ) : (
+                  <>
+                    <Svg width={tW} height={tH} viewBox={`0 0 ${tW} ${tH}`}>
+                      {[0, 0.5, 1].map((frac) => {
+                        const y = tPadT + tInnerH - frac * tInnerH;
+                        return (
+                          <PdfLine
+                            key={frac}
+                            x1={tPadL}
+                            y1={y}
+                            x2={tW - tPadR}
+                            y2={y}
+                            stroke="#e2e8f0"
+                            strokeWidth={0.75}
+                          />
+                        );
+                      })}
+                      {trend.map((d, i) => {
+                        const cx = tPadL + slotW * i + slotW / 2;
+                        const x = cx - barW / 2;
+                        const opH = (Number(d.operating || 0) / maxTrend) * tInnerH;
+                        const vH = (Number(d.vendor || 0) / maxTrend) * tInnerH;
+                        const opY = tPadT + tInnerH - opH;
+                        const vY = opY - vH;
+                        return (
+                          <G key={d.monthKey}>
+                            <Rect x={x} y={opY} width={barW} height={opH} fill="#f59e0b" />
+                            <Rect x={x} y={vY} width={barW} height={vH} fill="#2563eb" />
+                          </G>
+                        );
+                      })}
+                    </Svg>
+                    <View style={{ flexDirection: "row", justifyContent: "space-around", marginTop: 2 }}>
+                      {trend.map((d) => (
+                        <Text key={d.monthKey} style={{ fontSize: 6.5, color: "#475569" }}>
+                          {d.month}: {formatCompact(d.total)}
+                        </Text>
+                      ))}
+                    </View>
+                    <View style={{ flexDirection: "row", justifyContent: "center", gap: 10, marginTop: 4 }}>
+                      <Text style={{ fontSize: 6.5, color: "#b45309" }}>■ Operating / Direct</Text>
+                      <Text style={{ fontSize: 6.5, color: "#1d4ed8" }}>■ Vendor Payments</Text>
+                    </View>
+                  </>
+                )}
+              </View>
+
+              <View style={styles.chartBox}>
+                <Text style={styles.chartTitle}>Expense Share by Category</Text>
+                {pdfSlices.length === 0 ? (
+                  <Text style={{ fontSize: 8, color: "#94a3b8" }}>No category data</Text>
+                ) : (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                    <Svg width={120} height={120} viewBox="0 0 120 120">
+                      {pdfSlices.map((s) => (
+                        <Path key={s.name} d={s.path} fill={s.color} stroke="#ffffff" strokeWidth={1} />
+                      ))}
+                    </Svg>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 7, color: "#64748b", marginBottom: 4 }}>
+                        Total: {formatAmount(k?.totalExpenses || 0)}
+                      </Text>
+                      {pdfSlices.map((s) => (
+                        <View key={s.name} style={styles.legendRow}>
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+                            <View
+                              style={{
+                                width: 6,
+                                height: 6,
+                                borderRadius: 3,
+                                backgroundColor: s.color,
+                              }}
+                            />
+                            <Text style={{ fontSize: 6.5, color: "#334155" }}>
+                              {s.name.length > 18 ? `${s.name.slice(0, 17)}…` : s.name}
+                            </Text>
+                          </View>
+                          <Text style={{ fontSize: 6.5, fontWeight: "bold", color: "#0f172a" }}>
+                            {formatAmount(s.amount)} ({s.sharePct}%)
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+                )}
+              </View>
+            </View>
+
+            {/* Charts Row 2: Top Categories + Payment Modes */}
+            <View style={styles.chartRow}>
+              <View style={styles.chartBox}>
+                <Text style={styles.chartTitle}>Top Categories</Text>
+                {topCats.length === 0 ? (
+                  <Text style={{ fontSize: 7.5, color: "#94a3b8" }}>No categories</Text>
+                ) : (
+                  topCats.map((c) => (
+                    <View key={c.name} style={{ marginBottom: 4 }}>
+                      <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 1.5 }}>
+                        <Text style={{ fontSize: 6.8, color: "#334155" }}>{c.name}</Text>
+                        <Text style={{ fontSize: 6.8, fontWeight: "bold", color: "#0f172a" }}>
+                          {formatAmount(c.amount)} ({c.sharePct}%)
+                        </Text>
+                      </View>
+                      <View style={{ height: 5, backgroundColor: "#e2e8f0", borderRadius: 2 }}>
+                        <View
+                          style={{
+                            height: 5,
+                            width: `${Math.max(2, (c.amount / maxCat) * 100)}%`,
+                            backgroundColor: "#10b981",
+                            borderRadius: 2,
+                          }}
+                        />
+                      </View>
+                    </View>
+                  ))
+                )}
+              </View>
+
+              <View style={styles.chartBox}>
+                <Text style={styles.chartTitle}>Payment Modes</Text>
+                {modes.length === 0 ? (
+                  <Text style={{ fontSize: 7.5, color: "#94a3b8" }}>No payment mode data</Text>
+                ) : (
+                  modes.map((m) => (
+                    <View key={m.mode} style={{ marginBottom: 4 }}>
+                      <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 1.5 }}>
+                        <Text style={{ fontSize: 6.8, color: "#334155" }}>
+                          {formatModeLabel(m.mode)} ({m.count} txns)
+                        </Text>
+                        <Text style={{ fontSize: 6.8, fontWeight: "bold", color: "#0f172a" }}>
+                          {formatAmount(m.amount)} ({m.sharePct}%)
+                        </Text>
+                      </View>
+                      <View style={{ height: 5, backgroundColor: "#e2e8f0", borderRadius: 2 }}>
+                        <View
+                          style={{
+                            height: 5,
+                            width: `${Math.max(2, (m.amount / maxMode) * 100)}%`,
+                            backgroundColor: "#8b5cf6",
+                            borderRadius: 2,
+                          }}
+                        />
+                      </View>
+                    </View>
+                  ))
+                )}
+              </View>
+            </View>
+
+            {/* Transactions Table */}
+            <Text style={{ fontSize: 9.5, fontWeight: "bold", color: "#0f172a", marginBottom: 4 }}>
+              Expense Transactions ({rows.length})
             </Text>
             <View style={styles.table}>
-              <View style={styles.row}>
+              <View style={styles.row} fixed>
                 {headers.map((h) => (
                   <View key={h} style={styles.colHeader}>
-                    <Text style={styles.headerText}>{h}</Text>
+                    <Text style={[styles.headerText, h === "Amount" ? { textAlign: "right" } : {}]}>
+                      {h}
+                    </Text>
                   </View>
                 ))}
               </View>
               {rows.map((row, idx) => (
-                <View key={idx} style={styles.row}>
+                <View key={idx} style={styles.row} wrap={false}>
                   {row.map((cell, ci) => (
                     <View key={ci} style={styles.col}>
-                      <Text style={styles.cellText}>{String(cell || "-")}</Text>
+                      <Text style={[styles.cellText, ci === 5 ? { textAlign: "right" } : {}]}>
+                        {String(cell || "-")}
+                      </Text>
                     </View>
                   ))}
                 </View>
@@ -493,17 +1018,17 @@ export default function ExpensesDetailReportPage() {
 
   return (
     <div className="w-full min-h-full p-3 sm:p-4 lg:p-5 bg-white dark:bg-zinc-900 space-y-4">
-      {/* Header */}
-      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3">
-        <div>
-          <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white flex items-center gap-3">
-            <Receipt className="w-8 sm:w-10 h-8 sm:h-10 text-rose-600" />
+      {/* Header with KPI cards beside title */}
+      <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-3">
+        <div className="min-w-0">
+          <h2 className="text-2xl sm:text-3xl font-bold text-gray-800 dark:text-white flex items-center gap-2.5 whitespace-nowrap">
+            <Receipt className="w-7 sm:w-8 h-7 sm:h-8 text-rose-600 shrink-0" />
             Expenses Detail Report
           </h2>
-          <p className="text-gray-600 dark:text-gray-400 mt-1.5 text-sm">
+          <p className="text-gray-600 dark:text-gray-400 mt-1 text-xs sm:text-sm">
             Detailed expense breakdown, spending trends, category analytics, and GL account totals
           </p>
-          <p className="text-xs sm:text-sm text-blue-600 dark:text-blue-400 mt-1 font-medium">
+          <p className="text-xs text-blue-600 dark:text-blue-400 mt-0.5 font-medium">
             {PERIOD_LABELS[period]}
             {scope === "operating"
               ? " · Operating / Direct Expenses"
@@ -515,263 +1040,228 @@ export default function ExpensesDetailReportPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={fetchReport}
-            disabled={loading}
-            className="h-9 gap-1.5 text-xs font-semibold cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-            Refresh
-          </Button>
-
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button className="h-9 w-[110px] justify-between bg-white text-gray-800 hover:bg-gray-100 border border-gray-300 dark:bg-gray-800 dark:text-gray-200 dark:border-gray-600 dark:hover:bg-gray-700 text-xs font-semibold">
-                Export
-                <Upload className="ml-2 h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-[120px]">
-              <DropdownMenuItem onClick={handleExportExcel} className="flex items-center gap-2 text-xs">
-                <Table className="w-3.5 h-3.5" />
-                Excel
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={handleExportPrint} className="flex items-center gap-2 text-xs">
-                <Printer className="w-3.5 h-3.5" />
-                Print
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={handleExportPDF}
-                disabled={isGeneratingPDF}
-                className="flex items-center gap-2 text-xs"
-              >
-                <FileText className="w-3.5 h-3.5" />
-                {isGeneratingPDF ? "Generating..." : "PDF"}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </div>
-
-      {/* Filters Toolbar */}
-      <Card className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50/60 dark:bg-zinc-950/40 shadow-xs">
-        <CardContent className="p-3 flex flex-col xl:flex-row items-stretch xl:items-center gap-2.5">
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
-            <Input
-              placeholder="Search category, vendor, reference, description..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-9 h-9 text-xs sm:text-sm rounded-lg bg-white dark:bg-zinc-900"
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Select value={period} onValueChange={(v) => setPeriod(v as PeriodOption)}>
-              <SelectTrigger className="w-[155px] h-9 text-xs bg-white dark:bg-zinc-900">
-                <Calendar className="w-3.5 h-3.5 mr-1.5 text-slate-400" />
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Time</SelectItem>
-                <SelectItem value="month">This Month</SelectItem>
-                <SelectItem value="last3month">Last 3 Months</SelectItem>
-                <SelectItem value="last6month">Last 6 Months</SelectItem>
-                <SelectItem value="last12month">Last 12 Months</SelectItem>
-                <SelectItem value="financialyear">Financial Year</SelectItem>
-                <SelectItem value="custom">Custom Range</SelectItem>
-              </SelectContent>
-            </Select>
-
-            {period === "custom" && (
-              <>
-                <Input
-                  type="date"
-                  value={customStartDate}
-                  onChange={(e) => setCustomStartDate(e.target.value)}
-                  className="w-[140px] h-9 text-xs bg-white dark:bg-zinc-900"
-                />
-                <Input
-                  type="date"
-                  value={customEndDate}
-                  onChange={(e) => setCustomEndDate(e.target.value)}
-                  className="w-[140px] h-9 text-xs bg-white dark:bg-zinc-900"
-                />
-              </>
-            )}
-
-            <Select value={scope} onValueChange={(v) => setScope(v as ScopeOption)}>
-              <SelectTrigger className="w-[165px] h-9 text-xs bg-white dark:bg-zinc-900">
-                <SelectValue placeholder="Expense Type" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Expenses</SelectItem>
-                <SelectItem value="operating">Operating / Direct</SelectItem>
-                <SelectItem value="vendor">Vendor Payments</SelectItem>
-              </SelectContent>
-            </Select>
-
-            <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-              <SelectTrigger className="w-[165px] h-9 text-xs bg-white dark:bg-zinc-900">
-                <SelectValue placeholder="Category" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Categories</SelectItem>
-                {(data?.filterOptions.categories || []).map((cat) => (
-                  <SelectItem key={cat} value={cat}>
-                    {cat}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            <Select value={modeFilter} onValueChange={setModeFilter}>
-              <SelectTrigger className="w-[150px] h-9 text-xs bg-white dark:bg-zinc-900">
-                <SelectValue placeholder="Payment Mode" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Modes</SelectItem>
-                {(data?.filterOptions.modes || []).map((mode) => (
-                  <SelectItem key={mode} value={mode}>
-                    {formatModeLabel(mode)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            {hasActiveFilters && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={resetFilters}
-                className="h-9 text-xs gap-1 text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-                Reset
-              </Button>
-            )}
-          </div>
-        </CardContent>
-      </Card>
-
-      {error && (
-        <Card className="border-red-200 dark:border-red-900 bg-red-50/70 dark:bg-red-950/20">
-          <CardContent className="p-4 text-sm text-red-700 dark:text-red-300">{error}</CardContent>
-        </Card>
-      )}
-
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-        <Card className="rounded-xl border border-rose-200/70 dark:border-rose-900/40 bg-gradient-to-br from-rose-50/80 to-white dark:from-rose-950/25 dark:to-zinc-900 shadow-xs">
-          <CardContent className="p-4">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-rose-700/80 dark:text-rose-300">
-                  Total Expenses
-                </p>
-                <p className="text-2xl font-bold text-slate-900 dark:text-white mt-1.5 tabular-nums">
-                  {loading ? "—" : formatAmount(kpis?.totalExpenses || 0)}
-                </p>
-              </div>
-              <div className="w-9 h-9 rounded-lg bg-rose-100 dark:bg-rose-900/40 flex items-center justify-center text-rose-600 dark:text-rose-300">
-                <TrendingDown className="w-5 h-5" />
-              </div>
+        {/* KPI Cards directly in front of title */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 w-full xl:w-auto xl:shrink-0">
+          <div className="rounded-xl border border-rose-200/70 dark:border-rose-900/40 bg-gradient-to-br from-rose-50/80 to-white dark:from-rose-950/25 dark:to-zinc-900 px-3 py-2.5 min-w-[148px]">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-rose-700/80 dark:text-rose-300">
+                Total Expenses
+              </p>
+              <TrendingDown className="w-3.5 h-3.5 text-rose-600 dark:text-rose-300 shrink-0" />
             </div>
-            <div className="mt-2.5 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-              <span>{kpis?.transactionCount || 0} transactions</span>
+            <p className="text-base sm:text-lg font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums leading-tight">
+              {loading ? "—" : formatAmount(kpis?.totalExpenses || 0)}
+            </p>
+            <div className="mt-0.5 flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400 gap-1">
+              <span>{kpis?.transactionCount || 0} txns</span>
               {kpis?.changePct !== null && kpis?.changePct !== undefined && (
                 <span
-                  className={`inline-flex items-center gap-0.5 font-semibold ${
+                  className={`inline-flex items-center font-semibold ${
                     kpis.changePct > 0
                       ? "text-rose-600 dark:text-rose-400"
                       : "text-emerald-600 dark:text-emerald-400"
                   }`}
                 >
                   {kpis.changePct > 0 ? (
-                    <ArrowUpRight className="w-3.5 h-3.5" />
+                    <ArrowUpRight className="w-3 h-3" />
                   ) : (
-                    <ArrowDownRight className="w-3.5 h-3.5" />
+                    <ArrowDownRight className="w-3 h-3" />
                   )}
-                  {Math.abs(kpis.changePct)}% vs prev
+                  {Math.abs(kpis.changePct)}%
                 </span>
               )}
             </div>
-          </CardContent>
-        </Card>
+          </div>
 
-        <Card className="rounded-xl border border-amber-200/70 dark:border-amber-900/40 bg-gradient-to-br from-amber-50/80 to-white dark:from-amber-950/25 dark:to-zinc-900 shadow-xs">
-          <CardContent className="p-4">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-amber-700/80 dark:text-amber-300">
-                  Operating / Direct
-                </p>
-                <p className="text-2xl font-bold text-slate-900 dark:text-white mt-1.5 tabular-nums">
-                  {loading ? "—" : formatAmount(kpis?.operatingExpenses || 0)}
-                </p>
-              </div>
-              <div className="w-9 h-9 rounded-lg bg-amber-100 dark:bg-amber-900/40 flex items-center justify-center text-amber-600 dark:text-amber-300">
-                <Wallet className="w-5 h-5" />
-              </div>
+          <div className="rounded-xl border border-amber-200/70 dark:border-amber-900/40 bg-gradient-to-br from-amber-50/80 to-white dark:from-amber-950/25 dark:to-zinc-900 px-3 py-2.5 min-w-[140px]">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-amber-700/80 dark:text-amber-300">
+                Operating
+              </p>
+              <Wallet className="w-3.5 h-3.5 text-amber-600 dark:text-amber-300 shrink-0" />
             </div>
-            <div className="mt-2.5 text-xs text-slate-500 dark:text-slate-400">
-              {operatingShare}% of total expenses
-            </div>
-          </CardContent>
-        </Card>
+            <p className="text-base sm:text-lg font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums leading-tight">
+              {loading ? "—" : formatAmount(kpis?.operatingExpenses || 0)}
+            </p>
+            <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
+              {operatingShare}% of total
+            </p>
+          </div>
 
-        <Card className="rounded-xl border border-blue-200/70 dark:border-blue-900/40 bg-gradient-to-br from-blue-50/80 to-white dark:from-blue-950/25 dark:to-zinc-900 shadow-xs">
-          <CardContent className="p-4">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-blue-700/80 dark:text-blue-300">
-                  Vendor Payments
-                </p>
-                <p className="text-2xl font-bold text-slate-900 dark:text-white mt-1.5 tabular-nums">
-                  {loading ? "—" : formatAmount(kpis?.vendorExpenses || 0)}
-                </p>
-              </div>
-              <div className="w-9 h-9 rounded-lg bg-blue-100 dark:bg-blue-900/40 flex items-center justify-center text-blue-600 dark:text-blue-300">
-                <Building2 className="w-5 h-5" />
-              </div>
+          <div className="rounded-xl border border-blue-200/70 dark:border-blue-900/40 bg-gradient-to-br from-blue-50/80 to-white dark:from-blue-950/25 dark:to-zinc-900 px-3 py-2.5 min-w-[148px]">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-blue-700/80 dark:text-blue-300">
+                Vendor Payments
+              </p>
+              <Building2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-300 shrink-0" />
             </div>
-            <div className="mt-2.5 text-xs text-slate-500 dark:text-slate-400">
-              {vendorShare}% of total expenses
-            </div>
-          </CardContent>
-        </Card>
+            <p className="text-base sm:text-lg font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums leading-tight">
+              {loading ? "—" : formatAmount(kpis?.vendorExpenses || 0)}
+            </p>
+            <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
+              {vendorShare}% of total
+            </p>
+          </div>
 
-        <Card className="rounded-xl border border-violet-200/70 dark:border-violet-900/40 bg-gradient-to-br from-violet-50/80 to-white dark:from-violet-950/25 dark:to-zinc-900 shadow-xs">
-          <CardContent className="p-4">
-            <div className="flex items-start justify-between">
-              <div className="min-w-0 pr-2">
-                <p className="text-xs font-semibold uppercase tracking-wider text-violet-700/80 dark:text-violet-300">
-                  Avg Expense / GL Total
-                </p>
-                <p className="text-2xl font-bold text-slate-900 dark:text-white mt-1.5 tabular-nums">
-                  {loading ? "—" : formatAmount(kpis?.averageExpense || 0)}
-                </p>
-              </div>
-              <div className="w-9 h-9 rounded-lg bg-violet-100 dark:bg-violet-900/40 flex items-center justify-center text-violet-600 dark:text-violet-300 shrink-0">
-                <Layers className="w-5 h-5" />
-              </div>
+          <div className="rounded-xl border border-violet-200/70 dark:border-violet-900/40 bg-gradient-to-br from-violet-50/80 to-white dark:from-violet-950/25 dark:to-zinc-900 px-3 py-2.5 min-w-[148px]">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-violet-700/80 dark:text-violet-300">
+                Avg / GL Total
+              </p>
+              <Layers className="w-3.5 h-3.5 text-violet-600 dark:text-violet-300 shrink-0" />
             </div>
-            <div className="mt-2.5 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 gap-2">
-              <span className="truncate">
-                Top: {kpis?.topCategory?.name || "—"}
-              </span>
-              <span className="shrink-0 tabular-nums font-medium">
-                GL: {formatCompact(kpis?.glTotalExpense || 0)}
-              </span>
-            </div>
-          </CardContent>
-        </Card>
+            <p className="text-base sm:text-lg font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums leading-tight">
+              {loading ? "—" : formatAmount(kpis?.averageExpense || 0)}
+            </p>
+            <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
+              GL: {formatCompact(kpis?.glTotalExpense || 0)}
+            </p>
+          </div>
+        </div>
       </div>
+
+      {/* Filters, Refresh & Export — single row without border */}
+      <div className="flex flex-wrap xl:flex-nowrap items-center gap-2">
+        <div className="relative flex-1 min-w-[180px]">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
+          <Input
+            placeholder="Search category, vendor, reference, description..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="pl-9 h-9 text-xs sm:text-sm rounded-lg bg-white dark:bg-zinc-900"
+          />
+        </div>
+
+        <Select value={period} onValueChange={(v) => setPeriod(v as PeriodOption)}>
+          <SelectTrigger className="w-[140px] h-9 text-xs bg-white dark:bg-zinc-900 shrink-0">
+            <Calendar className="w-3.5 h-3.5 mr-1 text-slate-400" />
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Time</SelectItem>
+            <SelectItem value="month">This Month</SelectItem>
+            <SelectItem value="last3month">Last 3 Months</SelectItem>
+            <SelectItem value="last6month">Last 6 Months</SelectItem>
+            <SelectItem value="last12month">Last 12 Months</SelectItem>
+            <SelectItem value="financialyear">Financial Year</SelectItem>
+            <SelectItem value="custom">Custom Range</SelectItem>
+          </SelectContent>
+        </Select>
+
+        {period === "custom" && (
+          <>
+            <Input
+              type="date"
+              value={customStartDate}
+              onChange={(e) => setCustomStartDate(e.target.value)}
+              className="w-[132px] h-9 text-xs bg-white dark:bg-zinc-900 shrink-0"
+            />
+            <Input
+              type="date"
+              value={customEndDate}
+              onChange={(e) => setCustomEndDate(e.target.value)}
+              className="w-[132px] h-9 text-xs bg-white dark:bg-zinc-900 shrink-0"
+            />
+          </>
+        )}
+
+        <Select value={scope} onValueChange={(v) => setScope(v as ScopeOption)}>
+          <SelectTrigger className="w-[140px] h-9 text-xs bg-white dark:bg-zinc-900 shrink-0">
+            <SelectValue placeholder="Expense Type" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Expenses</SelectItem>
+            <SelectItem value="operating">Operating / Direct</SelectItem>
+            <SelectItem value="vendor">Vendor Payments</SelectItem>
+          </SelectContent>
+        </Select>
+
+        <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+          <SelectTrigger className="w-[140px] h-9 text-xs bg-white dark:bg-zinc-900 shrink-0">
+            <SelectValue placeholder="Category" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Categories</SelectItem>
+            {(data?.filterOptions.categories || []).map((cat) => (
+              <SelectItem key={cat} value={cat}>
+                {cat}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <Select value={modeFilter} onValueChange={setModeFilter}>
+          <SelectTrigger className="w-[125px] h-9 text-xs bg-white dark:bg-zinc-900 shrink-0">
+            <SelectValue placeholder="Payment Mode" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Modes</SelectItem>
+            {(data?.filterOptions.modes || []).map((mode) => (
+              <SelectItem key={mode} value={mode}>
+                {formatModeLabel(mode)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        {hasActiveFilters && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={resetFilters}
+            className="h-9 text-xs gap-1 text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0 px-2"
+          >
+            <X className="w-3.5 h-3.5" />
+            Reset
+          </Button>
+        )}
+
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={fetchReport}
+          disabled={loading}
+          title="Refresh"
+          className="h-9 w-9 p-0 justify-center shrink-0 cursor-pointer"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+        </Button>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button className="h-9 w-[100px] justify-between bg-white text-gray-800 hover:bg-gray-100 border border-gray-300 dark:bg-gray-800 dark:text-gray-200 dark:border-gray-600 dark:hover:bg-gray-700 text-xs font-semibold shrink-0">
+              Export
+              <Upload className="ml-1.5 h-3.5 w-3.5" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-[120px]">
+            <DropdownMenuItem onClick={handleExportExcel} className="flex items-center gap-2 text-xs">
+              <Table className="w-3.5 h-3.5" />
+              Excel
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={handleExportPrint} className="flex items-center gap-2 text-xs">
+              <Printer className="w-3.5 h-3.5" />
+              Print
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={handleExportPDF}
+              disabled={isGeneratingPDF}
+              className="flex items-center gap-2 text-xs"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              {isGeneratingPDF ? "Generating..." : "PDF"}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+
+      {error && (
+        <Card className="border-red-200 dark:border-red-900 bg-red-50/70 dark:bg-red-950/20">
+          <CardContent className="p-4 text-sm text-red-700 dark:text-red-300">{error}</CardContent>
+        </Card>
+      )}
 
       {/* Charts Row 1: Monthly Trend + Category Donut */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
@@ -797,7 +1287,7 @@ export default function ExpensesDetailReportPage() {
             ) : (
               <div className="h-[290px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart data={data?.monthlyTrend || []} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+                  <ComposedChart data={data?.monthlyTrend || []} margin={{ top: 24, right: 16, left: 0, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" className="dark:opacity-20" />
                     <XAxis dataKey="month" tick={{ fontSize: 11 }} />
                     <YAxis tickFormatter={formatCompact} tick={{ fontSize: 11 }} width={52} />
@@ -831,7 +1321,15 @@ export default function ExpensesDetailReportPage() {
                       stroke="#e11d48"
                       strokeWidth={2}
                       dot={{ r: 3 }}
-                    />
+                    >
+                      <LabelList
+                        dataKey="total"
+                        position="top"
+                        offset={8}
+                        formatter={(v: any) => formatCompact(Number(v || 0))}
+                        style={{ fontSize: 11, fontWeight: 700, fill: "#be123c" }}
+                      />
+                    </Line>
                   </ComposedChart>
                 </ResponsiveContainer>
               </div>
@@ -860,7 +1358,7 @@ export default function ExpensesDetailReportPage() {
               </div>
             ) : (
               <div className="flex flex-col h-[290px]">
-                <div className="h-[185px] w-full">
+                <div className="h-[190px] w-full relative">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
@@ -869,9 +1367,13 @@ export default function ExpensesDetailReportPage() {
                         nameKey="name"
                         cx="50%"
                         cy="50%"
-                        innerRadius={48}
+                        innerRadius={50}
                         outerRadius={78}
                         paddingAngle={2}
+                        label={({ percent }: any) =>
+                          percent >= 0.06 ? `${Math.round(percent * 100)}%` : ""
+                        }
+                        labelLine={false}
                       >
                         {pieData.map((entry, idx) => (
                           <Cell key={entry.name} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
@@ -890,10 +1392,18 @@ export default function ExpensesDetailReportPage() {
                       />
                     </PieChart>
                   </ResponsiveContainer>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                    <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">
+                      Total
+                    </span>
+                    <span className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">
+                      {formatCompact(kpis?.totalExpenses || 0)}
+                    </span>
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 overflow-y-auto pt-1 text-[11px]">
+                <div className="space-y-1.5 overflow-y-auto pt-1.5 text-[11px]">
                   {pieData.map((item, idx) => (
-                    <div key={item.name} className="flex items-center justify-between gap-1.5 min-w-0">
+                    <div key={item.name} className="flex items-center justify-between gap-2 min-w-0">
                       <span className="flex items-center gap-1.5 min-w-0">
                         <span
                           className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -902,7 +1412,8 @@ export default function ExpensesDetailReportPage() {
                         <span className="truncate text-slate-700 dark:text-slate-300">{item.name}</span>
                       </span>
                       <span className="font-semibold text-slate-900 dark:text-white shrink-0 tabular-nums">
-                        {item.sharePct}%
+                        {formatAmount(item.amount)}{" "}
+                        <span className="text-slate-400 font-medium">({item.sharePct}%)</span>
                       </span>
                     </div>
                   ))}
@@ -940,7 +1451,7 @@ export default function ExpensesDetailReportPage() {
                   <BarChart
                     data={topCategoriesBar}
                     layout="vertical"
-                    margin={{ top: 4, right: 16, left: 4, bottom: 4 }}
+                    margin={{ top: 4, right: 56, left: 4, bottom: 4 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" className="dark:opacity-20" />
                     <XAxis type="number" tickFormatter={formatCompact} tick={{ fontSize: 10 }} />
@@ -955,7 +1466,14 @@ export default function ExpensesDetailReportPage() {
                       formatter={(value: any) => [formatAmount(Number(value || 0)), "Amount"]}
                       contentStyle={{ borderRadius: "10px", fontSize: "12px" }}
                     />
-                    <Bar dataKey="amount" fill="#10b981" radius={[0, 4, 4, 0]} />
+                    <Bar dataKey="amount" fill="#10b981" radius={[0, 4, 4, 0]}>
+                      <LabelList
+                        dataKey="amount"
+                        position="right"
+                        formatter={(v: any) => formatCompact(Number(v || 0))}
+                        style={{ fontSize: 10, fontWeight: 700, fill: "#047857" }}
+                      />
+                    </Bar>
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -990,7 +1508,7 @@ export default function ExpensesDetailReportPage() {
                       ...m,
                       label: formatModeLabel(m.mode),
                     }))}
-                    margin={{ top: 8, right: 12, left: 0, bottom: 8 }}
+                    margin={{ top: 22, right: 12, left: 0, bottom: 8 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" className="dark:opacity-20" />
                     <XAxis dataKey="label" tick={{ fontSize: 10 }} />
@@ -1002,7 +1520,14 @@ export default function ExpensesDetailReportPage() {
                       ]}
                       contentStyle={{ borderRadius: "10px", fontSize: "12px" }}
                     />
-                    <Bar dataKey="amount" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="amount" fill="#8b5cf6" radius={[4, 4, 0, 0]}>
+                      <LabelList
+                        dataKey="amount"
+                        position="top"
+                        formatter={(v: any) => formatCompact(Number(v || 0))}
+                        style={{ fontSize: 10, fontWeight: 700, fill: "#6d28d9" }}
+                      />
+                    </Bar>
                   </BarChart>
                 </ResponsiveContainer>
               </div>

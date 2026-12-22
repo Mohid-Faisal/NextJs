@@ -28,6 +28,8 @@ export type PrintReportOptions = {
   rightAlignColumns?: number[];
   summaryItems?: Array<{ label: string; value: string | number }>;
   footerRow?: Array<string | number>;
+  extraBodyHTML?: string;
+  landscape?: boolean;
 };
 
 export async function printReport({
@@ -37,6 +39,8 @@ export async function printReport({
   rightAlignColumns = [],
   summaryItems = [],
   footerRow,
+  extraBodyHTML = "",
+  landscape = false,
 }: PrintReportOptions): Promise<void> {
   // Open synchronously inside the click handler so browsers do not block it as a popup.
   const printWindow = window.open("", "_blank");
@@ -170,8 +174,8 @@ export async function printReport({
       .amount-cell { text-align: right; white-space: nowrap; }
       @media print {
         @page {
-          margin: 0.5in 0.25in;
-          size: A4;
+          margin: 0.4in 0.25in;
+          size: ${landscape ? "A4 landscape" : "A4"};
         }
       }
     </style>
@@ -187,6 +191,7 @@ export async function printReport({
       </div>
     </div>
     ${summaryHTML}
+    ${extraBodyHTML}
     <table>
       <thead>
         <tr>
