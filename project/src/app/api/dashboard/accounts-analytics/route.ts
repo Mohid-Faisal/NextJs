@@ -330,7 +330,7 @@ export async function GET(request: NextRequest) {
         to: to.toISOString(),
       },
       monthlyAccountsData,
-      expenseBreakdown: expenseBreakdown.slice(0, 7),
+      expenseBreakdown,
       totalExpenses,
     });
   } catch (error) {

@@ -273,13 +273,15 @@ const DashboardPage = () => {
   const [accountsAnalyticsLoading, setAccountsAnalyticsLoading] = useState(false);
 
   const EXPENSE_COLORS = [
-    "#0057FF",
-    "#0EA5E9",
-    "#10B981",
-    "#F59E0B",
-    "#8B5CF6",
-    "#F43F5E",
-    "#64748B",
+    "#2563eb",
+    "#f97316",
+    "#10b981",
+    "#8b5cf6",
+    "#ef4444",
+    "#06b6d4",
+    "#f59e0b",
+    "#ec4899",
+    "#64748b",
   ];
 
   const formatCompactAmount = (value: number) => {
@@ -776,14 +778,23 @@ const DashboardPage = () => {
               transition={{ duration: 0.5, delay: 0.2 }}
               className="xl:col-span-1 bg-white dark:bg-slate-800/90 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-lg p-3.5 sm:p-4 flex flex-col"
             >
-              <div className="mb-1.5">
-                <h3 className="text-base font-semibold text-gray-800 dark:text-white flex items-center gap-1.5">
-                  <PieChartIcon className="w-4 h-4 text-[#0057FF]" />
-                  Expense Breakdown
-                </h3>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Top operating expense accounts
-                </p>
+              <div className="mb-1.5 flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-semibold text-gray-800 dark:text-white flex items-center gap-1.5">
+                    <PieChartIcon className="w-4 h-4 text-rose-600" />
+                    Expense Breakdown
+                  </h3>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    Top operating expense accounts
+                  </p>
+                </div>
+                <Link
+                  href="/dashboard/accounts/expenses"
+                  className="inline-flex items-center gap-0.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline shrink-0 mt-0.5"
+                >
+                  View all
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </Link>
               </div>
 
               {accountsAnalyticsLoading ? (
@@ -796,7 +807,7 @@ const DashboardPage = () => {
                 </div>
               ) : (
                 <div className="flex-1 flex flex-col justify-between gap-2">
-                  <div className="h-[195px] w-full">
+                  <div className="h-[195px] w-full relative">
                     <ResponsiveContainer width="100%" height="100%">
                       <DirectPieChart>
                         <DirectPie
@@ -806,9 +817,15 @@ const DashboardPage = () => {
                           }))}
                           dataKey="amount"
                           nameKey="name"
-                          innerRadius={52}
-                          outerRadius={82}
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={50}
+                          outerRadius={78}
                           paddingAngle={2}
+                          label={({ percent }: any) =>
+                            percent >= 0.06 ? `${Math.round(percent * 100)}%` : ""
+                          }
+                          labelLine={false}
                         >
                           {accountsAnalytics.expenseBreakdown.map((_, idx) => (
                             <DirectCell
@@ -818,25 +835,49 @@ const DashboardPage = () => {
                           ))}
                         </DirectPie>
                         <Tooltip
-                          formatter={(value: any) =>
-                            `${data.currency} ${Number(value).toLocaleString()}`
-                          }
+                          formatter={(value: any, _name: any, item: any) => {
+                            const amt = Number(value || 0);
+                            const pct =
+                              accountsAnalytics.totalExpenses > 0
+                                ? Math.round((amt / accountsAnalytics.totalExpenses) * 10000) / 100
+                                : 0;
+                            return [
+                              `${amt.toLocaleString("en-US", {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })} (${pct}%)`,
+                              item?.payload?.name || "Account",
+                            ];
+                          }}
+                          contentStyle={{
+                            borderRadius: "10px",
+                            border: "1px solid #e2e8f0",
+                            fontSize: "12px",
+                          }}
                         />
                       </DirectPieChart>
                     </ResponsiveContainer>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                      <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">
+                        Total
+                      </span>
+                      <span className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">
+                        {formatCompactAmount(accountsAnalytics.totalExpenses)}
+                      </span>
+                    </div>
                   </div>
-                  <div className="space-y-1.5">
-                    {accountsAnalytics.expenseBreakdown.slice(0, 5).map((item, idx) => {
+                  <div className="space-y-1.5 max-h-[168px] overflow-y-auto pr-0.5">
+                    {accountsAnalytics.expenseBreakdown.map((item, idx) => {
                       const pct =
                         accountsAnalytics.totalExpenses > 0
-                          ? (item.amount / accountsAnalytics.totalExpenses) * 100
+                          ? Math.round((item.amount / accountsAnalytics.totalExpenses) * 10000) / 100
                           : 0;
                       return (
                         <div
                           key={item.name}
-                          className="flex items-center justify-between gap-2 text-xs"
+                          className="flex items-center justify-between gap-2 text-[11px]"
                         >
-                          <span className="flex items-center gap-2 truncate text-gray-700 dark:text-gray-200 font-medium">
+                          <span className="flex items-center gap-1.5 min-w-0 text-slate-700 dark:text-slate-300">
                             <span
                               className="w-2.5 h-2.5 rounded-full shrink-0"
                               style={{
@@ -846,8 +887,12 @@ const DashboardPage = () => {
                             />
                             <span className="truncate">{item.name}</span>
                           </span>
-                          <span className="font-semibold text-gray-900 dark:text-white whitespace-nowrap">
-                            {formatCompactAmount(item.amount)} ({pct.toFixed(0)}%)
+                          <span className="font-semibold text-slate-900 dark:text-white whitespace-nowrap tabular-nums">
+                            {Number(item.amount || 0).toLocaleString("en-US", {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}{" "}
+                            <span className="text-slate-400 font-medium">({pct}%)</span>
                           </span>
                         </div>
                       );
