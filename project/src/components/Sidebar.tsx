@@ -629,7 +629,7 @@ const Sidebar = ({ isOpen }: { isOpen: boolean }) => {
                       shouldExpand ? "opacity-100" : "opacity-0 w-0 overflow-hidden"
                     }`}
                   >
-                    Finance
+                    Accounting &amp; Finance
                   </span>
                 </div>
                 {shouldExpand &&

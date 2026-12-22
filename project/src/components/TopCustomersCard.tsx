@@ -13,7 +13,6 @@ import {
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
-  Crown,
   X,
 } from "lucide-react";
 
@@ -190,7 +189,7 @@ function ShareDonut({
   );
 }
 
-const LIMITS = [5, 10, 15, 25] as const;
+const LIMITS = [10, 15, 25] as const;
 
 export default function TopCustomersCard({
   customers,
@@ -359,7 +358,7 @@ export default function TopCustomersCard({
       className="bg-white dark:bg-slate-800 p-4 sm:p-5 rounded-2xl shadow-lg border border-gray-200/80 dark:border-gray-700/80"
     >
       {/* Header & Controls */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-700/70">
+      <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3 pb-4 mb-4 border-b border-slate-100 dark:border-slate-700/70">
         <div className="flex items-start gap-3">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white shadow-sm shrink-0">
             <TrendingUp className="w-5 h-5" />
@@ -380,6 +379,28 @@ export default function TopCustomersCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Search box */}
+          <div className="flex items-center relative w-full sm:w-48">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filter customer…"
+              className="w-full h-[34px] pl-8 pr-7 rounded-xl text-xs font-medium bg-slate-50 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-700/70 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                className="absolute right-2 p-0.5 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                aria-label="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
           {/* Metric switcher */}
           <div className="inline-flex items-center bg-slate-100 dark:bg-slate-900/60 p-1 rounded-xl border border-slate-200/60 dark:border-slate-700/60">
             {(Object.keys(METRIC_META) as MetricKey[]).map((key) => {
@@ -456,78 +477,6 @@ export default function TopCustomersCard({
         </div>
       </div>
 
-      {/* KPI Strip + Search */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 my-4">
-        <div className="rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/60 dark:border-slate-700/60 px-3 py-2.5">
-          <p className="text-[10px] uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400">
-            Total Revenue
-          </p>
-          <p
-            className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white mt-0.5 truncate"
-            title={formatExactMoney(grandTotals.totalRevenue, currency)}
-          >
-            {currency} {formatCompact(grandTotals.totalRevenue)}
-          </p>
-        </div>
-        <div className="rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/60 dark:border-slate-700/60 px-3 py-2.5">
-          <p className="text-[10px] uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400">
-            Total Shipments
-          </p>
-          <p className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white mt-0.5">
-            {grandTotals.totalShipments.toLocaleString()}
-          </p>
-        </div>
-        <div className="rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/60 dark:border-slate-700/60 px-3 py-2.5">
-          <p className="text-[10px] uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400">
-            Avg Order Value
-          </p>
-          <p
-            className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white mt-0.5 truncate"
-            title={formatExactMoney(grandTotals.weightedAov, currency)}
-          >
-            {currency} {formatCompact(grandTotals.weightedAov)}
-          </p>
-        </div>
-        <div className="rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/70 dark:border-amber-900/40 px-3 py-2.5">
-          <p className="text-[10px] uppercase tracking-wider font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1">
-            <Crown className="w-3 h-3" /> #1 Share
-          </p>
-          <p
-            className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white mt-0.5 truncate"
-            title={grandTotals.leader?.customer || ""}
-          >
-            {grandTotals.leaderShare.toFixed(1)}%
-            {grandTotals.leader ? (
-              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 ml-1">
-                · {grandTotals.leader.customer}
-              </span>
-            ) : null}
-          </p>
-        </div>
-
-        {/* Search box */}
-        <div className="col-span-2 lg:col-span-1 flex items-center relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter customer…"
-            className="w-full h-full min-h-[44px] pl-9 pr-8 rounded-xl text-xs font-medium bg-slate-50 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-700/70 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch("")}
-              className="absolute right-2.5 p-0.5 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-              aria-label="Clear search"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-      </div>
-
       {/* Empty State */}
       {displayed.length === 0 ? (
         <div className="py-14 text-center rounded-xl border border-dashed border-slate-200 dark:border-slate-700">
@@ -554,10 +503,10 @@ export default function TopCustomersCard({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.2 }}
-              className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start"
+              className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch"
             >
               {/* Ranked Horizontal Bars */}
-              <div className="xl:col-span-8 space-y-2 max-h-[500px] overflow-y-auto pr-1">
+              <div className="xl:col-span-8 space-y-2 max-h-[440px] xl:h-[440px] overflow-y-auto pr-1">
                 {displayed.map((c) => {
                   const rank = globalRankMap.get(c.customer) ?? 0;
                   const val = c[metric];
@@ -661,106 +610,110 @@ export default function TopCustomersCard({
 
               {/* Dynamic Customer Snapshot Panel */}
               {activeCustomer && (
-                <div className="xl:col-span-4 xl:sticky xl:top-4 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 bg-gradient-to-br from-slate-50 to-white dark:from-slate-900/70 dark:to-slate-800/80 p-4 shadow-sm">
-                  <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200/70 dark:border-slate-700/70">
-                    <span className="text-[10px] uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400">
-                      Customer Snapshot
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-200/70 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
-                      Rank #{globalRankMap.get(activeCustomer.customer) ?? "—"}
-                    </span>
-                  </div>
+                <div className="xl:col-span-4 xl:h-[440px] flex flex-col justify-between rounded-2xl border border-slate-200/80 dark:border-slate-700/80 bg-gradient-to-br from-slate-50 to-white dark:from-slate-900/70 dark:to-slate-800/80 p-4 shadow-sm">
+                  <div>
+                    <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200/70 dark:border-slate-700/70">
+                      <span className="text-[10px] uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400">
+                        Customer Snapshot
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-200/70 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+                        Rank #{globalRankMap.get(activeCustomer.customer) ?? "—"}
+                      </span>
+                    </div>
 
-                  <div className="flex items-center gap-3 mt-4">
-                    <ShareDonut
-                      percent={activeSharePct}
-                      strokeColor={activeMeta.ringStroke}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white leading-snug break-words">
-                        {activeCustomer.customer}
-                      </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                        {activeSharePct.toFixed(1)}% of total top-customer revenue
-                      </p>
-                      {activeDateInfo && (
-                        <span
-                          className={`inline-flex items-center gap-1 mt-1.5 text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                            activeDateInfo.isRecent
-                              ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400"
-                              : "bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300"
+                    <div className="flex items-center gap-3 mt-4">
+                      <ShareDonut
+                        percent={activeSharePct}
+                        strokeColor={activeMeta.ringStroke}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white leading-snug break-words">
+                          {activeCustomer.customer}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                          {activeSharePct.toFixed(1)}% of total top-customer revenue
+                        </p>
+                        {activeDateInfo && (
+                          <span
+                            className={`inline-flex items-center gap-1 mt-1.5 text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              activeDateInfo.isRecent
+                                ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400"
+                                : "bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300"
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                activeDateInfo.isRecent ? "bg-emerald-500" : "bg-slate-400"
+                              }`}
+                            />
+                            {activeDateInfo.relative}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5 mt-4">
+                      <div className="rounded-xl bg-white dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700/70 p-3">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Total Revenue
+                        </p>
+                        <p className="text-xs sm:text-sm font-extrabold text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums break-words">
+                          {formatExactMoney(activeCustomer.totalSpent, currency)}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-white dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700/70 p-3">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Shipments
+                        </p>
+                        <p className="text-xs sm:text-sm font-extrabold text-indigo-600 dark:text-indigo-400 mt-1 tabular-nums">
+                          {activeCustomer.shipments.toLocaleString()}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-white dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700/70 p-3">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Avg Order Value
+                        </p>
+                        <p className="text-xs sm:text-sm font-extrabold text-amber-600 dark:text-amber-400 mt-1 tabular-nums break-words">
+                          {formatExactMoney(activeCustomer.avgOrderValue, currency)}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-white dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700/70 p-3">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+                          <Wallet className="w-3 h-3" /> Balance
+                        </p>
+                        <p
+                          className={`text-xs sm:text-sm font-extrabold mt-1 tabular-nums break-words ${
+                            Math.abs(activeCustomer.currentBalance) < 0.01
+                              ? "text-emerald-600 dark:text-emerald-400"
+                              : activeCustomer.currentBalance < 0
+                              ? "text-rose-600 dark:text-rose-400"
+                              : "text-amber-600 dark:text-amber-400"
                           }`}
                         >
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              activeDateInfo.isRecent ? "bg-emerald-500" : "bg-slate-400"
-                            }`}
-                          />
-                          {activeDateInfo.relative}
+                          {Math.abs(activeCustomer.currentBalance) < 0.01
+                            ? "Settled"
+                            : formatExactMoney(activeCustomer.currentBalance, currency)}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    {activeDateInfo && (
+                      <div className="mt-3 pt-3 border-t border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between text-xs">
+                        <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                          <Calendar className="w-3.5 h-3.5" /> Last Shipment
                         </span>
-                      )}
-                    </div>
+                        <span className="font-bold text-slate-800 dark:text-slate-200">
+                          {activeDateInfo.formatted}
+                        </span>
+                      </div>
+                    )}
+
+                    <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-3 text-center">
+                      Hover or click any customer row to inspect details
+                    </p>
                   </div>
-
-                  <div className="grid grid-cols-2 gap-2.5 mt-4">
-                    <div className="rounded-xl bg-white dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700/70 p-3">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Total Revenue
-                      </p>
-                      <p className="text-xs sm:text-sm font-extrabold text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums break-words">
-                        {formatExactMoney(activeCustomer.totalSpent, currency)}
-                      </p>
-                    </div>
-                    <div className="rounded-xl bg-white dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700/70 p-3">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Shipments
-                      </p>
-                      <p className="text-xs sm:text-sm font-extrabold text-indigo-600 dark:text-indigo-400 mt-1 tabular-nums">
-                        {activeCustomer.shipments.toLocaleString()}
-                      </p>
-                    </div>
-                    <div className="rounded-xl bg-white dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700/70 p-3">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Avg Order Value
-                      </p>
-                      <p className="text-xs sm:text-sm font-extrabold text-amber-600 dark:text-amber-400 mt-1 tabular-nums break-words">
-                        {formatExactMoney(activeCustomer.avgOrderValue, currency)}
-                      </p>
-                    </div>
-                    <div className="rounded-xl bg-white dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700/70 p-3">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
-                        <Wallet className="w-3 h-3" /> Balance
-                      </p>
-                      <p
-                        className={`text-xs sm:text-sm font-extrabold mt-1 tabular-nums break-words ${
-                          Math.abs(activeCustomer.currentBalance) < 0.01
-                            ? "text-emerald-600 dark:text-emerald-400"
-                            : activeCustomer.currentBalance < 0
-                            ? "text-rose-600 dark:text-rose-400"
-                            : "text-amber-600 dark:text-amber-400"
-                        }`}
-                      >
-                        {Math.abs(activeCustomer.currentBalance) < 0.01
-                          ? "Settled"
-                          : formatExactMoney(activeCustomer.currentBalance, currency)}
-                      </p>
-                    </div>
-                  </div>
-
-                  {activeDateInfo && (
-                    <div className="mt-3 pt-3 border-t border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between text-xs">
-                      <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                        <Calendar className="w-3.5 h-3.5" /> Last Shipment
-                      </span>
-                      <span className="font-bold text-slate-800 dark:text-slate-200">
-                        {activeDateInfo.formatted}
-                      </span>
-                    </div>
-                  )}
-
-                  <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-3 text-center">
-                    Hover or click any customer row to inspect details
-                  </p>
                 </div>
               )}
             </motion.div>

@@ -246,7 +246,7 @@ const DashboardPage = () => {
   const currentYear = new Date().getFullYear();
 
   type AccountsRangeKey = "1m" | "3m" | "6m" | "1y" | "5y" | "custom";
-  const [accountsRange, setAccountsRange] = useState<AccountsRangeKey>("1y");
+  const [accountsRange, setAccountsRange] = useState<AccountsRangeKey>("1m");
   const [accountsChartTab, setAccountsChartTab] = useState<"ar_ap" | "pnl" | "cashflow">("ar_ap");
   const [customRangeFrom, setCustomRangeFrom] = useState("");
   const [customRangeTo, setCustomRangeTo] = useState("");
@@ -589,7 +589,7 @@ const DashboardPage = () => {
                       {format(parseISO(accountsAnalytics.range.to.slice(0, 10)), "MMM d, yyyy")}
                     </span>
                   ) : (
-                    <span>Last 12 Months</span>
+                    <span>Current Month</span>
                   )}
                 </div>
               </div>
