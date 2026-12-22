@@ -581,7 +581,7 @@ export default function RemoteAreaLookupContent({
                   key={carrier.key}
                   className={`rounded-xl border p-4 sm:p-5 bg-white dark:bg-slate-900 shadow-sm flex flex-col justify-between gap-3 ${
                     carrier.isRemote
-                      ? "border-amber-300 dark:border-amber-700/70"
+                      ? "border-amber-400 dark:border-amber-500 animate-remote-area-blink"
                       : "border-emerald-300 dark:border-emerald-700/70"
                   }`}
                 >
@@ -595,7 +595,7 @@ export default function RemoteAreaLookupContent({
                       />
                     </div>
                     {carrier.isRemote ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-900/50 px-2.5 py-1 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-900/50 px-2.5 py-1 text-[11px] font-bold text-amber-800 dark:text-amber-300 animate-pulse">
                         <AlertTriangle className="w-3.5 h-3.5" />
                         Remote Area
                       </span>

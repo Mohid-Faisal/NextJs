@@ -377,6 +377,40 @@ html.dark:has(.scrollbar-pretty) *::-webkit-scrollbar-corner,
   }
 }
 
+@keyframes remote-area-blink {
+  0%, 100% {
+    border-color: rgb(245 158 11);
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0), 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+    background-color: rgb(255 251 235 / 0.45);
+  }
+  50% {
+    border-color: rgb(217 119 6);
+    box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.35), 0 0 18px rgba(245, 158, 11, 0.3);
+    background-color: rgb(254 243 199 / 0.75);
+  }
+}
+
+@keyframes remote-area-blink-dark {
+  0%, 100% {
+    border-color: rgb(217 119 6 / 0.7);
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0), 0 1px 2px 0 rgba(0, 0, 0, 0.3);
+    background-color: rgb(15 23 42);
+  }
+  50% {
+    border-color: rgb(251 191 36);
+    box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.4), 0 0 20px rgba(245, 158, 11, 0.35);
+    background-color: rgb(120 53 15 / 0.35);
+  }
+}
+
+.animate-remote-area-blink {
+  animation: remote-area-blink 1.2s ease-in-out infinite;
+}
+
+.dark .animate-remote-area-blink {
+  animation: remote-area-blink-dark 1.2s ease-in-out infinite;
+}
+
 /* Keep Google Translate banner hidden when language translation is active */
 .goog-te-banner-frame.skiptranslate,
 iframe.goog-te-banner-frame,
