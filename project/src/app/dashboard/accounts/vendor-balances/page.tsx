@@ -32,6 +32,7 @@ import {
 import { useRouter } from "next/navigation";
 import { TablePagination, TablePageSize } from "@/components/TablePagination";
 import { printReport } from "@/lib/reportPrint";
+import { ReportBackButton } from "@/components/ReportBackButton";
 
 type Vendor = {
   id: number;
@@ -330,6 +331,7 @@ export default function VendorBalancesPage() {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-3.5 gap-3">
         <div>
           <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white flex items-center gap-3">
+            <ReportBackButton />
             <Briefcase className="w-8 sm:w-10 h-8 sm:h-10 text-blue-600" />
             Vendor Balances Report
           </h2>
