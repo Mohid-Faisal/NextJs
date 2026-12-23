@@ -50,6 +50,7 @@ const Sidebar = ({ isOpen }: { isOpen: boolean }) => {
   const searchParams = useSearchParams();
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
+  const [expiredTrialsCount, setExpiredTrialsCount] = useState(0);
   const { hasPermission, hasFeature } = usePermissions();
   const [isHovered, setIsHovered] = useState(false);
   const [shipmentOpen, setShipmentOpen] = useState(
@@ -132,6 +133,30 @@ const Sidebar = ({ isOpen }: { isOpen: boolean }) => {
     return () => {
       cancelled = true;
       window.removeEventListener("pending-approvals-updated", onUpdated);
+    };
+  }, [isSuperAdmin, pathname]);
+
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    let cancelled = false;
+    const loadAlerts = async () => {
+      try {
+        const res = await fetch("/api/saas/alerts");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled) {
+          setExpiredTrialsCount(Number(data.expiredTrialsCount) || 0);
+        }
+      } catch {
+        // ignore sidebar badge fetch errors
+      }
+    };
+    loadAlerts();
+    const onUpdated = () => loadAlerts();
+    window.addEventListener("saas-alerts-updated", onUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("saas-alerts-updated", onUpdated);
     };
   }, [isSuperAdmin, pathname]);
 
@@ -308,21 +333,34 @@ const Sidebar = ({ isOpen }: { isOpen: boolean }) => {
           {isSuperAdmin && (
             <Link
               href="/dashboard/saas/organizations"
-              className={`flex items-center gap-4 transition-all duration-200 text-sm font-medium rounded-lg px-3 py-2 ${
+              className={`relative flex items-center justify-between transition-all duration-200 text-sm font-medium rounded-lg px-3 py-2 ${
                 pathname.startsWith("/dashboard/saas") &&
                 !pathname.startsWith("/dashboard/saas/pending-approvals")
                   ? "bg-sidebar-primary text-sidebar-primary-foreground"
                   : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
               }`}
             >
-              <Crown className="w-5 h-5 shrink-0" />
-              <span
-                className={`whitespace-nowrap transition-all duration-200 ${
-                  shouldExpand ? "opacity-100" : "opacity-0 w-0 overflow-hidden"
-                }`}
-              >
-                SaaS Admin
-              </span>
+              <div className="flex items-center gap-4 min-w-0">
+                <Crown className="w-5 h-5 shrink-0" />
+                <span
+                  className={`whitespace-nowrap transition-all duration-200 ${
+                    shouldExpand ? "opacity-100" : "opacity-0 w-0 overflow-hidden"
+                  }`}
+                >
+                  SaaS Admin
+                </span>
+              </div>
+              {expiredTrialsCount > 0 && shouldExpand && (
+                <span
+                  title={`${expiredTrialsCount} expired trial${expiredTrialsCount === 1 ? "" : "s"}`}
+                  className="ml-2 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 text-[11px] font-bold rounded-full bg-rose-500 text-white shrink-0 animate-pulse"
+                >
+                  {expiredTrialsCount > 99 ? "99+" : expiredTrialsCount}
+                </span>
+              )}
+              {expiredTrialsCount > 0 && !shouldExpand && (
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+              )}
             </Link>
           )}
 

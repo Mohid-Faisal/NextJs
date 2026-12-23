@@ -27,6 +27,12 @@ import {
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
+import {
+  isDemoOrg,
+  isTrialOrg,
+  getEffectiveExpiry,
+  isTrialExpired,
+} from "@/lib/saas/trialStatus";
 
 type SubscriptionRecord = {
   id: number;
@@ -39,6 +45,7 @@ type SubscriptionRecord = {
   startDate: string;
   nextRenewal: string;
   isDemo?: boolean;
+  isExpired?: boolean;
 };
 
 type PlanOption = {
@@ -71,6 +78,15 @@ export default function SaasSubscriptionsPage() {
 
   useEffect(() => {
     setMounted(true);
+    const initialStatus = new URLSearchParams(window.location.search).get("status");
+    if (
+      initialStatus &&
+      ["all", "active", "trialing", "expired", "suspended", "canceled", "inactive", "demo"].includes(
+        initialStatus
+      )
+    ) {
+      setStatusFilter(initialStatus);
+    }
     getClientSession().then((user) => {
       setIsSuperAdmin(!!user && user.platformRole === "SUPER_ADMIN");
     });
@@ -82,25 +98,23 @@ export default function SaasSubscriptionsPage() {
       const res = await fetch("/api/saas/organizations");
       const data = await res.json();
       if (res.ok && data.organizations) {
+        const nowMs = Date.now();
         const mappedSubs = data.organizations.map((org: any) => {
-          const isDemo = org.id === 1 || org.slug === "pss-demo" || org.name?.toLowerCase().includes("demo");
+          const isDemo = isDemoOrg(org);
           const planPrice = isDemo ? 0 : (org.plan?.priceMonthlyUsd ?? 0);
-          const isTrialOrg =
-            org.status === "trial" ||
-            org.subscriptionStatus === "trialing" ||
-            org.plan?.name?.toLowerCase().includes("trial");
-          const trialRenewalDate = new Date(
+          const trialOrg = isTrialOrg(org);
+          const expired = isTrialExpired(org, nowMs);
+          const effectiveExpiry = getEffectiveExpiry(org);
+          const fallbackTrialDate = new Date(
             new Date(org.createdAt).getTime() + 7 * 24 * 60 * 60 * 1000
           ).toLocaleDateString();
           const nextRenewal = isDemo
             ? "Perpetual (Demo)"
-            : isTrialOrg
-              ? trialRenewalDate
-              : org.currentPeriodEnd
-                ? new Date(org.currentPeriodEnd).toLocaleDateString()
-                : org.trialEndsAt
-                  ? new Date(org.trialEndsAt).toLocaleDateString()
-                  : "N/A";
+            : effectiveExpiry
+              ? effectiveExpiry.toLocaleDateString()
+              : trialOrg
+                ? fallbackTrialDate
+                : "N/A";
 
           return {
             id: org.id,
@@ -108,11 +122,16 @@ export default function SaasSubscriptionsPage() {
             planCode: org.plan?.code || "",
             planName: isDemo ? "Demo (No Subscription)" : (org.plan?.name || "Free Trial"),
             planPrice,
-            status: isDemo ? "demo" : (org.subscriptionStatus || (org.status === "suspended" ? "suspended" : org.status === "trial" ? "trialing" : "inactive")),
+            status: isDemo
+              ? "demo"
+              : expired
+                ? "expired"
+                : (org.subscriptionStatus || (org.status === "suspended" ? "suspended" : org.status === "trial" ? "trialing" : "inactive")),
             orgStatus: org.status || "trial",
             startDate: new Date(org.createdAt).toLocaleDateString(),
             nextRenewal,
             isDemo,
+            isExpired: expired,
           };
         });
         setSubscriptions(mappedSubs);
@@ -178,6 +197,7 @@ export default function SaasSubscriptionsPage() {
         `Activated ${selectedSub.orgName} for ${monthsNum} month${monthsNum === 1 ? "" : "s"}`
       );
       setSelectedSub(null);
+      window.dispatchEvent(new Event("saas-alerts-updated"));
       await loadSubscriptions();
     } catch {
       toast.error("Failed to update subscription");
@@ -202,6 +222,7 @@ export default function SaasSubscriptionsPage() {
       }
       toast.success(`Updated ${selectedSub.orgName} status to ${selectedOrgStatus}`);
       setSelectedSub(null);
+      window.dispatchEvent(new Event("saas-alerts-updated"));
       await loadSubscriptions();
     } catch {
       toast.error("Failed to update organization status");
@@ -280,6 +301,7 @@ export default function SaasSubscriptionsPage() {
         return "secondary";
       case "demo":
         return "outline";
+      case "expired":
       case "suspended":
       case "canceled":
         return "destructive";
@@ -291,6 +313,7 @@ export default function SaasSubscriptionsPage() {
   const paidSubs = subscriptions.filter(s => s.status === "active" && !s.isDemo);
   const monthlyRecurrentRevenue = paidSubs.reduce((acc, s) => acc + s.planPrice, 0);
   const trialSubs = subscriptions.filter(s => s.status === "trialing" && !s.isDemo);
+  const expiredTrialSubs = subscriptions.filter(s => s.status === "expired" && !s.isDemo);
   const nonDemoSubs = subscriptions.filter(s => !s.isDemo);
   const demoSubs = subscriptions.filter(s => s.isDemo);
 
@@ -331,15 +354,24 @@ export default function SaasSubscriptionsPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className={expiredTrialSubs.length > 0 ? "border-rose-300 dark:border-rose-800/70" : ""}>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Trial Accounts</CardTitle>
-            <Clock className="h-4 w-4 text-muted-foreground" />
+            <Clock className={`h-4 w-4 ${expiredTrialSubs.length > 0 ? "text-rose-500" : "text-muted-foreground"}`} />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{trialSubs.length}</div>
-            <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
-              Currently in 7-day trials
+            <p className="text-xs text-muted-foreground mt-1 flex items-center gap-2">
+              <span>Active 7-day trials</span>
+              {expiredTrialSubs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter("expired")}
+                  className="font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                >
+                  ({expiredTrialSubs.length} expired)
+                </button>
+              )}
             </p>
           </CardContent>
         </Card>
@@ -381,6 +413,7 @@ export default function SaasSubscriptionsPage() {
                 <SelectItem value="all">All Statuses</SelectItem>
                 <SelectItem value="active">Active</SelectItem>
                 <SelectItem value="trialing">Trialing</SelectItem>
+                <SelectItem value="expired">Expired</SelectItem>
                 <SelectItem value="suspended">Suspended</SelectItem>
                 <SelectItem value="canceled">Canceled</SelectItem>
                 <SelectItem value="inactive">Inactive</SelectItem>
@@ -424,7 +457,16 @@ export default function SaasSubscriptionsPage() {
                 </TableRow>
               ) : (
                 paginatedSubscriptions.map((sub) => (
-                <TableRow key={sub.id} className={sub.isDemo ? "bg-slate-50/50 dark:bg-slate-900/20" : ""}>
+                <TableRow
+                  key={sub.id}
+                  className={
+                    sub.isDemo
+                      ? "bg-slate-50/50 dark:bg-slate-900/20"
+                      : sub.isExpired
+                        ? "bg-rose-50/50 dark:bg-rose-950/15"
+                        : ""
+                  }
+                >
                   <TableCell className="font-semibold">
                     <div className="flex items-center gap-2">
                       <span>{sub.orgName}</span>
@@ -458,6 +500,10 @@ export default function SaasSubscriptionsPage() {
                   <TableCell>
                     {sub.isDemo ? (
                       <span className="text-xs text-muted-foreground">Perpetual (No Renewal)</span>
+                    ) : sub.isExpired ? (
+                      <span className="text-xs font-semibold text-rose-600 dark:text-rose-400">
+                        Ended {sub.nextRenewal}
+                      </span>
                     ) : (
                       sub.nextRenewal
                     )}

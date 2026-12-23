@@ -26,6 +26,14 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
+import {
+  isDemoOrg,
+  isTrialOrg,
+  getEffectiveExpiry,
+  isTrialExpired,
+  isExpiringSoon,
+} from "@/lib/saas/trialStatus";
+
 type Organization = {
   id: number;
   name: string;
@@ -38,6 +46,7 @@ type Organization = {
   plan: { code: string; name: string } | null;
   subscriptionStatus: string | null;
   currentPeriodEnd: string | null;
+  trialEndsAt: string | null;
 };
 
 // Mock chart data matching the user's screenshot exactly
@@ -77,6 +86,7 @@ type DashboardStats = {
   gracePeriodCount: number;
   readOnlyCount: number;
   noSubCount: number;
+  expiredTrialsCount?: number;
   chartData: { name: string; revenue: number }[];
   transactions: {
     id: number;
@@ -137,6 +147,7 @@ export default function SaasOrganizationsPage() {
         prev.map((o) => (o.id === org.id ? { ...o, status: data.organization.status } : o))
       );
       toast.success(`${org.name} ${status === "suspended" ? "suspended" : "activated"}`);
+      window.dispatchEvent(new Event("saas-alerts-updated"));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Update failed");
     } finally {
@@ -174,6 +185,7 @@ export default function SaasOrganizationsPage() {
         )
       );
       toast.success(`${org.name} marked paid for ${months} month(s)`);
+      window.dispatchEvent(new Event("saas-alerts-updated"));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Mark paid failed");
     } finally {
@@ -198,20 +210,19 @@ export default function SaasOrganizationsPage() {
   }
 
   // Calculate dynamic stats (exclude internal demo accounts)
-  const isDemoOrg = (o: any) => o.id === 1 || o.slug === "pss-demo" || o.name?.toLowerCase().includes("demo");
-  const activeSubs = orgs.filter(o => !isDemoOrg(o) && (o.status === "active" || o.status === "trial")).length;
-  const noSubs = orgs.filter(o => !isDemoOrg(o) && !o.plan).length;
-  const suspendedCount = orgs.filter(o => !isDemoOrg(o) && o.status === "suspended").length;
+  const nowMs = Date.now();
+  const expiredTrialOrgs = orgs.filter((o) => isTrialExpired(o, nowMs));
+  const activeSubs = orgs.filter(
+    (o) =>
+      !isDemoOrg(o) &&
+      !isTrialExpired(o, nowMs) &&
+      (o.status === "active" || o.status === "trial")
+  ).length;
+  const noSubs = orgs.filter((o) => !isDemoOrg(o) && !o.plan).length;
+  const suspendedCount = orgs.filter((o) => !isDemoOrg(o) && o.status === "suspended").length;
 
-  // Calculate expiring subscriptions dynamically (next 7 days, excluding demo)
-  const expiringOrgs = orgs.filter((o) => {
-    if (isDemoOrg(o)) return false;
-    if (!o.currentPeriodEnd) return false;
-    const expiryTime = new Date(o.currentPeriodEnd).getTime();
-    const nowTime = Date.now();
-    const sevenDaysFromNow = nowTime + 7 * 24 * 60 * 60 * 1000;
-    return expiryTime > nowTime && expiryTime <= sevenDaysFromNow;
-  });
+  // Calculate expiring subscriptions & trials dynamically (next 7 days, excluding demo)
+  const expiringOrgs = orgs.filter((o) => isExpiringSoon(o, 7, nowMs));
 
   return (
     <div className="p-6 space-y-6 bg-slate-50/50 dark:bg-zinc-950/20 min-h-screen">
@@ -435,6 +446,67 @@ export default function SaasOrganizationsPage() {
         </CardContent>
       </Card>
 
+      {/* Expired Trials Alert Banner */}
+      {expiredTrialOrgs.length > 0 && (
+        <Card className="border-rose-300 dark:border-rose-800/80 bg-rose-50/70 dark:bg-rose-950/25 shadow-sm">
+          <CardHeader className="flex flex-row items-center justify-between pb-3 gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-full bg-rose-100 dark:bg-rose-900/50 flex items-center justify-center text-rose-600 dark:text-rose-400 shrink-0">
+                <AlertTriangle className="h-4 w-4 animate-pulse" />
+              </div>
+              <div>
+                <CardTitle className="text-base font-bold text-rose-900 dark:text-rose-200 flex items-center gap-2">
+                  Expired Trials
+                  <Badge variant="destructive" className="text-[11px] font-bold">
+                    {expiredTrialOrgs.length}
+                  </Badge>
+                </CardTitle>
+                <CardDescription className="text-xs text-rose-700/90 dark:text-rose-300/90">
+                  These organizations have reached the end of their free trial and are currently write-blocked.
+                </CardDescription>
+              </div>
+            </div>
+            <Link
+              href="/dashboard/saas/subscriptions?status=expired"
+              className="text-xs text-rose-700 dark:text-rose-300 hover:underline flex items-center gap-1 font-semibold shrink-0"
+            >
+              Manage Expired <ArrowRight className="h-3 w-3" />
+            </Link>
+          </CardHeader>
+          <CardContent className="space-y-2.5">
+            {expiredTrialOrgs.slice(0, 5).map((org) => {
+              const expiry = getEffectiveExpiry(org);
+              return (
+                <div
+                  key={org.id}
+                  className="flex items-center justify-between rounded-lg bg-white/80 dark:bg-slate-950/60 border border-rose-200/70 dark:border-rose-900/60 px-3 py-2"
+                >
+                  <div>
+                    <p className="font-semibold text-sm text-slate-900 dark:text-white">{org.name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      Plan: {org.plan?.name || "Free Trial"}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-xs font-bold text-rose-600 dark:text-rose-400">
+                      Trial Expired
+                    </span>
+                    <p className="text-[10px] text-muted-foreground">
+                      {expiry ? `Ended ${expiry.toLocaleDateString()}` : ""}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+            {expiredTrialOrgs.length > 5 && (
+              <p className="text-xs text-rose-700 dark:text-rose-300 font-medium text-right">
+                +{expiredTrialOrgs.length - 5} more expired trial{expiredTrialOrgs.length - 5 === 1 ? "" : "s"}
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
       {/* Bottom Side-by-Side Blocks */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         
@@ -451,20 +523,28 @@ export default function SaasOrganizationsPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             {expiringOrgs.length > 0 ? (
-              expiringOrgs.map((org) => (
-                <div key={org.id} className="flex items-center justify-between border-b pb-2 last:border-0 last:pb-0">
-                  <div>
-                    <p className="font-semibold text-sm">{org.name}</p>
-                    <p className="text-xs text-muted-foreground">Plan: {org.plan?.name || "N/A"}</p>
+              expiringOrgs.map((org) => {
+                const expiry = getEffectiveExpiry(org);
+                const trial = isTrialOrg(org);
+                return (
+                  <div key={org.id} className="flex items-center justify-between border-b pb-2 last:border-0 last:pb-0">
+                    <div>
+                      <p className="font-semibold text-sm">{org.name}</p>
+                      <p className="text-xs text-muted-foreground">
+                        Plan: {org.plan?.name || (trial ? "Free Trial" : "N/A")}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-sm font-bold text-amber-600">
+                        {trial ? "Trial Expiring" : "Expires Soon"}
+                      </span>
+                      <p className="text-[10px] text-muted-foreground">
+                        {expiry ? expiry.toLocaleDateString() : ""}
+                      </p>
+                    </div>
                   </div>
-                  <div className="text-right">
-                    <span className="text-sm font-bold text-amber-600">Expires Soon</span>
-                    <p className="text-[10px] text-muted-foreground">
-                      {org.currentPeriodEnd ? new Date(org.currentPeriodEnd).toLocaleDateString() : ""}
-                    </p>
-                  </div>
-                </div>
-              ))
+                );
+              })
             ) : (
               <div className="text-sm text-muted-foreground py-4 text-center">
                 No subscriptions or trials are expiring in the next 7 days.

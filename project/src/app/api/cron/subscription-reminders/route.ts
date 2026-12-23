@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email";
 import { requireCronSecret } from "@/lib/auth/cronAuth";
+import { isDemoOrg } from "@/lib/saas/trialStatus";
 
 export const dynamic = "force-dynamic";
 
@@ -156,10 +157,129 @@ export async function GET(request: NextRequest) {
       });
     }
 
+    // Query trials that expired within the last 24 hours and notify Super Admins
+    const now = new Date();
+    const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const newlyExpiredTrialSubs = await prisma.subscription.findMany({
+      where: {
+        organizationId: { not: 1 },
+        status: "trialing",
+        trialEndsAt: {
+          gte: yesterday,
+          lt: now,
+        },
+      },
+      include: {
+        organization: {
+          include: {
+            members: {
+              orderBy: { id: "asc" },
+              include: { user: { select: { name: true, email: true } } },
+            },
+          },
+        },
+        plan: true,
+      },
+    });
+
+    const filteredExpiredTrials = newlyExpiredTrialSubs.filter(
+      (sub) => !isDemoOrg(sub.organization)
+    );
+    const adminEmailsSent: string[] = [];
+
+    if (filteredExpiredTrials.length > 0) {
+      const superAdmins = await prisma.user.findMany({
+        where: {
+          platformRole: "SUPER_ADMIN",
+          isApproved: true,
+        },
+        select: { name: true, email: true },
+      });
+
+      const escapeHtml = (value: string) =>
+        value
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+
+      const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://psswwe.com";
+      const rowsHtml = filteredExpiredTrials
+        .map((sub) => {
+          const owner =
+            sub.organization.members.find((m) => m.role?.toUpperCase() === "OWNER") ??
+            sub.organization.members.find((m) => m.role?.toUpperCase() === "ADMIN") ??
+            sub.organization.members[0];
+          const endedLabel = sub.trialEndsAt
+            ? new Date(sub.trialEndsAt).toLocaleDateString("en-US", {
+                year: "numeric",
+                month: "short",
+                day: "numeric",
+              })
+            : "Recently";
+          return `
+            <tr>
+              <td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; font-weight: 600;">${escapeHtml(sub.organization.name)}</td>
+              <td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0;">${escapeHtml(owner?.user?.email || "—")}</td>
+              <td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0;">${escapeHtml(sub.plan?.name || "Free Trial")}</td>
+              <td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; color: #e11d48; font-weight: 600;">${escapeHtml(endedLabel)}</td>
+            </tr>
+          `;
+        })
+        .join("");
+
+      const adminHtml = `
+        <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; color: #333; line-height: 1.5; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+          <div style="background-color: #fff1f2; padding: 20px 24px; border-bottom: 1px solid #fecdd3;">
+            <h2 style="color: #be123c; margin: 0; font-size: 18px;">
+              ${filteredExpiredTrials.length} SaaS Trial${filteredExpiredTrials.length === 1 ? "" : "s"} Expired
+            </h2>
+          </div>
+          <div style="padding: 24px;">
+            <p style="margin-top: 0;">The following tenant trial${filteredExpiredTrials.length === 1 ? " has" : "s have"} expired in the last 24 hours. Write actions are automatically blocked until they upgrade or are extended.</p>
+            <table style="width: 100%; border-collapse: collapse; font-size: 13px; margin: 16px 0;">
+              <thead>
+                <tr style="background-color: #f8fafc; text-align: left;">
+                  <th style="padding: 8px 12px; border-bottom: 1px solid #cbd5e1;">Organization</th>
+                  <th style="padding: 8px 12px; border-bottom: 1px solid #cbd5e1;">Owner Email</th>
+                  <th style="padding: 8px 12px; border-bottom: 1px solid #cbd5e1;">Plan</th>
+                  <th style="padding: 8px 12px; border-bottom: 1px solid #cbd5e1;">Ended</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+            <div style="text-align: center; margin: 28px 0 8px;">
+              <a href="${appUrl}/dashboard/saas/subscriptions?status=expired"
+                 style="background-color: #e11d48; color: white; padding: 11px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">
+                Review Expired Trials
+              </a>
+            </div>
+          </div>
+        </div>
+      `;
+
+      for (const admin of superAdmins) {
+        if (!admin.email) continue;
+        try {
+          await sendEmail({
+            to: admin.email,
+            subject: `[SaaS Admin] ${filteredExpiredTrials.length} Trial${filteredExpiredTrials.length === 1 ? "" : "s"} Expired`,
+            html: adminHtml,
+          });
+          adminEmailsSent.push(admin.email);
+        } catch (mailErr) {
+          console.error(`Failed to notify super admin ${admin.email}:`, mailErr);
+        }
+      }
+    }
+
     return NextResponse.json({
       success: true,
       processedCount: subscriptions.length,
       results,
+      expiredTrialsNotifiedCount: filteredExpiredTrials.length,
+      adminEmailsSent,
       timestamp: new Date().toISOString()
     });
   } catch (error) {

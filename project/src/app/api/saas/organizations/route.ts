@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSuperAdmin } from "@/lib/auth/requireSuperAdmin";
+import { isDemoOrg, isTrialExpired } from "@/lib/saas/trialStatus";
 
 /**
  * GET /api/saas/organizations
@@ -161,19 +162,26 @@ export async function GET(req: NextRequest) {
       createdAt: p.createdAt.toISOString(),
     }));
 
+    const nowMs = now.getTime();
+    const expiredTrialsCount = data.filter((org) => isTrialExpired(org, nowMs)).length;
+
     const activeSubsCount = data.filter(
-      (org) => org.status === "active" || org.status === "trial"
+      (org) =>
+        !isDemoOrg(org) &&
+        !isTrialExpired(org, nowMs) &&
+        (org.status === "active" || org.status === "trial")
     ).length;
 
     const gracePeriodCount = data.filter(
       (org) =>
-        org.subscriptionStatus?.toLowerCase() === "grace" ||
-        org.subscriptionStatus?.toLowerCase() === "past_due" ||
-        org.subscriptionStatus?.toLowerCase() === "grace_period"
+        !isDemoOrg(org) &&
+        (org.subscriptionStatus?.toLowerCase() === "grace" ||
+          org.subscriptionStatus?.toLowerCase() === "past_due" ||
+          org.subscriptionStatus?.toLowerCase() === "grace_period")
     ).length;
 
-    const noSubCount = data.filter((org) => !org.plan).length;
-    const readOnlyCount = data.filter((org) => org.status === "suspended").length;
+    const noSubCount = data.filter((org) => !isDemoOrg(org) && !org.plan).length;
+    const readOnlyCount = data.filter((org) => !isDemoOrg(org) && org.status === "suspended").length;
 
     const allPaymentProofs = await prisma.paymentProof.findMany({
       include: {
@@ -197,6 +205,7 @@ export async function GET(req: NextRequest) {
       gracePeriodCount,
       readOnlyCount,
       noSubCount,
+      expiredTrialsCount,
       chartData,
       transactions,
     };
