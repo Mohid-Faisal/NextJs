@@ -70,8 +70,8 @@ export async function getOrgPlan(organizationId: number): Promise<OrgPlan | null
     },
   });
 
-  const sub = org?.subscription;
-  if (!sub?.plan) return null;
+  if (!org?.subscription?.plan) return null;
+  const sub = org.subscription;
 
   const effectiveExpiry = getEffectiveExpiry({
     id: org.id,
