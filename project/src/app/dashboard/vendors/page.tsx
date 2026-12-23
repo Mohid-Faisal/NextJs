@@ -13,7 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
-import { Plus, Eye, EllipsisVertical, Search, ArrowUpDown, ArrowUp, ArrowDown, Printer, FileText, Table, Upload, Check, Briefcase, Download, RefreshCw } from "lucide-react";
+import { PlusCircle, Eye, EllipsisVertical, Search, ArrowUpDown, ArrowUp, ArrowDown, Printer, FileText, Table, Upload, Check, Briefcase, Download, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import {Country as country}  from "country-state-city";
 import { useRouter } from "next/navigation";
@@ -485,11 +485,11 @@ export default function VendorsPage() {
             </DropdownMenuContent>
           </DropdownMenu>
 
-          {/* Add Vendor button */}
+          {/* Add New button */}
           <Button asChild size="sm" className="h-9 bg-blue-500 hover:bg-blue-600 text-white flex items-center gap-1.5 text-xs font-semibold px-3 rounded-lg shadow-sm shrink-0">
             <Link href="/dashboard/vendors/add-vendors">
-              <Plus className="w-4 h-4" />
-              <span>Add Vendor</span>
+              <PlusCircle className="w-4 h-4" />
+              <span>Add New</span>
             </Link>
           </Button>
         </div>

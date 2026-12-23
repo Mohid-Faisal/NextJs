@@ -13,7 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Plus, EllipsisVertical, Eye, Search, ArrowUpDown, ArrowUp, ArrowDown, Printer, FileText, Table, Upload, Check, User, Download, RefreshCw, Send } from "lucide-react";
+import { PlusCircle, EllipsisVertical, Eye, Search, ArrowUpDown, ArrowUp, ArrowDown, Printer, FileText, Table, Upload, Check, User, Download, RefreshCw, Send } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Country as country } from "country-state-city";
@@ -516,11 +516,11 @@ export default function RecipientsPage() {
             </DropdownMenuContent>
           </DropdownMenu>
 
-          {/* Add Recipient button */}
+          {/* Add New button */}
           <Button asChild size="sm" className="h-9 bg-blue-500 hover:bg-blue-600 text-white flex items-center gap-1.5 text-xs font-semibold px-3 rounded-lg shadow-sm shrink-0">
             <Link href="/dashboard/recipients/add-recipients">
-              <Plus className="w-4 h-4" />
-              <span>Add Recipient</span>
+              <PlusCircle className="w-4 h-4" />
+              <span>Add New</span>
             </Link>
           </Button>
         </div>

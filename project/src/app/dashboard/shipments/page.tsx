@@ -31,7 +31,7 @@ import {
   Table,
   CheckCircle,
   Truck,
-  Plus,
+  PlusCircle,
   Upload,
   Check,
   Download,
@@ -1414,14 +1414,14 @@ export default function ShipmentsPage() {
             </div>
           )}
 
-          {/* Add Shipment Button */}
+          {/* Add New Button */}
           <Button
             onClick={() => router.push('/dashboard/add-shipment')}
             size="sm"
             className="h-9 bg-blue-500 text-white hover:bg-blue-600 border-blue-500 flex items-center gap-1.5 px-3 rounded-lg shadow-sm shrink-0"
           >
-            <Plus className="w-4 h-4" />
-            <span>Shipment</span>
+            <PlusCircle className="w-4 h-4" />
+            <span>Add New</span>
           </Button>
         </div>
       </div>

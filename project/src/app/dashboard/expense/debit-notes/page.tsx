@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   Table,
-  Plus,
+  PlusCircle,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
@@ -357,7 +357,7 @@ export default function DebitNotesPage() {
             size="sm"
             className="h-9 bg-blue-500 hover:bg-blue-600 text-white flex items-center gap-1.5 text-xs font-semibold px-3 rounded-lg shadow-sm shrink-0"
           >
-            <Plus className="w-4 h-4" /> <span>Add New</span>
+            <PlusCircle className="w-4 h-4" /> <span>Add New</span>
           </Button>
         </div>
       </div>

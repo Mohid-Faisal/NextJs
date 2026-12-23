@@ -24,7 +24,7 @@ import {
   DialogContent,
 } from "@/components/ui/dialog";
 import Link from "next/link";
-import { Table, Plus, Edit, Trash2, Search, Calendar, ArrowUp, ArrowDown, ArrowUpDown, Printer, FileText, Upload, Download, Coins, RefreshCw, Eye } from "lucide-react";
+import { Table, PlusCircle, Edit, Trash2, Search, Calendar, ArrowUp, ArrowDown, ArrowUpDown, Printer, FileText, Upload, Download, Coins, RefreshCw, Eye } from "lucide-react";
 import { toast } from "sonner";
 import DeleteDialog from "@/components/DeleteDialog";
 import { usePermissions } from "@/components/PermissionContext";
@@ -889,7 +889,7 @@ export default function PaymentsPage() {
           {/* Add Payment Button */}
           <Button asChild className="bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1.5 text-xs font-semibold px-3.5 h-9 rounded-lg shadow-sm shrink-0">
             <Link href="/dashboard/accounts/payments/add" className="flex items-center gap-1.5">
-              <Plus className="w-4 h-4" /> Transaction
+              <PlusCircle className="w-4 h-4" /> <span>Add New</span>
             </Link>
           </Button>
         </div>
