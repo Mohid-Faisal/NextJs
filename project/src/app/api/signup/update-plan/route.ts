@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { sendUserApprovalEmail } from "@/lib/email";
 import { defaultAccounts } from "@/lib/accounts/defaultAccounts";
 import { fetchExchangeRates } from "@/lib/currency";
+import { resolvePlanTrialDays } from "@/lib/saas/trialStatus";
 import {
   PLAN_SELECTION_COOKIE,
   clearPlanSelectionCookie,
@@ -103,9 +104,10 @@ export async function POST(request: NextRequest) {
     }
 
     const isTrial = plan.code === "trial";
+    const trialDays = resolvePlanTrialDays(plan, 7);
     const trialEndsAt = isTrial ? new Date() : null;
     if (trialEndsAt) {
-      trialEndsAt.setDate(trialEndsAt.getDate() + 7);
+      trialEndsAt.setDate(trialEndsAt.getDate() + trialDays);
     }
 
     // Upsert subscription for the organization

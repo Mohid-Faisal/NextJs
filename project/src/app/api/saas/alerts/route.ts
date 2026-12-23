@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSuperAdmin } from "@/lib/auth/requireSuperAdmin";
-import { isTrialExpired, isExpiringSoon } from "@/lib/saas/trialStatus";
+import { isTrialExpired, isExpiringSoon, resolvePlanTrialDays } from "@/lib/saas/trialStatus";
 
 export const dynamic = "force-dynamic";
 
@@ -22,12 +22,13 @@ export async function GET(req: NextRequest) {
         name: true,
         slug: true,
         status: true,
+        createdAt: true,
         subscription: {
           select: {
             status: true,
             trialEndsAt: true,
             currentPeriodEnd: true,
-            plan: { select: { code: true, name: true } },
+            plan: { select: { code: true, name: true, features: true } },
           },
         },
       },
@@ -43,10 +44,17 @@ export async function GET(req: NextRequest) {
         name: org.name,
         slug: org.slug,
         status: org.status,
+        createdAt: org.createdAt,
         subscriptionStatus: org.subscription?.status ?? null,
         trialEndsAt: org.subscription?.trialEndsAt ?? null,
         currentPeriodEnd: org.subscription?.currentPeriodEnd ?? null,
-        plan: org.subscription?.plan ?? null,
+        plan: org.subscription?.plan
+          ? {
+              code: org.subscription.plan.code,
+              name: org.subscription.plan.name,
+              trialDays: resolvePlanTrialDays(org.subscription.plan, 7),
+            }
+          : null,
       };
       if (isTrialExpired(normalized, nowMs)) {
         expiredTrialsCount++;

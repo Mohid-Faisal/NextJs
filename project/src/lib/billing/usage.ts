@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { getEffectiveExpiry } from "@/lib/saas/trialStatus";
 
 /**
  * The platform owner's own workspace (legacy PSS data) is never limited.
@@ -45,10 +46,16 @@ export async function getOrgPlan(organizationId: number): Promise<OrgPlan | null
   const org = await prisma.organization.findUnique({
     where: { id: organizationId },
     select: {
+      id: true,
+      name: true,
+      slug: true,
+      status: true,
+      createdAt: true,
       subscription: {
         select: {
           status: true,
           trialEndsAt: true,
+          currentPeriodEnd: true,
           plan: {
             select: {
               code: true,
@@ -66,6 +73,22 @@ export async function getOrgPlan(organizationId: number): Promise<OrgPlan | null
   const sub = org?.subscription;
   if (!sub?.plan) return null;
 
+  const effectiveExpiry = getEffectiveExpiry({
+    id: org.id,
+    name: org.name,
+    slug: org.slug,
+    status: org.status,
+    createdAt: org.createdAt,
+    subscriptionStatus: sub.status,
+    trialEndsAt: sub.trialEndsAt,
+    currentPeriodEnd: sub.currentPeriodEnd,
+    plan: {
+      code: sub.plan.code,
+      name: sub.plan.name,
+      features: sub.plan.features,
+    },
+  });
+
   return {
     code: sub.plan.code,
     name: sub.plan.name,
@@ -73,7 +96,7 @@ export async function getOrgPlan(organizationId: number): Promise<OrgPlan | null
     maxShipmentsPerMonth: sub.plan.maxShipmentsPerMonth,
     features: asFeatures(sub.plan.features),
     subscriptionStatus: sub.status,
-    trialEndsAt: sub.trialEndsAt,
+    trialEndsAt: sub.status === "trialing" ? (effectiveExpiry ?? sub.trialEndsAt) : sub.trialEndsAt,
   };
 }
 

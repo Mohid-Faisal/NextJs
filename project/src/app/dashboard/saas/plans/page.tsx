@@ -123,7 +123,7 @@ export default function SaasPlansPage() {
     setEditCurrency(features.currency ?? "PKR");
     setEditDescription(features.description ?? "");
     setEditFeaturesList(Array.isArray(features.featuresList) ? features.featuresList.join("\n") : "");
-    setEditTrialDays(String(features.trialDays ?? 14));
+    setEditTrialDays(String(features.trialDays ?? 7));
     setEditGracePeriodDays(String(features.gracePeriodDays ?? 7));
     setEditAccounts(features.accounts === true);
     setEditBulkUpload(features.bulkUpload === true);
@@ -332,7 +332,7 @@ export default function SaasPlansPage() {
         {plans.map((plan) => {
           const features = plan.features || {};
           const isActive = features.isActive !== false;
-          const trialDays = features.trialDays ?? 14;
+          const trialDays = features.trialDays ?? 7;
           const annualPrice = features.annualPrice ?? (plan.priceMonthlyUsd * 12 * 0.8);
           const subCount = plan._count?.subscriptions ?? 0;
 

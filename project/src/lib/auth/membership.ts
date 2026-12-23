@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { defaultAccounts } from "@/lib/accounts/defaultAccounts";
+import { resolvePlanTrialDays } from "@/lib/saas/trialStatus";
 
 function slugify(name: string): string {
   return name
@@ -98,9 +99,10 @@ export async function createOrganizationForSignup(
   if (!plan) throw new Error("No subscription plans configured");
 
   const isTrialPlan = plan.code === "trial";
+  const trialDays = resolvePlanTrialDays(plan, 7);
   const trialEndsAt = isTrialPlan ? new Date() : null;
   if (trialEndsAt) {
-    trialEndsAt.setDate(trialEndsAt.getDate() + 7);
+    trialEndsAt.setDate(trialEndsAt.getDate() + trialDays);
   }
 
   const org = await prisma.organization.create({

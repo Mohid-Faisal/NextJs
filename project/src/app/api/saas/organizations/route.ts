@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSuperAdmin } from "@/lib/auth/requireSuperAdmin";
-import { isDemoOrg, isTrialExpired } from "@/lib/saas/trialStatus";
+import { isDemoOrg, isTrialExpired, resolvePlanTrialDays } from "@/lib/saas/trialStatus";
 
 /**
  * GET /api/saas/organizations
@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
             status: true,
             currentPeriodEnd: true,
             trialEndsAt: true,
-            plan: { select: { code: true, name: true, priceMonthlyUsd: true } },
+            plan: { select: { code: true, name: true, priceMonthlyUsd: true, features: true } },
           },
         },
         paymentProofs: {
@@ -86,7 +86,12 @@ export async function GET(req: NextRequest) {
         memberEmails,
         shipmentCount: shipmentCountByOrg.get(org.id) ?? 0,
         plan: org.subscription?.plan
-          ? { code: org.subscription.plan.code, name: org.subscription.plan.name, priceMonthlyUsd: org.subscription.plan.priceMonthlyUsd }
+          ? {
+              code: org.subscription.plan.code,
+              name: org.subscription.plan.name,
+              priceMonthlyUsd: org.subscription.plan.priceMonthlyUsd,
+              trialDays: resolvePlanTrialDays(org.subscription.plan, 7),
+            }
           : null,
         subscriptionStatus: org.subscription?.status ?? null,
         currentPeriodEnd: org.subscription?.currentPeriodEnd ?? null,

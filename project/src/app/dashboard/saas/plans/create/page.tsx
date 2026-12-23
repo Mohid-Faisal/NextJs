@@ -30,7 +30,7 @@ export default function CreatePlanPage() {
   const [activeGeneral, setActiveGeneral] = useState(true);
 
   // Settings States
-  const [trialDays, setTrialDays] = useState("14");
+  const [trialDays, setTrialDays] = useState("7");
   const [gracePeriodDays, setGracePeriodDays] = useState("7");
   const [activeSettings, setActiveSettings] = useState(true);
 

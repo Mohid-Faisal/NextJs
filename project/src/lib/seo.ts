@@ -168,11 +168,11 @@ export const LANDING_FAQS: FaqItem[] = [
   {
     question: "Can we try Proxima Smart Solutions before choosing a paid plan?",
     answer:
-      "Yes. You can register a new courier workspace in minutes and start with a 14-day free trial—no credit card required upfront—or test the platform directly from the Live Demo on the sign-in page.",
+      "Yes. You can register a new courier workspace in minutes and start with a 7-day free trial—no credit card required upfront—or test the platform directly from the Live Demo on the sign-in page.",
   },
 ];
 
-export function getLandingFaqs(trialDays = 14): FaqItem[] {
+export function getLandingFaqs(trialDays = 7): FaqItem[] {
   return [
     ...LANDING_FAQS.slice(0, -1),
     {

@@ -3,6 +3,10 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 import { getClientSession } from "@/lib/clientSession";
 import { resolveRoleName, type RoleName } from "@/lib/auth/roles";
+import {
+  getEffectiveExpiry,
+  isTrialExpired as checkTrialExpired,
+} from "@/lib/saas/trialStatus";
 
 interface PermissionContextType {
   role: RoleName | null;
@@ -131,8 +135,25 @@ export const PermissionProvider = ({ children }: { children: React.ReactNode }) 
               const orgId = orgData.organization.id;
               const sub = orgData.organization.subscription;
               setCurrency(orgData.organization.currency || "PKR");
-              const isTrialActive = sub?.status === "trialing" && sub?.trialEndsAt && new Date(sub.trialEndsAt) > new Date();
-              setIsTrialExpired(false);
+              const normalizedOrg = {
+                id: orgId,
+                name: orgData.organization.name,
+                slug: orgData.organization.slug,
+                status: orgData.organization.status,
+                createdAt: orgData.organization.createdAt,
+                subscriptionStatus: sub?.status ?? null,
+                trialEndsAt: sub?.trialEndsAt ?? null,
+                plan: sub?.plan ?? null,
+              };
+              const effectiveExpiry = getEffectiveExpiry(normalizedOrg);
+              const isTrialActive =
+                sub?.status === "trialing" &&
+                effectiveExpiry !== null &&
+                effectiveExpiry.getTime() >= Date.now();
+              const trialEnded =
+                user.platformRole !== "SUPER_ADMIN" &&
+                checkTrialExpired(normalizedOrg);
+              setIsTrialExpired(trialEnded);
 
               if (orgId === 1 || isTrialActive) {
                 setPlanFeatures({

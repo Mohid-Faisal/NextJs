@@ -136,7 +136,7 @@ const FREE_TRIAL_FEATURES = [
 
 export function PricingSectionClient({
   plans,
-  trialDays = 14,
+  trialDays = 7,
   trialDescription,
   trialFeatures,
 }: {

@@ -145,7 +145,7 @@ const LayoutContent = ({ children }: { children: React.ReactNode }) => {
         </main>
       </div>
       {/* Global Trial Expired Modal overlay */}
-      {isTrialExpired && pathname !== "/dashboard/settings/billing" && (
+      {isTrialExpired && !pathname.startsWith("/dashboard/settings/billing") && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md">
           <motion.div 
             initial={{ scale: 0.95, opacity: 0 }}
@@ -155,17 +155,17 @@ const LayoutContent = ({ children }: { children: React.ReactNode }) => {
             <div className="w-16 h-16 rounded-2xl bg-indigo-50 dark:bg-indigo-950/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mb-6">
               <Sparkles className="w-8 h-8" />
             </div>
-            <h2 className="text-2xl font-black text-slate-900 dark:text-white leading-tight">
-              Free Trial Ended
+            <h2 className="text-2xl font-bold text-gray-800 dark:text-white leading-tight">
+              Your Free Trial Has Ended
             </h2>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mt-3 leading-relaxed">
-              Your free trial period has completed. To keep creating shipments and accessing the courier dashboard, please select a subscription plan.
+            <p className="text-sm text-slate-600 dark:text-slate-400 mt-3 leading-relaxed">
+              Your 7-day free trial has ended, and creating or editing records is paused. Your data is safely preserved — choose a plan to restore full access immediately.
             </p>
             <Button
               onClick={() => router.push("/dashboard/settings/billing")}
               className="mt-6 w-full py-6 rounded-xl font-bold bg-[#4F46E5] hover:bg-[#4338CA] text-white shadow-md shadow-indigo-500/10 cursor-pointer"
             >
-              Choose Plan & Upgrade
+              Choose Plan &amp; Upgrade
             </Button>
           </motion.div>
         </div>
