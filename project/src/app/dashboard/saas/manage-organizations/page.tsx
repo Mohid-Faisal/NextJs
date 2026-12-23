@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { 
   Building2, RefreshCw, ShieldAlert, DollarSign, 
   Trash2, Search, ArrowLeft, ShieldCheck, Lock,
-  Unlock, Check, HelpCircle
+  Unlock, Check, HelpCircle, MoreVertical
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -23,6 +23,13 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
 import { TablePagination, TablePageSize } from "@/components/TablePagination";
 
@@ -399,48 +406,60 @@ export default function SaasManageOrganizationsPage() {
                       <TableCell className="text-right font-semibold">{org.shipmentCount}</TableCell>
                       <TableCell className="text-muted-foreground font-medium">{new Date(org.createdAt).toLocaleDateString()}</TableCell>
                       <TableCell className="text-right">
-                        <div className="flex justify-end gap-1.5">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={pendingId === org.id}
-                            onClick={() => markPaid(org)}
-                            className="h-7 text-[10px] px-2 border-slate-200"
-                          >
-                            <DollarSign className="h-3.5 w-3.5 mr-1 text-emerald-500" />
-                            Mark paid
-                          </Button>
-                          {org.status === "suspended" ? (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
                             <Button
-                              size="sm"
-                              variant="outline"
+                              variant="ghost"
+                              size="icon"
                               disabled={pendingId === org.id}
-                              onClick={() => updateStatus(org, "active")}
-                              className="h-7 text-[10px] px-2 border-slate-200"
+                              aria-label={`Actions for ${org.name}`}
+                              className="h-8 w-8 rounded-full text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
                             >
-                              Activate
+                              {pendingId === org.id ? (
+                                <RefreshCw className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <MoreVertical className="h-4 w-4" />
+                              )}
                             </Button>
-                          ) : (
-                            <Button
-                              size="sm"
-                              variant="secondary"
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-40">
+                            <DropdownMenuItem
                               disabled={pendingId === org.id}
-                              onClick={() => updateStatus(org, "suspended")}
-                              className="h-7 text-[10px] px-2 border-slate-250 text-orange-600 dark:text-orange-400 bg-orange-50 dark:bg-orange-950/20"
+                              onClick={() => markPaid(org)}
+                              className="cursor-pointer gap-2 text-xs"
                             >
-                              Suspend
-                            </Button>
-                          )}
-                          <Button
-                            size="sm"
-                            variant="destructive"
-                            onClick={() => startDeleteOrg(org)}
-                            className="h-7 text-[10px] px-2 flex items-center gap-1"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            Delete
-                          </Button>
-                        </div>
+                              <DollarSign className="h-3.5 w-3.5 text-emerald-500" />
+                              Mark paid
+                            </DropdownMenuItem>
+                            {org.status === "suspended" ? (
+                              <DropdownMenuItem
+                                disabled={pendingId === org.id}
+                                onClick={() => updateStatus(org, "active")}
+                                className="cursor-pointer gap-2 text-xs"
+                              >
+                                <Unlock className="h-3.5 w-3.5 text-emerald-600" />
+                                Activate
+                              </DropdownMenuItem>
+                            ) : (
+                              <DropdownMenuItem
+                                disabled={pendingId === org.id}
+                                onClick={() => updateStatus(org, "suspended")}
+                                className="cursor-pointer gap-2 text-xs text-orange-600 focus:text-orange-600 dark:text-orange-400 dark:focus:text-orange-400"
+                              >
+                                <ShieldAlert className="h-3.5 w-3.5 text-orange-500" />
+                                Suspend
+                              </DropdownMenuItem>
+                            )}
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              onClick={() => startDeleteOrg(org)}
+                              className="cursor-pointer gap-2 text-xs text-destructive focus:text-destructive"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Delete
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </TableCell>
                     </TableRow>
                   );
