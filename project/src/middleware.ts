@@ -64,6 +64,7 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith("/marketplace") ||
     pathname === "/privacy" ||
     pathname === "/terms" ||
+    pathname === "/refund-policy" ||
     pathname === "/robots.txt" ||
     pathname === "/sitemap.xml" ||
     pathname === "/manifest.webmanifest" ||

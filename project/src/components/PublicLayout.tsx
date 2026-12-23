@@ -140,6 +140,14 @@ export default function PublicLayout({
                       Terms of service
                     </Link>
                   </li>
+                  <li>
+                    <Link
+                      href="/refund-policy"
+                      className="hover:text-[#0057FF] transition-colors duration-200"
+                    >
+                      Refund &amp; cancellation
+                    </Link>
+                  </li>
                 </ul>
               </div>
 
@@ -183,7 +191,7 @@ export default function PublicLayout({
                 © {new Date().getFullYear()} Proxima Smart Solutions (PSS). All
                 rights reserved.
               </p>
-              <div className="flex items-center gap-6">
+              <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
                 <Link
                   href="/privacy"
                   className="hover:text-[#0057FF] transition-colors duration-200"
@@ -195,6 +203,12 @@ export default function PublicLayout({
                   className="hover:text-[#0057FF] transition-colors duration-200"
                 >
                   Terms of service
+                </Link>
+                <Link
+                  href="/refund-policy"
+                  className="hover:text-[#0057FF] transition-colors duration-200"
+                >
+                  Refund policy
                 </Link>
               </div>
             </div>

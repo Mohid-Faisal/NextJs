@@ -1347,8 +1347,8 @@ export default function ReceiptPage() {
               <img src={org?.logoUrl || "/logo_final.png"} alt={`${org?.name || "PSS"} Logo`} style={{ maxHeight: '100%', maxWidth: '100%', objectFit: 'contain' }} />
             </div>
             <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-              <a href={org?.website ? (org.website.startsWith("http") ? org.website : `https://${org.website}`) : "https://www.psswwe.com"} target="_blank" rel="noopener noreferrer" style={{ fontSize: '14px', fontWeight: 600, color: '#111' }}>
-                {org?.website || "www.psswwe.com"}
+              <a href={org?.website ? (org.website.startsWith("http") ? org.website : `https://${org.website}`) : "https://psswwe.com"} target="_blank" rel="noopener noreferrer" style={{ fontSize: '14px', fontWeight: 600, color: '#111' }}>
+                {org?.website || "psswwe.com"}
               </a>
             </div>
             {packagingLabel && (

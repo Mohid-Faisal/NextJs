@@ -55,13 +55,25 @@ export default function TermsOfServicePage() {
 
         <section className="space-y-2">
           <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-            2. Trials, Billing &amp; Plan Limits
+            2. Trials, Billing, Online Payments &amp; Refunds
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
             New organizations may begin on a free trial before selecting a
-            monthly or annual subscription tier. Organizations remain
-            responsible for safeguarding credentials and maintaining accurate
-            tax, customs, and billing records entered into their workspace.
+            monthly or annual subscription tier billed in Pakistani Rupees
+            (PKR). Online credit and debit card payments (Visa, Mastercard, and
+            PayPak) are processed securely via Safepay, a State Bank of Pakistan
+            licensed payment service provider. Subscriptions are delivered
+            digitally as cloud software access. Cancellations and refund
+            requests are governed by our{" "}
+            <Link
+              href="/refund-policy"
+              className="text-blue-600 dark:text-blue-400 hover:underline font-medium"
+            >
+              Refund &amp; Cancellation Policy
+            </Link>
+            . Organizations remain responsible for safeguarding credentials and
+            maintaining accurate tax, customs, and billing records entered into
+            their workspace.
           </p>
         </section>
 
@@ -78,7 +90,18 @@ export default function TermsOfServicePage() {
 
         <section className="space-y-2">
           <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-            4. Contact
+            4. Country of Domicile &amp; Governing Law
+          </h2>
+          <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+            {SITE_CONFIG.fullBrand} is domiciled in and operates from Pakistan.
+            These Terms of Service and any disputes arising out of platform use
+            or subscription billing are governed by the laws of Pakistan.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+            5. Contact
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
             Questions about these terms may be directed to{" "}
@@ -88,8 +111,9 @@ export default function TermsOfServicePage() {
             >
               {SITE_CONFIG.email}
             </a>{" "}
-            at {SITE_CONFIG.address.streetAddress},{" "}
-            {SITE_CONFIG.address.addressLocality}, Pakistan.
+            or {SITE_CONFIG.phone} at {SITE_CONFIG.address.streetAddress},{" "}
+            {SITE_CONFIG.address.addressLocality}{" "}
+            {SITE_CONFIG.address.postalCode}, Pakistan.
           </p>
         </section>
 
@@ -99,6 +123,9 @@ export default function TermsOfServicePage() {
           </Link>
           <Link href="/privacy" className="text-blue-600 dark:text-blue-400 hover:underline">
             Privacy Policy
+          </Link>
+          <Link href="/refund-policy" className="text-blue-600 dark:text-blue-400 hover:underline">
+            Refund &amp; Cancellation Policy
           </Link>
           <Link href="/auth/signup" className="text-blue-600 dark:text-blue-400 hover:underline">
             Start Free Trial

@@ -73,8 +73,10 @@ export default function PrivacyPolicyPage() {
           <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
             We process operational data solely to deliver shipment tracking,
             rate calculation, invoicing, financial reporting, customer support,
-            and security monitoring. We do not sell tenant or recipient data to
-            third parties.
+            and security monitoring. Online card payments are processed through
+            Safepay (a PCI-DSS compliant payment service provider); we do not
+            store full credit or debit card numbers or CVV codes on our servers.
+            We do not sell tenant or recipient data to third parties.
           </p>
         </section>
 
@@ -97,6 +99,12 @@ export default function PrivacyPolicyPage() {
         <footer className="pt-6 border-t border-slate-100 dark:border-zinc-800 flex flex-wrap gap-4 text-sm font-medium">
           <Link href="/" className="text-blue-600 dark:text-blue-400 hover:underline">
             Back to Home
+          </Link>
+          <Link href="/terms" className="text-blue-600 dark:text-blue-400 hover:underline">
+            Terms of Service
+          </Link>
+          <Link href="/refund-policy" className="text-blue-600 dark:text-blue-400 hover:underline">
+            Refund &amp; Cancellation Policy
           </Link>
           <Link href="/tracking" className="text-blue-600 dark:text-blue-400 hover:underline">
             Track Shipment

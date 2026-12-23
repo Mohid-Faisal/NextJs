@@ -35,14 +35,13 @@ const nextConfig: NextConfig = {
       "style-src 'self' 'unsafe-inline' https://client.crisp.chat",
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
-      "connect-src 'self' https://client.crisp.chat wss://client.crisp.chat https://cdn.jsdelivr.net https://api.stripe.com",
-      "frame-src 'self' https://js.stripe.com https://maps.google.com https://www.google.com",
+      "connect-src 'self' https://client.crisp.chat wss://client.crisp.chat https://cdn.jsdelivr.net https://api.getsafepay.com https://sandbox.api.getsafepay.com",
+      "frame-src 'self' https://getsafepay.com https://sandbox.getsafepay.com https://sandbox.api.getsafepay.com https://maps.google.com https://www.google.com",
       "worker-src 'self' blob:",
       "object-src 'none'",
       "base-uri 'self'",
       "form-action 'self'",
       "frame-ancestors 'self'",
-      "upgrade-insecure-requests",
     ].join("; ");
 
     return [
