@@ -1022,7 +1022,7 @@ export default function ExpensesDetailReportPage() {
       {/* Header with KPI cards beside title */}
       <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-3">
         <div className="min-w-0">
-          <h2 className="text-2xl sm:text-3xl font-bold text-gray-800 dark:text-white flex items-center gap-2.5 whitespace-nowrap">
+          <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white flex items-center gap-2.5 whitespace-nowrap">
             <ReportBackButton />
             <Receipt className="w-7 sm:w-8 h-7 sm:h-8 text-rose-600 shrink-0" />
             Expenses Detail Report

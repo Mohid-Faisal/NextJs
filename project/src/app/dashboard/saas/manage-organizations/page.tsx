@@ -286,8 +286,8 @@ export default function SaasManageOrganizationsPage() {
             <Building2 className="h-5 w-5 text-rose-500" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Organizations</h1>
-            <p className="text-xs text-muted-foreground mt-0.5">
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white">Organizations</h1>
+            <p className="text-gray-600 dark:text-gray-400 mt-1">
               Review, mark paid, suspend, or delete tenant orgs and all their data.
             </p>
           </div>
@@ -314,7 +314,7 @@ export default function SaasManageOrganizationsPage() {
               placeholder="Search by name, slug, email, or plan..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-8 h-9 text-xs rounded-lg border-slate-200 dark:border-zinc-800"
+              className="pl-8 h-9 text-xs sm:text-sm rounded-lg border-slate-200 dark:border-zinc-800"
             />
           </div>
         </CardHeader>
@@ -322,7 +322,7 @@ export default function SaasManageOrganizationsPage() {
           <div className="overflow-x-auto border border-slate-100 dark:border-zinc-850 rounded-xl">
             <Table>
               <TableHeader>
-                <TableRow className="bg-slate-50/70 dark:bg-zinc-800/40 text-[11px] font-bold text-gray-500">
+                <TableRow className="bg-slate-50 dark:bg-zinc-950 border-b border-blue-100 dark:border-zinc-800 text-xs font-bold text-slate-600 dark:text-slate-300">
                   <TableHead className="py-3.5 font-bold">Name</TableHead>
                   <TableHead className="py-3.5 font-bold">Slug</TableHead>
                   <TableHead className="py-3.5 font-bold">Email</TableHead>
@@ -334,7 +334,7 @@ export default function SaasManageOrganizationsPage() {
                   <TableHead className="py-3.5 text-right font-bold">Actions</TableHead>
                 </TableRow>
               </TableHeader>
-              <TableBody className="text-xs">
+              <TableBody className="text-xs text-slate-700 dark:text-slate-200">
                 {loading ? (
                   <TableRow>
                     <TableCell colSpan={9} className="text-center text-muted-foreground py-10">

@@ -133,7 +133,7 @@ export default function TeamSettingsPage() {
     <div className="p-6 space-y-4 max-w-4xl">
       <div className="flex items-center gap-2">
         <Users className="h-6 w-6" />
-        <h1 className="text-2xl font-bold">Team</h1>
+        <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white">Team</h1>
       </div>
 
       {canManage && (

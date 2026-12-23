@@ -310,7 +310,7 @@ export default function BrandingSettingsPage() {
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-extrabold tracking-tight flex items-center gap-3">
+          <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white flex items-center gap-3">
             <Palette className="h-8 w-8 text-indigo-500" />
             Branding & Interface
           </h1>

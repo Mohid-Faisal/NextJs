@@ -247,7 +247,7 @@ const RemoteAreaLookupPage = () => {
               <ArrowLeft className="w-4 h-4" />
             </Button>
             <div>
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
+              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white flex items-center gap-2">
                 <MapPin className="w-5 h-5 text-blue-600" />
                 Remote Area Catalog
               </h1>

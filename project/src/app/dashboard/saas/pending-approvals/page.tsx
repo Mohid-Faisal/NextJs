@@ -126,7 +126,12 @@ export default function PendingApprovalsPage() {
           <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900/60 flex items-center justify-center shrink-0 shadow-xs">
             <UserCheck className="h-5 w-5 text-amber-500" />
           </div>
-          <h1 className="text-2xl font-bold">Pending Approvals</h1>
+          <div>
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white">Pending Approvals</h1>
+            <p className="text-gray-600 dark:text-gray-400 mt-1">
+              Review and approve newly registered tenant accounts.
+            </p>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <Link href="/dashboard/saas/organizations">
@@ -149,18 +154,18 @@ export default function PendingApprovalsPage() {
           </p>
         </CardHeader>
         <CardContent>
-          <Table>
-            <TableHeader>
+          <Table className="text-xs">
+            <TableHeader className="bg-slate-50 dark:bg-zinc-950 border-b border-blue-100 dark:border-zinc-800 text-slate-600 dark:text-slate-300">
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Email</TableHead>
-                <TableHead>Organization</TableHead>
-                <TableHead>State</TableHead>
-                <TableHead>Requested</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="font-bold">Name</TableHead>
+                <TableHead className="font-bold">Email</TableHead>
+                <TableHead className="font-bold">Organization</TableHead>
+                <TableHead className="font-bold">State</TableHead>
+                <TableHead className="font-bold">Requested</TableHead>
+                <TableHead className="text-right font-bold">Actions</TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
+            <TableBody className="text-xs text-slate-700 dark:text-slate-200">
               {!loading && users.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={6} className="text-center text-muted-foreground py-8">

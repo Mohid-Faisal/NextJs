@@ -158,7 +158,7 @@ export default function AccountActivityPage() {
             <ArrowLeft className="w-4 h-4" />
           </Button>
           <div>
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white flex items-center gap-2">
               <Activity className="w-6 h-6 text-blue-600" />
               Account Login Activity
             </h1>

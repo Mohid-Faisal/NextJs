@@ -211,8 +211,8 @@ export default function CreatePlanPage() {
           <ArrowLeft className="h-5 w-5" />
         </Button>
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Create Plan</h1>
-          <p className="text-sm text-muted-foreground">
+          <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white">Create Plan</h1>
+          <p className="text-gray-600 dark:text-gray-400 mt-1">
             Manage subscription plans available to organizations.
           </p>
         </div>
@@ -491,7 +491,7 @@ export default function CreatePlanPage() {
               </div>
 
               <div className="flex items-baseline gap-1">
-                <span className="text-4xl font-extrabold">${monthlyPrice || "0.00"}</span>
+                <span className="text-3xl font-bold">${monthlyPrice || "0.00"}</span>
                 <span className="text-sm text-muted-foreground">/ month</span>
               </div>
 

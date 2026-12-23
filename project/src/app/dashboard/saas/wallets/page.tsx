@@ -212,8 +212,8 @@ export default function SaasWalletsPage() {
             <Wallet className="h-5 w-5 text-emerald-500" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold">Tenant Wallets</h1>
-            <p className="text-xs text-muted-foreground mt-0.5 font-medium">Manage virtual wallets and credit balances for organizations.</p>
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white">Tenant Wallets</h1>
+            <p className="text-gray-600 dark:text-gray-400 mt-1">Manage virtual wallets and credit balances for organizations.</p>
           </div>
         </div>
         <Button variant="outline" size="sm" onClick={loadWallets}>
@@ -286,18 +286,18 @@ export default function SaasWalletsPage() {
           </div>
         </CardHeader>
         <CardContent>
-          <Table>
-            <TableHeader>
+          <Table className="text-xs">
+            <TableHeader className="bg-slate-50 dark:bg-zinc-950 border-b border-blue-100 dark:border-zinc-800 text-slate-600 dark:text-slate-300">
               <TableRow>
-                <TableHead>Organization</TableHead>
-                <TableHead>Slug</TableHead>
-                <TableHead>Wallet Status</TableHead>
-                <TableHead>Last Transaction</TableHead>
-                <TableHead className="text-right">Balance</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="font-bold">Organization</TableHead>
+                <TableHead className="font-bold">Slug</TableHead>
+                <TableHead className="font-bold">Wallet Status</TableHead>
+                <TableHead className="font-bold">Last Transaction</TableHead>
+                <TableHead className="text-right font-bold">Balance</TableHead>
+                <TableHead className="text-right font-bold">Actions</TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
+            <TableBody className="text-xs text-slate-700 dark:text-slate-200">
               {paginatedWallets.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} className="h-24 text-center text-muted-foreground">
@@ -315,7 +315,7 @@ export default function SaasWalletsPage() {
                     </Badge>
                   </TableCell>
                   <TableCell>{wallet.lastUpdated}</TableCell>
-                  <TableCell className="text-right font-extrabold text-slate-900 dark:text-white">
+                  <TableCell className="text-right font-bold text-slate-900 dark:text-white">
                     ${wallet.balance.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                   </TableCell>
                   <TableCell className="text-right">

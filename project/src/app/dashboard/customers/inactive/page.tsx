@@ -107,7 +107,7 @@ const InactiveCustomersPage = () => {
           transition={{ duration: 0.6 }}
           className="mb-6 md:mb-8"
         >
-          <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold text-gray-800 dark:text-white mb-2">
+          <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white mb-2">
             Inactive Customers Management
           </h1>
           <p className="text-sm sm:text-base text-gray-600 dark:text-gray-300">

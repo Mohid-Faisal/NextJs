@@ -405,7 +405,7 @@ const DashboardPage = () => {
           transition={{ duration: 0.6 }}
           className="mb-3"
         >
-          <h1 className="text-xl sm:text-2xl md:text-3xl font-bold text-gray-800 dark:text-white mb-0.5">
+          <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white mb-0.5">
             Dashboard Overview
           </h1>
           <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300">

@@ -190,8 +190,8 @@ export default function SaasInvoicesPage() {
             <Receipt className="h-5 w-5 text-orange-500" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold">Platform SaaS Invoices</h1>
-            <p className="text-xs text-muted-foreground mt-0.5 font-medium">Platform service invoices generated for tenant organizations.</p>
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white">Platform SaaS Invoices</h1>
+            <p className="text-gray-600 dark:text-gray-400 mt-1">Platform service invoices generated for tenant organizations.</p>
           </div>
         </div>
         <Button variant="outline" size="sm" onClick={loadInvoices}>
@@ -263,20 +263,20 @@ export default function SaasInvoicesPage() {
           </div>
         </CardHeader>
         <CardContent>
-          <Table>
-            <TableHeader>
+          <Table className="text-xs">
+            <TableHeader className="bg-slate-50 dark:bg-zinc-950 border-b border-blue-100 dark:border-zinc-800 text-slate-600 dark:text-slate-300">
               <TableRow>
-                <TableHead>Invoice ID</TableHead>
-                <TableHead>Organization</TableHead>
-                <TableHead>Service Plan</TableHead>
-                <TableHead>Created</TableHead>
-                <TableHead>Due Date</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Amount</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="font-bold">Invoice ID</TableHead>
+                <TableHead className="font-bold">Organization</TableHead>
+                <TableHead className="font-bold">Service Plan</TableHead>
+                <TableHead className="font-bold">Created</TableHead>
+                <TableHead className="font-bold">Due Date</TableHead>
+                <TableHead className="font-bold">Status</TableHead>
+                <TableHead className="text-right font-bold">Amount</TableHead>
+                <TableHead className="text-right font-bold">Actions</TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
+            <TableBody className="text-xs text-slate-700 dark:text-slate-200">
               {paginatedInvoices.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">

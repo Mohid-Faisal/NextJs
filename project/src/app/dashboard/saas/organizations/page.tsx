@@ -230,8 +230,8 @@ export default function SaasOrganizationsPage() {
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-extrabold tracking-tight">SaaS Dashboard</h1>
-          <p className="text-sm text-muted-foreground mt-1">
+          <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white">SaaS Dashboard</h1>
+          <p className="text-gray-600 dark:text-gray-400 mt-1">
             SaaS platform revenue, subscriptions and wallet overview.
           </p>
         </div>
@@ -290,7 +290,7 @@ export default function SaasOrganizationsPage() {
               <DollarSign className="w-4.5 h-4.5" />
             </div>
             <div className="flex flex-col min-w-0">
-              <span className="text-lg font-extrabold tracking-tight leading-none">
+              <span className="text-lg font-bold leading-none">
                 {stats?.currency || "PKR"} {(stats ? stats.revenueThisMonth : 0.00).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
               <span className="text-xs text-muted-foreground font-medium truncate mt-0.5">This Month</span>
@@ -305,7 +305,7 @@ export default function SaasOrganizationsPage() {
               <TrendingUp className="w-4.5 h-4.5" />
             </div>
             <div className="flex flex-col min-w-0">
-              <span className="text-lg font-extrabold tracking-tight leading-none">
+              <span className="text-lg font-bold leading-none">
                 {stats?.currency || "PKR"} {(stats ? stats.revenueThisYear : 0.00).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
               <span className="text-xs text-muted-foreground font-medium truncate mt-0.5">This Year</span>
@@ -320,7 +320,7 @@ export default function SaasOrganizationsPage() {
               <CheckCircle2 className="w-4.5 h-4.5" />
             </div>
             <div className="flex flex-col min-w-0">
-              <span className="text-lg font-extrabold tracking-tight leading-none">
+              <span className="text-lg font-bold leading-none">
                 {stats ? stats.activeSubsCount : activeSubs}
               </span>
               <span className="text-xs text-muted-foreground font-medium truncate mt-0.5">Active Subs</span>
@@ -335,7 +335,7 @@ export default function SaasOrganizationsPage() {
               <AlertTriangle className="w-4.5 h-4.5" />
             </div>
             <div className="flex flex-col min-w-0">
-              <span className="text-lg font-extrabold tracking-tight leading-none">
+              <span className="text-lg font-bold leading-none">
                 {stats ? stats.gracePeriodCount : 0}
               </span>
               <span className="text-xs text-muted-foreground font-medium truncate mt-0.5">Grace Period</span>
@@ -350,7 +350,7 @@ export default function SaasOrganizationsPage() {
               <Lock className="w-4.5 h-4.5" />
             </div>
             <div className="flex flex-col min-w-0">
-              <span className="text-lg font-extrabold tracking-tight leading-none">
+              <span className="text-lg font-bold leading-none">
                 {stats ? stats.readOnlyCount : suspendedCount}
               </span>
               <span className="text-xs text-muted-foreground font-medium truncate mt-0.5">Read Only</span>
@@ -365,7 +365,7 @@ export default function SaasOrganizationsPage() {
               <HelpCircle className="w-4.5 h-4.5" />
             </div>
             <div className="flex flex-col min-w-0">
-              <span className="text-lg font-extrabold tracking-tight leading-none">
+              <span className="text-lg font-bold leading-none">
                 {stats ? stats.noSubCount : noSubs}
               </span>
               <span className="text-xs text-muted-foreground font-medium truncate mt-0.5">No Sub</span>
@@ -384,7 +384,7 @@ export default function SaasOrganizationsPage() {
               <p className="text-xs text-muted-foreground">Revenue This Year</p>
             </div>
             <div className="text-right">
-              <span className="text-3xl font-extrabold tracking-tight">
+              <span className="text-2xl sm:text-3xl font-bold text-gray-800 dark:text-white">
                 {stats?.currency || "PKR"} {(stats ? stats.revenueThisYear : 0.00).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
               <p className="text-xs text-muted-foreground">

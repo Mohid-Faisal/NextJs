@@ -321,7 +321,7 @@ export default function FinancialSummaryPage() {
               <BarChart3 className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
+              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white">
                 Financial Summary &amp; Analytics
               </h1>
               <p className="text-xs sm:text-sm text-slate-500 dark:text-zinc-400">

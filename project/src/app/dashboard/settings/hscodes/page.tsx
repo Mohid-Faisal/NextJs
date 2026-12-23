@@ -292,7 +292,7 @@ export default function HsCodesPage() {
           <ArrowLeft className="w-4 h-4 text-gray-650" />
         </Button>
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white tracking-tight">
+          <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white">
             HS Codes Configuration
           </h1>
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">

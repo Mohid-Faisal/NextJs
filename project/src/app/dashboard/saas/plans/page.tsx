@@ -307,8 +307,8 @@ export default function SaasPlansPage() {
             <Layers className="h-5 w-5 text-indigo-500" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Plans</h1>
-            <p className="text-sm text-muted-foreground mt-1">
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white">Plans</h1>
+            <p className="text-gray-600 dark:text-gray-400 mt-1">
               Manage subscription plans available to organizations.
             </p>
           </div>
@@ -387,7 +387,7 @@ export default function SaasPlansPage() {
                 {/* Pricing Block */}
                 <div className="pt-2">
                   <div className="flex items-baseline gap-1">
-                    <span className="text-3xl font-extrabold text-slate-900 dark:text-white">
+                    <span className="text-3xl font-bold text-slate-900 dark:text-white">
                       {(() => {
                         const currency = features.currency || "PKR";
                         if (currency === "USD") return `$${plan.priceMonthlyUsd.toFixed(2)}`;

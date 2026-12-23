@@ -330,8 +330,8 @@ export default function SaasSubscriptionsPage() {
             <FileText className="h-5 w-5 text-blue-500" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold">Tenant Subscriptions</h1>
-            <p className="text-xs text-muted-foreground mt-0.5 font-medium">Overview of all active and past tenant subscriptions.</p>
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white">Tenant Subscriptions</h1>
+            <p className="text-gray-600 dark:text-gray-400 mt-1">Overview of all active and past tenant subscriptions.</p>
           </div>
         </div>
         <Button variant="outline" size="sm" onClick={loadSubscriptions}>
@@ -436,19 +436,19 @@ export default function SaasSubscriptionsPage() {
           </div>
         </CardHeader>
         <CardContent>
-          <Table>
-            <TableHeader>
+          <Table className="text-xs">
+            <TableHeader className="bg-slate-50 dark:bg-zinc-950 border-b border-blue-100 dark:border-zinc-800 text-slate-600 dark:text-slate-300">
               <TableRow>
-                <TableHead>Organization</TableHead>
-                <TableHead>Current Plan</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Price</TableHead>
-                <TableHead>Started On</TableHead>
-                <TableHead>Next Renewal</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="font-bold">Organization</TableHead>
+                <TableHead className="font-bold">Current Plan</TableHead>
+                <TableHead className="font-bold">Status</TableHead>
+                <TableHead className="font-bold">Price</TableHead>
+                <TableHead className="font-bold">Started On</TableHead>
+                <TableHead className="font-bold">Next Renewal</TableHead>
+                <TableHead className="text-right font-bold">Actions</TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
+            <TableBody className="text-xs text-slate-700 dark:text-slate-200">
               {paginatedSubscriptions.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">

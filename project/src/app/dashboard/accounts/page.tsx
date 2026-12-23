@@ -35,7 +35,7 @@ export default function AccountsHomePage() {
 
   return (
     <div className="p-10 max-w-7xl mx-auto bg-white dark:bg-zinc-900">
-      <h2 className="text-4xl font-bold mb-6 text-gray-800 dark:text-white">Accounts</h2>
+      <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold mb-6 text-gray-800 dark:text-white">Accounts</h2>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         {items.map(({ href, title, description, Icon }) => (

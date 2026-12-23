@@ -245,7 +245,7 @@ export default function LedgerPage() {
   return (
     <div className="p-10 max-w-7xl mx-auto bg-white dark:bg-zinc-900">
       <div className="mb-6">
-        <h1 className="text-4xl font-bold text-gray-800 dark:text-white mb-2 flex items-center gap-3">
+        <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white mb-2 flex items-center gap-3">
           <BookOpen className="w-10 h-10 text-blue-600" />
           Ledger
         </h1>

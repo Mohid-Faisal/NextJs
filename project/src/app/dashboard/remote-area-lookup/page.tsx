@@ -14,7 +14,7 @@ export default function RemoteAreaLookupPage() {
         animate={{ opacity: 1, y: 0 }}
         className="w-full max-w-5xl mx-auto space-y-5"
       >
-        <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold text-center text-slate-900 dark:text-white">
+        <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-center text-gray-800 dark:text-white">
           Remote Area Lookup
         </h1>
 

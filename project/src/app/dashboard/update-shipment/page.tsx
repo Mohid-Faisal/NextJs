@@ -125,7 +125,7 @@ const UpdateShipmentPageContent = () => {
     >
       <Card className="w-full shadow-md">
         <CardContent className="p-8">
-          <h1 className="text-3xl font-bold mb-6 text-center">
+          <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white mb-6 text-center">
             Update Shipment
           </h1>
 

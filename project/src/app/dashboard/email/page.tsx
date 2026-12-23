@@ -242,7 +242,7 @@ const EmailPage = () => {
                 <Mail className="w-6 h-6 text-blue-600 dark:text-blue-400" />
               </div>
               <div>
-                <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold text-gray-800 dark:text-white">
+                <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white">
                   Email Management
                 </h1>
                 <p className="text-sm sm:text-base text-gray-600 dark:text-gray-300">

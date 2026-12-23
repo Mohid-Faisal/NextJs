@@ -162,7 +162,7 @@ const VendorsPage = () => {
     >
       <Card className="w-full border-border shadow-sm rounded-2xl">
         <CardContent className="p-8">
-          <h1 className="text-2xl font-semibold text-foreground mb-6 text-center">
+          <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white mb-6 text-center">
             {isEditMode ? "Edit Vendor" : "Add Vendor"}
           </h1>
 

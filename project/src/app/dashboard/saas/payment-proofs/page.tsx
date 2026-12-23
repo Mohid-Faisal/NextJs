@@ -237,8 +237,8 @@ export default function SaaSManualPaymentsPage() {
             <Landmark className="h-5 w-5 text-violet-500" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold">Payments</h1>
-            <p className="text-xs text-muted-foreground mt-0.5">
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white">Payments</h1>
+            <p className="text-gray-600 dark:text-gray-400 mt-1">
               Review and approve manual subscription payments from tenants.
             </p>
           </div>
@@ -293,22 +293,22 @@ export default function SaaSManualPaymentsPage() {
           </div>
         </CardHeader>
         <CardContent>
-          <Table>
-            <TableHeader>
+          <Table className="text-xs">
+            <TableHeader className="bg-slate-50 dark:bg-zinc-950 border-b border-blue-100 dark:border-zinc-800 text-slate-600 dark:text-slate-300">
               <TableRow>
-                <TableHead>Organization</TableHead>
-                <TableHead>Requested Plan</TableHead>
-                <TableHead>Amount Paid</TableHead>
-                <TableHead>Amount (PKR)</TableHead>
-                <TableHead>Method</TableHead>
-                <TableHead>Reference ID</TableHead>
-                <TableHead>Submitted Date</TableHead>
-                <TableHead>Receipt</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="font-bold">Organization</TableHead>
+                <TableHead className="font-bold">Requested Plan</TableHead>
+                <TableHead className="font-bold">Amount Paid</TableHead>
+                <TableHead className="font-bold">Amount (PKR)</TableHead>
+                <TableHead className="font-bold">Method</TableHead>
+                <TableHead className="font-bold">Reference ID</TableHead>
+                <TableHead className="font-bold">Submitted Date</TableHead>
+                <TableHead className="font-bold">Receipt</TableHead>
+                <TableHead className="font-bold">Status</TableHead>
+                <TableHead className="text-right font-bold">Actions</TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
+            <TableBody className="text-xs text-slate-700 dark:text-slate-200">
               {paginatedProofs.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={10} className="h-24 text-center text-muted-foreground">

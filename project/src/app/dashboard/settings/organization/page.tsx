@@ -200,7 +200,7 @@ export default function OrganizationSettingsPage() {
         <div className="flex items-center gap-2.5">
           <Building2 className="h-6 w-6 text-indigo-600" />
           <div>
-            <h1 className="text-2xl font-bold">Organization &amp; International Settings</h1>
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white">Organization &amp; International Settings</h1>
             <p className="text-xs text-muted-foreground">
               Configure company identity, country, time zone, primary currency, and live exchange rates.
             </p>
