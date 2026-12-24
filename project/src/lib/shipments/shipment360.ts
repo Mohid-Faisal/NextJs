@@ -525,19 +525,24 @@ export function buildShipment360Analytics(input: {
   const packages = parsePackages(s.packages, {
     description: s.packageDescription,
     quantity: s.totalPackages || s.amount || 1,
-    weight: s.totalWeight || s.weight || 0,
+    weight: s.weight || s.totalWeight || 0,
     length: s.length || 0,
     width: s.width || 0,
     height: s.height || 0,
     declaredValue: money(s.declaredValue) || money(s.decValue),
   });
   const totalPieces = packages.reduce((acc, p) => acc + p.quantity, 0) || Math.max(1, s.amount || 1);
+  // Note: add-shipment stores chargeable weight in shipment.totalWeight;
+  // true physical (actual) weight lives in packages[i].weight (or shipment.weight).
+  const packagesActualWeightSum = round2(
+    packages.reduce((acc, p) => acc + p.weight, 0)
+  );
   const actualWeightKg = round2(
-    Math.max(
-      s.totalWeight || 0,
-      s.weight || 0,
-      packages.reduce((acc, p) => acc + p.weight, 0)
-    )
+    packagesActualWeightSum > 0
+      ? packagesActualWeightSum
+      : s.weight > 0
+      ? s.weight
+      : s.totalWeight || 0
   );
   const volumetricWeightKg = round2(
     Math.max(
@@ -546,7 +551,9 @@ export function buildShipment360Analytics(input: {
       packages.reduce((acc, p) => acc + p.volWeight, 0)
     )
   );
-  const chargeableWeightKg = round2(Math.max(actualWeightKg, volumetricWeightKg));
+  const chargeableWeightKg = round2(
+    Math.max(actualWeightKg, volumetricWeightKg, s.totalWeight || 0)
+  );
   const totalCbm = round2(packages.reduce((acc, p) => acc + p.cbm, 0));
   const isVolumetricBilled = volumetricWeightKg > actualWeightKg && volumetricWeightKg > 0;
   const densityLabel = isVolumetricBilled

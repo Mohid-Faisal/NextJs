@@ -210,4 +210,84 @@ describe("buildShipment360Analytics", () => {
     expect(res.insights.some((i) => i.id === "volumetric-weight")).toBe(true);
     expect(res.insights.some((i) => i.id === "uninsured-high-value")).toBe(true);
   });
+
+  it("uses package physical weight for actualWeightKg even when shipment.totalWeight holds chargeable weight", () => {
+    const res = buildShipment360Analytics({
+      shipment: {
+        id: 4284,
+        trackingId: "1903697633",
+        invoiceNumber: "619207",
+        referenceNumber: "REF-4284",
+        agency: null,
+        office: null,
+        senderName: "We Custom Boxes",
+        senderAddress: "",
+        recipientName: "Rosewood Miramar",
+        recipientAddress: "",
+        destination: "US",
+        deliveryTime: null,
+        invoiceStatus: "Unpaid",
+        deliveryStatus: "Picked Up",
+        trackingStatus: "Picked Up",
+        trackingStatusHistory: [],
+        shippingMode: "Air",
+        packaging: "Box",
+        vendor: "Movers Group",
+        serviceMode: "DHL_PK",
+        amount: 1,
+        packageDescription: "Printed Material",
+        weight: 10,
+        length: 30,
+        width: 41,
+        height: 45,
+        weightVol: 11.5,
+        fixedCharge: 0,
+        decValue: 30,
+        price: 65000,
+        discount: 0,
+        fuelSurcharge: 0,
+        insurance: 0,
+        customs: 0,
+        tax: 0,
+        declaredValue: 30,
+        reissue: 0,
+        profitPercentage: 0,
+        cos: 62000,
+        totalCost: 65000,
+        subtotal: 65000,
+        manualRate: true,
+        totalPackages: 1,
+        totalWeight: 11.5, // chargeable weight saved by add-shipment
+        totalWeightVol: 11.5,
+        shipmentDate: "2026-12-23T00:00:00Z",
+        packages: [
+          {
+            description: "Printed Material",
+            amount: 1,
+            weight: 10,
+            length: 30,
+            width: 41,
+            height: 45,
+            weightVol: 11.5,
+            decValue: 30,
+          },
+        ],
+        createdAt: "2026-12-23T00:00:00Z",
+      },
+      currency: "PKR",
+      invoices: [],
+      payments: [],
+      notes: [],
+      lanePeers: [],
+      customerPeers: [],
+      vendorPeers: [],
+      now,
+    });
+
+    expect(res.kpis.actualWeightKg).toBe(10);
+    expect(res.kpis.volumetricWeightKg).toBe(11.5);
+    expect(res.kpis.chargeableWeightKg).toBe(11.5);
+    expect(res.kpis.isVolumetricBilled).toBe(true);
+    expect(res.kpis.densityLabel).toBe("Volumetric-Heavy");
+  });
 });
