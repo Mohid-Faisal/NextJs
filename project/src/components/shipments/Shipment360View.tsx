@@ -173,8 +173,6 @@ export default function Shipment360View({ shipmentId }: Shipment360ViewProps) {
   const [savingStatus, setSavingStatus] = useState(false);
 
   // Pagination & search state
-  const [pkgPage, setPkgPage] = useState(1);
-  const [pkgPageSize, setPkgPageSize] = useState<TablePageSize>(10);
   const [payPage, setPayPage] = useState(1);
   const [payPageSize, setPayPageSize] = useState<TablePageSize>(10);
   const [relatedSearch, setRelatedSearch] = useState("");
@@ -418,10 +416,6 @@ export default function Shipment360View({ shipmentId }: Shipment360ViewProps) {
     );
   }, [data, relatedSearch]);
 
-  const paginatedPackages = useMemo(
-    () => paginateRows(data?.packages ?? [], pkgPage, pkgPageSize),
-    [data?.packages, pkgPage, pkgPageSize]
-  );
   const paginatedPayments = useMemo(
     () => paginateRows(data?.payments ?? [], payPage, payPageSize),
     [data?.payments, payPage, payPageSize]
@@ -1376,22 +1370,6 @@ export default function Shipment360View({ shipmentId }: Shipment360ViewProps) {
 
         {/* TAB 4: PACKAGES & CARGO */}
         <TabsContent value="packages" className="space-y-2.5 mt-0">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-            {[
-              ["Total Pieces", `${kpis.totalPieces}`],
-              ["Actual Weight", `${kpis.actualWeightKg} kg`],
-              ["Volumetric Weight", `${kpis.volumetricWeightKg} kg`],
-              ["Total Volume", `${kpis.totalCbm} CBM`],
-            ].map(([lbl, val]) => (
-              <Card key={lbl} className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-                <CardContent className="px-3 py-2.5">
-                  <p className="text-[10px] font-bold uppercase text-slate-500">{lbl}</p>
-                  <p className="text-lg font-black tabular-nums mt-0.5">{val}</p>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-
           <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs overflow-hidden">
             <div className="px-3 py-2 border-b border-slate-100 dark:border-zinc-800 flex items-center justify-between gap-2">
               <h4 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -1417,7 +1395,7 @@ export default function Shipment360View({ shipmentId }: Shipment360ViewProps) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
-                  {paginatedPackages.items.map((pkg) => (
+                  {data.packages.map((pkg) => (
                     <tr key={pkg.index}>
                       <td className="py-1.5 px-2.5 font-bold text-slate-500">{pkg.index}</td>
                       <td className="py-1.5 px-2.5 font-medium max-w-[240px] truncate">{pkg.description}</td>
@@ -1439,20 +1417,6 @@ export default function Shipment360View({ shipmentId }: Shipment360ViewProps) {
                 </tbody>
               </table>
             </div>
-            {data.packages.length > 0 && (
-              <div className="px-3 pb-2.5 pt-2 border-t border-slate-100 dark:border-zinc-800">
-                <TablePagination
-                  className="mt-0 sm:mt-0"
-                  page={paginatedPackages.safePage}
-                  totalPages={paginatedPackages.totalPages}
-                  total={data.packages.length}
-                  pageSize={pkgPageSize}
-                  onPageChange={setPkgPage}
-                  onPageSizeChange={setPkgPageSize}
-                  entityName="packages"
-                />
-              </div>
-            )}
           </Card>
         </TabsContent>
 
