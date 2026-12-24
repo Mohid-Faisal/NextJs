@@ -1445,7 +1445,7 @@ export function buildCustomer360Analytics(input: {
     insights,
     recipients: topRecipients,
     records: {
-      sentShipments: periodSent.slice(0, 100).map((s) => ({
+      sentShipments: periodSent.map((s) => ({
         id: s.id,
         trackingId: s.trackingId || s.referenceNumber,
         invoiceNumber: s.invoiceNumber,
@@ -1463,7 +1463,7 @@ export function buildCustomer360Analytics(input: {
         deliveryStatus: s.deliveryStatus || s.trackingStatus || "Pending",
         invoiceStatus: s.invoiceStatus || "Unpaid",
       })),
-      receivedShipments: periodReceived.slice(0, 100).map((s) => ({
+      receivedShipments: periodReceived.map((s) => ({
         id: s.id,
         trackingId: s.trackingId || s.referenceNumber,
         invoiceNumber: s.invoiceNumber,
@@ -1480,8 +1480,8 @@ export function buildCustomer360Analytics(input: {
         deliveryStatus: s.deliveryStatus || s.trackingStatus || "Pending",
         invoiceStatus: s.invoiceStatus || "Unpaid",
       })),
-      invoices: enrichedInvoicesAll.slice(0, 150),
-      payments: input.payments.slice(0, 100).map((p) => ({
+      invoices: enrichedInvoicesAll,
+      payments: input.payments.map((p) => ({
         id: p.id,
         date: new Date(p.date).toISOString(),
         amount: round2(money(p.amount)),
@@ -1491,7 +1491,7 @@ export function buildCustomer360Analytics(input: {
         description: p.description,
         category: p.category,
       })),
-      creditNotes: input.creditNotes.slice(0, 50).map((cn) => ({
+      creditNotes: input.creditNotes.map((cn) => ({
         id: cn.id,
         creditNoteNumber: cn.creditNoteNumber,
         type: cn.type,
@@ -1500,7 +1500,7 @@ export function buildCustomer360Analytics(input: {
         description: cn.description,
         currency: cn.currency || input.currency,
       })),
-      transactions: input.transactions.slice(0, 100).map((tx) => ({
+      transactions: input.transactions.map((tx) => ({
         id: tx.id,
         type: tx.type,
         amount: round2(money(tx.amount)),

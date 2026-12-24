@@ -48,6 +48,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TablePagination, type TablePageSize } from "@/components/TablePagination";
 import type { Customer360Period } from "@/lib/customers/customer360";
 import {
   AgingChart,
@@ -144,6 +145,24 @@ function escapeHtml(raw: unknown): string {
     .replace(/'/g, "&#39;");
 }
 
+function paginateRows<T>(rows: T[], page: number, pageSize: TablePageSize): {
+  items: T[];
+  totalPages: number;
+  safePage: number;
+} {
+  if (pageSize === "all") {
+    return { items: rows, totalPages: 1, safePage: 1 };
+  }
+  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const start = (safePage - 1) * pageSize;
+  return {
+    items: rows.slice(start, start + pageSize),
+    totalPages,
+    safePage,
+  };
+}
+
 function LoadingSkeleton() {
   return (
     <div className="space-y-4 animate-pulse">
@@ -178,12 +197,24 @@ export default function Customer360View({
   const [shipmentDirection, setShipmentDirection] = useState<"sent" | "received">("sent");
   const [shipmentSearch, setShipmentSearch] = useState("");
   const [shipmentStatusFilter, setShipmentStatusFilter] = useState("ALL");
+  const [shipmentPage, setShipmentPage] = useState(1);
+  const [shipmentPageSize, setShipmentPageSize] = useState<TablePageSize>(10);
 
   const [financialTab, setFinancialTab] = useState<"invoices" | "payments" | "notes" | "ledger">("invoices");
   const [invoiceFilter, setInvoiceFilter] = useState<"ALL" | "OVERDUE" | "OPEN" | "PAID">("ALL");
   const [invoiceSearch, setInvoiceSearch] = useState("");
+  const [invoicePage, setInvoicePage] = useState(1);
+  const [invoicePageSize, setInvoicePageSize] = useState<TablePageSize>(10);
+  const [paymentPage, setPaymentPage] = useState(1);
+  const [paymentPageSize, setPaymentPageSize] = useState<TablePageSize>(10);
+  const [notePage, setNotePage] = useState(1);
+  const [notePageSize, setNotePageSize] = useState<TablePageSize>(10);
+  const [ledgerPage, setLedgerPage] = useState(1);
+  const [ledgerPageSize, setLedgerPageSize] = useState<TablePageSize>(10);
 
   const [recipientSearch, setRecipientSearch] = useState("");
+  const [recipientPage, setRecipientPage] = useState(1);
+  const [recipientPageSize, setRecipientPageSize] = useState<TablePageSize>(10);
 
   const fetchProfile = useCallback(
     async (selectedPeriod: Customer360Period, isManualRefresh = false) => {
@@ -460,6 +491,50 @@ export default function Customer360View({
         r.destinations.some((d) => d.toLowerCase().includes(q))
     );
   }, [data, recipientSearch]);
+
+  // Reset pagination when timeframe or filters change
+  useEffect(() => {
+    setShipmentPage(1);
+  }, [period, shipmentDirection, shipmentSearch, shipmentStatusFilter]);
+
+  useEffect(() => {
+    setInvoicePage(1);
+  }, [period, invoiceFilter, invoiceSearch]);
+
+  useEffect(() => {
+    setPaymentPage(1);
+    setNotePage(1);
+    setLedgerPage(1);
+  }, [period]);
+
+  useEffect(() => {
+    setRecipientPage(1);
+  }, [period, recipientSearch]);
+
+  const paginatedShipments = useMemo(
+    () => paginateRows(filteredShipments, shipmentPage, shipmentPageSize),
+    [filteredShipments, shipmentPage, shipmentPageSize]
+  );
+  const paginatedInvoices = useMemo(
+    () => paginateRows(filteredInvoices, invoicePage, invoicePageSize),
+    [filteredInvoices, invoicePage, invoicePageSize]
+  );
+  const paginatedPayments = useMemo(
+    () => paginateRows(data?.records.payments ?? [], paymentPage, paymentPageSize),
+    [data?.records.payments, paymentPage, paymentPageSize]
+  );
+  const paginatedNotes = useMemo(
+    () => paginateRows(data?.records.creditNotes ?? [], notePage, notePageSize),
+    [data?.records.creditNotes, notePage, notePageSize]
+  );
+  const paginatedLedger = useMemo(
+    () => paginateRows(data?.records.transactions ?? [], ledgerPage, ledgerPageSize),
+    [data?.records.transactions, ledgerPage, ledgerPageSize]
+  );
+  const paginatedRecipients = useMemo(
+    () => paginateRows(filteredRecipients, recipientPage, recipientPageSize),
+    [filteredRecipients, recipientPage, recipientPageSize]
+  );
 
   if (loading && !data) {
     return (
@@ -1221,7 +1296,7 @@ export default function Customer360View({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
-                    {filteredShipments.map((s) => {
+                    {paginatedShipments.items.map((s) => {
                       const party =
                         shipmentDirection === "sent"
                           ? (s as { recipientName: string }).recipientName
@@ -1290,6 +1365,20 @@ export default function Customer360View({
                 </table>
               )}
             </div>
+            {filteredShipments.length > 0 && (
+              <div className="px-3.5 pb-3.5 pt-3 border-t border-slate-100 dark:border-zinc-800">
+                <TablePagination
+                  className="mt-0 sm:mt-0"
+                  page={paginatedShipments.safePage}
+                  totalPages={paginatedShipments.totalPages}
+                  total={filteredShipments.length}
+                  pageSize={shipmentPageSize}
+                  onPageChange={setShipmentPage}
+                  onPageSizeChange={setShipmentPageSize}
+                  entityName="shipments"
+                />
+              </div>
+            )}
           </Card>
         </TabsContent>
 
@@ -1416,7 +1505,7 @@ export default function Customer360View({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
-                      {filteredInvoices.map((inv) => {
+                      {paginatedInvoices.items.map((inv) => {
                         const pctPaid =
                           inv.totalAmount > 0
                             ? Math.min(100, Math.round((inv.paidAmount / inv.totalAmount) * 100))
@@ -1507,7 +1596,7 @@ export default function Customer360View({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
-                      {data.records.payments.map((p) => (
+                      {paginatedPayments.items.map((p) => (
                         <tr key={p.id} className="hover:bg-slate-50/80 dark:hover:bg-zinc-800/40">
                           <td className="py-2.5 px-3 whitespace-nowrap">{formatDateShort(p.date)}</td>
                           <td className="py-2.5 px-3 font-semibold whitespace-nowrap">{p.reference || "—"}</td>
@@ -1546,7 +1635,7 @@ export default function Customer360View({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
-                      {data.records.creditNotes.map((cn) => (
+                      {paginatedNotes.items.map((cn) => (
                         <tr key={cn.id}>
                           <td className="py-2.5 px-3 font-bold">{cn.creditNoteNumber}</td>
                           <td className="py-2.5 px-3">
@@ -1591,7 +1680,7 @@ export default function Customer360View({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
-                      {data.records.transactions.map((tx) => (
+                      {paginatedLedger.items.map((tx) => (
                         <tr key={tx.id}>
                           <td className="py-2.5 px-3 whitespace-nowrap">{formatDateShort(tx.createdAt)}</td>
                           <td className="py-2.5 px-3">
@@ -1621,6 +1710,62 @@ export default function Customer360View({
                   </table>
                 ))}
             </div>
+            {financialTab === "invoices" && filteredInvoices.length > 0 && (
+              <div className="px-3.5 pb-3.5 pt-3 border-t border-slate-100 dark:border-zinc-800">
+                <TablePagination
+                  className="mt-0 sm:mt-0"
+                  page={paginatedInvoices.safePage}
+                  totalPages={paginatedInvoices.totalPages}
+                  total={filteredInvoices.length}
+                  pageSize={invoicePageSize}
+                  onPageChange={setInvoicePage}
+                  onPageSizeChange={setInvoicePageSize}
+                  entityName="invoices"
+                />
+              </div>
+            )}
+            {financialTab === "payments" && data.records.payments.length > 0 && (
+              <div className="px-3.5 pb-3.5 pt-3 border-t border-slate-100 dark:border-zinc-800">
+                <TablePagination
+                  className="mt-0 sm:mt-0"
+                  page={paginatedPayments.safePage}
+                  totalPages={paginatedPayments.totalPages}
+                  total={data.records.payments.length}
+                  pageSize={paymentPageSize}
+                  onPageChange={setPaymentPage}
+                  onPageSizeChange={setPaymentPageSize}
+                  entityName="payments"
+                />
+              </div>
+            )}
+            {financialTab === "notes" && data.records.creditNotes.length > 0 && (
+              <div className="px-3.5 pb-3.5 pt-3 border-t border-slate-100 dark:border-zinc-800">
+                <TablePagination
+                  className="mt-0 sm:mt-0"
+                  page={paginatedNotes.safePage}
+                  totalPages={paginatedNotes.totalPages}
+                  total={data.records.creditNotes.length}
+                  pageSize={notePageSize}
+                  onPageChange={setNotePage}
+                  onPageSizeChange={setNotePageSize}
+                  entityName="notes"
+                />
+              </div>
+            )}
+            {financialTab === "ledger" && data.records.transactions.length > 0 && (
+              <div className="px-3.5 pb-3.5 pt-3 border-t border-slate-100 dark:border-zinc-800">
+                <TablePagination
+                  className="mt-0 sm:mt-0"
+                  page={paginatedLedger.safePage}
+                  totalPages={paginatedLedger.totalPages}
+                  total={data.records.transactions.length}
+                  pageSize={ledgerPageSize}
+                  onPageChange={setLedgerPage}
+                  onPageSizeChange={setLedgerPageSize}
+                  entityName="transactions"
+                />
+              </div>
+            )}
           </Card>
         </TabsContent>
 
@@ -1734,7 +1879,7 @@ export default function Customer360View({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
-                    {filteredRecipients.slice(0, 60).map((r) => (
+                    {paginatedRecipients.items.map((r) => (
                       <tr key={r.name} className="hover:bg-slate-50/80 dark:hover:bg-zinc-800/40">
                         <td className="py-2.5 px-3 font-bold text-slate-900 dark:text-white">
                           {r.name}
@@ -1760,6 +1905,20 @@ export default function Customer360View({
                 </table>
               )}
             </div>
+            {filteredRecipients.length > 0 && (
+              <div className="px-3.5 pb-3.5 pt-3 border-t border-slate-100 dark:border-zinc-800">
+                <TablePagination
+                  className="mt-0 sm:mt-0"
+                  page={paginatedRecipients.safePage}
+                  totalPages={paginatedRecipients.totalPages}
+                  total={filteredRecipients.length}
+                  pageSize={recipientPageSize}
+                  onPageChange={setRecipientPage}
+                  onPageSizeChange={setRecipientPageSize}
+                  entityName="recipients"
+                />
+              </div>
+            )}
           </Card>
         </TabsContent>
 

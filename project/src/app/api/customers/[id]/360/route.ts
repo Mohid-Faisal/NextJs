@@ -181,7 +181,7 @@ export async function GET(
           createdAt: true,
         },
         orderBy: { createdAt: "desc" },
-        take: 250,
+        take: 1000,
       }),
       prisma.customers.count({
         where: orgWhere(session),
