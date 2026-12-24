@@ -840,12 +840,12 @@ export function buildShipment360Analytics(input: {
       metric: `${round2(volumetricWeightKg - actualWeightKg)} kg gap`,
     });
   }
-  if (declaredValueAmount >= 50000 && money(s.insurance) <= 0) {
+  if (declaredValueAmount >= 500 && money(s.insurance) <= 0) {
     insights.push({
       id: "uninsured-high-value",
       severity: "warning",
       title: "High-value cargo without insurance",
-      description: `Declared value is ${currency} ${Math.round(declaredValueAmount).toLocaleString()} with no insurance charge recorded.`,
+      description: `Declared value is USD ${Math.round(declaredValueAmount).toLocaleString()} with no insurance charge recorded.`,
     });
   }
   if (

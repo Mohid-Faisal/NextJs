@@ -311,7 +311,7 @@ export default function Shipment360View({ shipmentId }: Shipment360ViewProps) {
       ...charges.map((c) => [c.label, String(c.amount), `${c.sharePct}%`]),
       [],
       ["PACKAGES"],
-      ["#", "Description", "Qty", "Weight (kg)", "L x W x H", "Vol Weight", "CBM", "Declared Value"],
+      ["#", "Description", "Qty", "Weight (kg)", "L x W x H", "Vol Weight", "CBM", "Declared Value (USD)"],
       ...packages.map((p) => [
         String(p.index),
         p.description,
@@ -1009,7 +1009,7 @@ export default function Shipment360View({ shipmentId }: Shipment360ViewProps) {
                   <div className="rounded-lg bg-slate-50 dark:bg-zinc-800/60 p-2">
                     <span className="text-[10px] text-slate-400 block uppercase font-semibold">Declared</span>
                     <span className="font-bold tabular-nums truncate block">
-                      {kpis.declaredValue > 0 ? `${currency} ${formatCompact(kpis.declaredValue)}` : "—"}
+                      {kpis.declaredValue > 0 ? `USD ${formatCompact(kpis.declaredValue)}` : "—"}
                     </span>
                   </div>
                   <div className="rounded-lg bg-slate-50 dark:bg-zinc-800/60 p-2">
@@ -1486,7 +1486,7 @@ export default function Shipment360View({ shipmentId }: Shipment360ViewProps) {
                       <td className="py-1.5 px-2.5 text-right tabular-nums">{pkg.volWeight} kg</td>
                       <td className="py-1.5 px-2.5 text-right tabular-nums">{pkg.cbm}</td>
                       <td className="py-1.5 px-2.5 text-right tabular-nums">
-                        {pkg.declaredValue > 0 ? formatMoney(pkg.declaredValue, currency) : "—"}
+                        {pkg.declaredValue > 0 ? formatMoney(pkg.declaredValue, "USD") : "—"}
                       </td>
                       <td className="py-1.5 px-2.5">{pkg.hsCode || "—"}</td>
                     </tr>
