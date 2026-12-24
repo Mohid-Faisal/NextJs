@@ -204,9 +204,14 @@ export interface Shipment360Data {
 }
 
 export function formatMoney(value: number, currency: string): string {
-  const abs = Math.abs(value || 0);
-  const sign = value < 0 ? "-" : "";
-  return `${sign}${currency} ${Math.round(abs).toLocaleString()}`;
+  const num = Number.isFinite(value) ? value : 0;
+  const abs = Math.abs(num);
+  const sign = num < 0 ? "-" : "";
+  const hasDecimals = Math.abs(abs - Math.round(abs)) > 0.004;
+  return `${sign}${currency} ${abs.toLocaleString("en-US", {
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: hasDecimals ? 2 : 0,
+  })}`;
 }
 
 export function formatCompact(value: number): string {

@@ -69,7 +69,6 @@ import {
 } from "./Shipment360Charts";
 import {
   type Shipment360Data,
-  formatCompact,
   formatDateShort,
   formatDateTime,
   formatDwellHours,
@@ -660,11 +659,11 @@ export default function Shipment360View({ shipmentId }: Shipment360ViewProps) {
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Revenue</span>
               <DeltaPill value={deltas.vsCustomerCostPct} />
             </div>
-            <p className="text-lg font-black text-slate-900 dark:text-white mt-1 tabular-nums truncate" title={formatMoney(kpis.revenue, currency)}>
-              {currency} {formatCompact(kpis.revenue)}
+            <p className="text-base xl:text-[17px] font-black text-slate-900 dark:text-white mt-1 tabular-nums truncate" title={formatMoney(kpis.revenue, currency)}>
+              {formatMoney(kpis.revenue, currency)}
             </p>
-            <p className="text-[11px] text-slate-500 truncate">
-              {benchmarks.customer.sampleSize > 0 ? `Cust avg ${formatCompact(benchmarks.customer.avgCost)}` : `${kpis.totalPieces} pc`}
+            <p className="text-[11px] text-slate-500 truncate" title={benchmarks.customer.sampleSize > 0 ? `Cust avg ${formatMoney(benchmarks.customer.avgCost, currency)}` : undefined}>
+              {benchmarks.customer.sampleSize > 0 ? `Cust avg ${formatMoney(benchmarks.customer.avgCost, currency)}` : `${kpis.totalPieces} pc`}
             </p>
           </CardContent>
         </Card>
@@ -675,11 +674,11 @@ export default function Shipment360View({ shipmentId }: Shipment360ViewProps) {
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Vendor Cost</span>
               <Truck className="w-3.5 h-3.5 text-slate-400" />
             </div>
-            <p className="text-lg font-black text-orange-600 dark:text-orange-400 mt-1 tabular-nums truncate" title={formatMoney(kpis.vendorCost, currency)}>
-              {kpis.vendorCost > 0 ? `${currency} ${formatCompact(kpis.vendorCost)}` : "Not set"}
+            <p className="text-base xl:text-[17px] font-black text-orange-600 dark:text-orange-400 mt-1 tabular-nums truncate" title={formatMoney(kpis.vendorCost, currency)}>
+              {kpis.vendorCost > 0 ? formatMoney(kpis.vendorCost, currency) : "Not set"}
             </p>
             <p className="text-[11px] text-slate-500 truncate">
-              {kpis.costPerKg > 0 ? `${currency} ${kpis.costPerKg}/kg` : "Link vendor bill"}
+              {kpis.costPerKg > 0 ? `${formatMoney(kpis.costPerKg, currency)}/kg` : "Link vendor bill"}
             </p>
           </CardContent>
         </Card>
@@ -691,7 +690,7 @@ export default function Shipment360View({ shipmentId }: Shipment360ViewProps) {
               <DeltaPill value={deltas.vsLaneMarginPct} suffix="pt" />
             </div>
             <p
-              className={`text-lg font-black mt-1 tabular-nums truncate ${
+              className={`text-base xl:text-[17px] font-black mt-1 tabular-nums truncate ${
                 kpis.vendorCost === 0
                   ? "text-slate-400"
                   : kpis.grossProfit >= 0
@@ -700,7 +699,7 @@ export default function Shipment360View({ shipmentId }: Shipment360ViewProps) {
               }`}
               title={formatMoney(kpis.grossProfit, currency)}
             >
-              {kpis.vendorCost > 0 ? `${currency} ${formatCompact(kpis.grossProfit)}` : "—"}
+              {kpis.vendorCost > 0 ? formatMoney(kpis.grossProfit, currency) : "—"}
             </p>
             <p className="text-[11px] text-slate-500">
               Margin: <strong className="tabular-nums">{kpis.vendorCost > 0 ? `${kpis.grossMarginPct}%` : "—"}</strong>
@@ -714,7 +713,7 @@ export default function Shipment360View({ shipmentId }: Shipment360ViewProps) {
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Chargeable</span>
               <Scale className="w-3.5 h-3.5 text-slate-400" />
             </div>
-            <p className="text-lg font-black text-indigo-600 dark:text-indigo-400 mt-1 tabular-nums">
+            <p className="text-base xl:text-[17px] font-black text-indigo-600 dark:text-indigo-400 mt-1 tabular-nums">
               {kpis.chargeableWeightKg} kg
             </p>
             <p className="text-[11px] text-slate-500 truncate">
@@ -729,11 +728,11 @@ export default function Shipment360View({ shipmentId }: Shipment360ViewProps) {
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Yield / kg</span>
               <DeltaPill value={deltas.vsLaneRevPerKgPct} />
             </div>
-            <p className="text-lg font-black text-slate-900 dark:text-white mt-1 tabular-nums truncate">
-              {kpis.revPerKg > 0 ? `${currency} ${formatCompact(kpis.revPerKg)}` : "—"}
+            <p className="text-base xl:text-[17px] font-black text-slate-900 dark:text-white mt-1 tabular-nums truncate" title={kpis.revPerKg > 0 ? formatMoney(kpis.revPerKg, currency) : undefined}>
+              {kpis.revPerKg > 0 ? formatMoney(kpis.revPerKg, currency) : "—"}
             </p>
-            <p className="text-[11px] text-slate-500 truncate">
-              {benchmarks.lane.avgRevPerKg > 0 ? `Lane avg ${formatCompact(benchmarks.lane.avgRevPerKg)}` : `${kpis.totalCbm} CBM`}
+            <p className="text-[11px] text-slate-500 truncate" title={benchmarks.lane.avgRevPerKg > 0 ? `Lane avg ${formatMoney(benchmarks.lane.avgRevPerKg, currency)}` : undefined}>
+              {benchmarks.lane.avgRevPerKg > 0 ? `Lane avg ${formatMoney(benchmarks.lane.avgRevPerKg, currency)}` : `${kpis.totalCbm} CBM`}
             </p>
           </CardContent>
         </Card>
@@ -744,11 +743,11 @@ export default function Shipment360View({ shipmentId }: Shipment360ViewProps) {
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Payment</span>
               <Wallet className="w-3.5 h-3.5 text-slate-400" />
             </div>
-            <p className="text-lg font-black text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums">
+            <p className="text-base xl:text-[17px] font-black text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums">
               {kpis.customerPaymentPct}%
             </p>
-            <p className="text-[11px] text-slate-500 truncate">
-              Due: {currency} {formatCompact(kpis.customerDueAmount)}
+            <p className="text-[11px] text-slate-500 truncate" title={`Due: ${formatMoney(kpis.customerDueAmount, currency)}`}>
+              Due: {formatMoney(kpis.customerDueAmount, currency)}
             </p>
           </CardContent>
         </Card>
@@ -948,7 +947,7 @@ export default function Shipment360View({ shipmentId }: Shipment360ViewProps) {
                   <div className="rounded-lg bg-slate-50 dark:bg-zinc-800/60 p-2">
                     <span className="text-[10px] text-slate-400 block uppercase font-semibold">Declared</span>
                     <span className="font-bold tabular-nums truncate block">
-                      {kpis.declaredValue > 0 ? `USD ${formatCompact(kpis.declaredValue)}` : "—"}
+                      {kpis.declaredValue > 0 ? formatMoney(kpis.declaredValue, "USD") : "—"}
                     </span>
                   </div>
                   <div className="rounded-lg bg-slate-50 dark:bg-zinc-800/60 p-2">
