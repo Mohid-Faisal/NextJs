@@ -24,7 +24,6 @@ import {
   ExternalLink,
   FileText,
   Globe,
-  Lightbulb,
   Link2,
   Mail,
   MapPin,
@@ -37,7 +36,6 @@ import {
   Scale,
   Search,
   Send,
-  ShieldAlert,
   Tag,
   Truck,
   User,
@@ -459,20 +457,9 @@ export default function Shipment360View({ shipmentId }: Shipment360ViewProps) {
     );
   }
 
-  const { shipment, health, kpis, deltas, organization, invoices, parties, benchmarks, insights } = data;
+  const { shipment, health, kpis, deltas, organization, invoices, parties, benchmarks } = data;
   const currency = organization.currency || "PKR";
   const receiptInvoiceId = invoices.customer?.id ?? invoices.vendor?.id ?? null;
-
-  const insightGridClass =
-    insights.length === 1
-      ? "grid-cols-1"
-      : insights.length === 2
-      ? "grid-cols-1 sm:grid-cols-2"
-      : insights.length === 3
-      ? "grid-cols-1 md:grid-cols-3"
-      : insights.length === 4
-      ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
-      : "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3";
 
   return (
     <div className="p-2 sm:p-3 lg:p-4 w-full max-w-[1600px] mx-auto space-y-2.5 bg-white dark:bg-zinc-900 min-h-screen">
@@ -775,76 +762,34 @@ export default function Shipment360View({ shipmentId }: Shipment360ViewProps) {
 
       {/* Main Tabbed Workspace */}
       <Tabs defaultValue="overview" className="w-full space-y-2.5">
-        <div className="overflow-x-auto pb-0.5">
-          <TabsList className="h-9 bg-slate-100 dark:bg-zinc-800/80 p-0.5 rounded-lg border border-slate-200/80 dark:border-zinc-700/80 w-max sm:w-auto">
-            <TabsTrigger value="overview" className="px-3 text-xs font-bold rounded-md">
-              <BarChart3 className="w-3.5 h-3.5 mr-1.5" />
-              Overview &amp; BI
-            </TabsTrigger>
-            <TabsTrigger value="tracking" className="px-3 text-xs font-bold rounded-md">
-              <Clock className="w-3.5 h-3.5 mr-1.5" />
-              Tracking &amp; SLA ({data.trackingHistory.length})
-            </TabsTrigger>
-            <TabsTrigger value="financials" className="px-3 text-xs font-bold rounded-md">
-              <Receipt className="w-3.5 h-3.5 mr-1.5" />
-              Financials &amp; Margin
-            </TabsTrigger>
-            <TabsTrigger value="packages" className="px-3 text-xs font-bold rounded-md">
-              <Package className="w-3.5 h-3.5 mr-1.5" />
-              Packages ({data.packages.length})
-            </TabsTrigger>
-            <TabsTrigger value="parties" className="px-3 text-xs font-bold rounded-md">
-              <Route className="w-3.5 h-3.5 mr-1.5" />
-              Parties &amp; Corridor ({data.relatedShipments.length})
-            </TabsTrigger>
-          </TabsList>
-        </div>
+        <TabsList className="w-full h-auto grid grid-cols-2 sm:grid-cols-5 bg-slate-100 dark:bg-zinc-800/80 p-1 rounded-lg border border-slate-200/80 dark:border-zinc-700/80 gap-1">
+          <TabsTrigger value="overview" className="w-full h-8 px-2 text-xs font-bold rounded-md">
+            <BarChart3 className="w-3.5 h-3.5 mr-1.5 shrink-0" />
+            <span className="truncate">Overview &amp; BI</span>
+          </TabsTrigger>
+          <TabsTrigger value="tracking" className="w-full h-8 px-2 text-xs font-bold rounded-md">
+            <Clock className="w-3.5 h-3.5 mr-1.5 shrink-0" />
+            <span className="truncate">Tracking &amp; SLA ({data.trackingHistory.length})</span>
+          </TabsTrigger>
+          <TabsTrigger value="financials" className="w-full h-8 px-2 text-xs font-bold rounded-md">
+            <Receipt className="w-3.5 h-3.5 mr-1.5 shrink-0" />
+            <span className="truncate">Financials &amp; Margin</span>
+          </TabsTrigger>
+          <TabsTrigger value="packages" className="w-full h-8 px-2 text-xs font-bold rounded-md">
+            <Package className="w-3.5 h-3.5 mr-1.5 shrink-0" />
+            <span className="truncate">Packages ({data.packages.length})</span>
+          </TabsTrigger>
+          <TabsTrigger value="parties" className="w-full h-8 px-2 text-xs font-bold rounded-md col-span-2 sm:col-span-1">
+            <Route className="w-3.5 h-3.5 mr-1.5 shrink-0" />
+            <span className="truncate">Parties &amp; Corridor ({data.relatedShipments.length})</span>
+          </TabsTrigger>
+        </TabsList>
 
         {/* TAB 1: OVERVIEW & BI */}
         <TabsContent value="overview" className="space-y-2.5 mt-0">
-          {insights.length > 0 && (
-            <div className={`grid ${insightGridClass} gap-2 items-stretch`}>
-              {insights.map((ins) => {
-                const styleMap = {
-                  positive: "border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/25 text-emerald-800 dark:text-emerald-200",
-                  info: "border-blue-200/80 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/25 text-blue-800 dark:text-blue-200",
-                  warning: "border-amber-200/80 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/25 text-amber-800 dark:text-amber-200",
-                  critical: "border-rose-200/80 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/25 text-rose-800 dark:text-rose-200",
-                };
-                const Icon =
-                  ins.severity === "positive"
-                    ? CheckCircle2
-                    : ins.severity === "critical"
-                    ? ShieldAlert
-                    : ins.severity === "warning"
-                    ? AlertTriangle
-                    : Lightbulb;
-                return (
-                  <div
-                    key={ins.id}
-                    className={`h-full rounded-lg border px-2.5 py-2 flex items-start gap-2 ${styleMap[ins.severity]}`}
-                  >
-                    <Icon className="w-4 h-4 mt-0.5 shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs font-bold truncate">{ins.title}</p>
-                        {ins.metric && (
-                          <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-white/70 dark:bg-black/25 shrink-0 tabular-nums">
-                            {ins.metric}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] opacity-90 mt-0.5 leading-snug">{ins.description}</p>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Row 1: Unit Economics + Health Score Drivers */}
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-2.5 items-stretch">
-            <Card className="py-0 gap-0 xl:col-span-8 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs h-full">
+          {/* Row 1: Unit Economics + Health Score Drivers (equal 50/50 split) */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 items-stretch">
+            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs h-full">
               <CardContent className="p-3 sm:p-3.5 h-full">
                 <UnitEconomicsChart
                   revenue={kpis.revenue}
@@ -856,7 +801,7 @@ export default function Shipment360View({ shipmentId }: Shipment360ViewProps) {
               </CardContent>
             </Card>
 
-            <Card className="py-0 gap-0 xl:col-span-4 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs h-full">
+            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs h-full">
               <CardContent className="p-3 sm:p-3.5 flex flex-col justify-between h-full gap-2">
                 <div>
                   <div className="flex items-center justify-between mb-2">
@@ -897,9 +842,9 @@ export default function Shipment360View({ shipmentId }: Shipment360ViewProps) {
             </Card>
           </div>
 
-          {/* Row 2: Benchmarks + Charge Composition + Compact Milestone Tracker */}
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-stretch">
-            <Card className="py-0 gap-0 md:col-span-12 xl:col-span-5 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs h-full">
+          {/* Row 2: Benchmarks + Charge Composition + Compact Milestone Tracker (equal 3-col split) */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 items-stretch">
+            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs h-full">
               <CardContent className="p-3 sm:p-3.5 h-full">
                 <BenchmarkCompareChart
                   currentCost={kpis.revenue}
@@ -912,13 +857,13 @@ export default function Shipment360View({ shipmentId }: Shipment360ViewProps) {
               </CardContent>
             </Card>
 
-            <Card className="py-0 gap-0 md:col-span-6 xl:col-span-4 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs h-full">
+            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs h-full">
               <CardContent className="p-3 sm:p-3.5 h-full">
                 <ChargeBreakdownDonut charges={data.charges} currency={currency} />
               </CardContent>
             </Card>
 
-            <Card className="py-0 gap-0 md:col-span-6 xl:col-span-3 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs h-full">
+            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs h-full">
               <CardContent className="p-3 sm:p-3.5 h-full flex flex-col">
                 <h4 className="text-sm font-bold text-slate-900 dark:text-white mb-2">Transit Progress</h4>
                 <div className="space-y-1 flex-1 flex flex-col justify-center">
