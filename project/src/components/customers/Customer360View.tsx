@@ -165,16 +165,16 @@ function paginateRows<T>(rows: T[], page: number, pageSize: TablePageSize): {
 
 function LoadingSkeleton() {
   return (
-    <div className="space-y-4 animate-pulse">
-      <div className="h-32 rounded-2xl bg-slate-100 dark:bg-zinc-800/70" />
-      <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
+    <div className="space-y-2.5 animate-pulse">
+      <div className="h-24 rounded-xl bg-slate-100 dark:bg-zinc-800/70" />
+      <div className="grid grid-cols-2 lg:grid-cols-6 gap-2">
         {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="h-24 rounded-2xl bg-slate-100 dark:bg-zinc-800/70" />
+          <div key={i} className="h-20 rounded-xl bg-slate-100 dark:bg-zinc-800/70" />
         ))}
       </div>
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 h-80 rounded-2xl bg-slate-100 dark:bg-zinc-800/70" />
-        <div className="h-80 rounded-2xl bg-slate-100 dark:bg-zinc-800/70" />
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5">
+        <div className="lg:col-span-2 h-64 rounded-xl bg-slate-100 dark:bg-zinc-800/70" />
+        <div className="h-64 rounded-xl bg-slate-100 dark:bg-zinc-800/70" />
       </div>
     </div>
   );
@@ -538,7 +538,7 @@ export default function Customer360View({
 
   if (loading && !data) {
     return (
-      <div className={mode === "page" ? "p-4 sm:p-6 max-w-[1600px] mx-auto" : "p-1"}>
+      <div className={mode === "page" ? "p-2 sm:p-3 max-w-[1600px] mx-auto" : "p-0.5"}>
         <LoadingSkeleton />
       </div>
     );
@@ -588,8 +588,8 @@ export default function Customer360View({
     <div
       className={
         mode === "page"
-          ? "p-3 sm:p-5 lg:p-6 w-full max-w-[1600px] mx-auto space-y-4 bg-white dark:bg-zinc-900 min-h-screen"
-          : "space-y-4"
+          ? "p-2 sm:p-3 lg:p-4 w-full max-w-[1600px] mx-auto space-y-2.5 bg-white dark:bg-zinc-900 min-h-screen"
+          : "space-y-2.5"
       }
     >
       {/* Top Breadcrumb / Action Bar */}
@@ -699,12 +699,12 @@ export default function Customer360View({
       </div>
 
       {/* Hero Executive Identity Card */}
-      <Card className="rounded-2xl border border-indigo-200/70 dark:border-indigo-900/50 bg-gradient-to-br from-indigo-50/80 via-white to-sky-50/70 dark:from-indigo-950/35 dark:via-zinc-900 dark:to-sky-950/25 shadow-xs overflow-hidden">
-        <CardContent className="p-4 sm:p-5">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <Card className="py-0 gap-0 rounded-xl border border-indigo-200/70 dark:border-indigo-900/50 bg-gradient-to-br from-indigo-50/80 via-white to-sky-50/70 dark:from-indigo-950/35 dark:via-zinc-900 dark:to-sky-950/25 shadow-xs overflow-hidden">
+        <CardContent className="p-3 sm:px-4 sm:py-3">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
             {/* Left Identity */}
-            <div className="flex items-start gap-3.5 min-w-0 flex-1">
-              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-indigo-600 to-blue-600 text-white font-black text-xl sm:text-2xl flex items-center justify-center shadow-md shadow-indigo-500/20 shrink-0">
+            <div className="flex items-start gap-3 min-w-0 flex-1">
+              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-600 text-white font-black text-base sm:text-lg flex items-center justify-center shadow-sm shadow-indigo-500/20 shrink-0">
                 {getInitials(customer.CompanyName)}
               </div>
               <div className="min-w-0 flex-1">
@@ -781,7 +781,7 @@ export default function Customer360View({
             </div>
 
             {/* Right Health Gauge & Quick Edit */}
-            <div className="flex items-center gap-4 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 lg:border-l border-slate-200/70 dark:border-zinc-700/70 lg:pl-5">
+            <div className="flex items-center gap-3 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 lg:border-l border-slate-200/70 dark:border-zinc-700/70 lg:pl-4">
               <div className="text-right hidden sm:block">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Account Health
@@ -820,9 +820,9 @@ export default function Customer360View({
       </Card>
 
       {/* 6-Card Executive KPI Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
-        <Card className="rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-          <CardContent className="p-3.5">
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
+        <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+          <CardContent className="p-2.5 sm:px-3 sm:py-2.5">
             <div className="flex items-center justify-between gap-1">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Revenue
@@ -841,8 +841,8 @@ export default function Customer360View({
           </CardContent>
         </Card>
 
-        <Card className="rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-          <CardContent className="p-3.5">
+        <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+          <CardContent className="p-2.5 sm:px-3 sm:py-2.5">
             <div className="flex items-center justify-between gap-1">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Gross Profit
@@ -865,8 +865,8 @@ export default function Customer360View({
           </CardContent>
         </Card>
 
-        <Card className="rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-          <CardContent className="p-3.5">
+        <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+          <CardContent className="p-2.5 sm:px-3 sm:py-2.5">
             <div className="flex items-center justify-between gap-1">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Shipments
@@ -882,8 +882,8 @@ export default function Customer360View({
           </CardContent>
         </Card>
 
-        <Card className="rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-          <CardContent className="p-3.5">
+        <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+          <CardContent className="p-2.5 sm:px-3 sm:py-2.5">
             <div className="flex items-center justify-between gap-1">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 {balanceIsCredit ? "Credit Bal" : "Receivable"}
@@ -916,8 +916,8 @@ export default function Customer360View({
           </CardContent>
         </Card>
 
-        <Card className="rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-          <CardContent className="p-3.5">
+        <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+          <CardContent className="p-2.5 sm:px-3 sm:py-2.5">
             <div className="flex items-center justify-between gap-1">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Collected
@@ -937,8 +937,8 @@ export default function Customer360View({
           </CardContent>
         </Card>
 
-        <Card className="rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-          <CardContent className="p-3.5">
+        <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+          <CardContent className="p-2.5 sm:px-3 sm:py-2.5">
             <div className="flex items-center justify-between gap-1">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Avg Order
@@ -959,9 +959,9 @@ export default function Customer360View({
       </div>
 
       {/* Main Tabbed Workspace */}
-      <Tabs defaultValue="overview" className="w-full space-y-4">
-        <div className="overflow-x-auto pb-1">
-          <TabsList className="h-10 bg-slate-100 dark:bg-zinc-800/80 p-1 rounded-xl border border-slate-200/80 dark:border-zinc-700/80 w-max sm:w-auto">
+      <Tabs defaultValue="overview" className="w-full space-y-2.5">
+        <div className="overflow-x-auto pb-0.5">
+          <TabsList className="h-9 bg-slate-100 dark:bg-zinc-800/80 p-0.5 rounded-lg border border-slate-200/80 dark:border-zinc-700/80 w-max sm:w-auto">
             <TabsTrigger value="overview" className="px-3.5 text-xs font-bold rounded-lg">
               <BarChart3 className="w-3.5 h-3.5 mr-1.5" />
               Overview &amp; BI
@@ -986,10 +986,10 @@ export default function Customer360View({
         </div>
 
         {/* TAB 1: OVERVIEW & BUSINESS INTELLIGENCE */}
-        <TabsContent value="overview" className="space-y-4 mt-0">
+        <TabsContent value="overview" className="space-y-2.5 mt-0">
           {/* Executive BI Insights Bar */}
           {insights.length > 0 && (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
               {insights.map((ins) => {
                 const styleMap = {
                   positive:
@@ -1012,7 +1012,7 @@ export default function Customer360View({
                 return (
                   <div
                     key={ins.id}
-                    className={`rounded-xl border p-3 flex items-start gap-2.5 ${styleMap[ins.severity]}`}
+                    className={`rounded-lg border px-2.5 py-2 flex items-start gap-2 ${styleMap[ins.severity]}`}
                   >
                     <Icon className="w-4 h-4 mt-0.5 shrink-0" />
                     <div className="min-w-0 flex-1">
@@ -1035,17 +1035,17 @@ export default function Customer360View({
           )}
 
           {/* Trend Chart + Health Factor Breakdown */}
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-            <Card className="xl:col-span-8 rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-              <CardContent className="p-4 sm:p-5 h-full">
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-2.5">
+            <Card className="py-0 gap-0 xl:col-span-8 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+              <CardContent className="p-3 sm:p-3.5 h-full">
                 <RevenueTrendChart data={data.timeSeries} currency={currency} />
               </CardContent>
             </Card>
 
-            <Card className="xl:col-span-4 rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-              <CardContent className="p-4 sm:p-5 flex flex-col justify-between h-full gap-3">
+            <Card className="py-0 gap-0 xl:col-span-4 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+              <CardContent className="p-3 sm:p-3.5 flex flex-col justify-between h-full gap-2">
                 <div>
-                  <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center justify-between mb-2">
                     <div>
                       <h4 className="text-sm font-bold text-slate-900 dark:text-white">
                         Health Score Drivers
@@ -1062,7 +1062,7 @@ export default function Customer360View({
                     </Badge>
                   </div>
 
-                  <div className="space-y-3">
+                  <div className="space-y-2">
                     {health.factors.map((f) => {
                       const barClass =
                         f.status === "strong"
@@ -1119,14 +1119,14 @@ export default function Customer360View({
           </div>
 
           {/* Aging + Status Donuts */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <Card className="lg:col-span-6 rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-              <CardContent className="p-4 sm:p-5">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5">
+            <Card className="py-0 gap-0 lg:col-span-6 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+              <CardContent className="p-3 sm:p-3.5">
                 <AgingChart buckets={aging.buckets} currency={currency} />
               </CardContent>
             </Card>
-            <Card className="lg:col-span-3 rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-              <CardContent className="p-4 sm:p-5 h-full">
+            <Card className="py-0 gap-0 lg:col-span-3 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+              <CardContent className="p-3 sm:p-3.5 h-full">
                 <StatusDonutChart
                   title="Delivery Status Mix"
                   items={data.breakdowns.deliveryStatuses}
@@ -1135,8 +1135,8 @@ export default function Customer360View({
                 />
               </CardContent>
             </Card>
-            <Card className="lg:col-span-3 rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-              <CardContent className="p-4 sm:p-5 h-full">
+            <Card className="py-0 gap-0 lg:col-span-3 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+              <CardContent className="p-3 sm:p-3.5 h-full">
                 <StatusDonutChart
                   title="Invoice Status Mix"
                   items={data.breakdowns.invoiceStatuses}
@@ -1148,9 +1148,9 @@ export default function Customer360View({
           </div>
 
           {/* Top Lanes & Top Recipients Quick Preview */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <Card className="rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-              <CardContent className="p-4 sm:p-5">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+              <CardContent className="p-3 sm:p-3.5">
                 <HorizontalMixBars
                   title="Top Destination Corridors"
                   subtitle="Revenue and weight concentration by country"
@@ -1161,8 +1161,8 @@ export default function Customer360View({
               </CardContent>
             </Card>
 
-            <Card className="rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-              <CardContent className="p-4 sm:p-5 space-y-3">
+            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+              <CardContent className="p-3 sm:p-3.5 space-y-2">
                 <div className="flex items-center justify-between">
                   <div>
                     <h4 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -1182,7 +1182,7 @@ export default function Customer360View({
                     {data.recipients.slice(0, 5).map((r) => (
                       <div
                         key={r.name}
-                        className="py-2.5 flex items-center justify-between gap-2 text-xs"
+                        className="py-1.5 flex items-center justify-between gap-2 text-xs"
                       >
                         <div className="min-w-0">
                           <p className="font-bold text-slate-900 dark:text-white truncate">
@@ -1211,9 +1211,9 @@ export default function Customer360View({
         </TabsContent>
 
         {/* TAB 2: SHIPMENTS */}
-        <TabsContent value="shipments" className="space-y-3 mt-0">
-          <Card className="rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs overflow-hidden">
-            <div className="p-3.5 border-b border-slate-100 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <TabsContent value="shipments" className="space-y-2.5 mt-0">
+          <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs overflow-hidden">
+            <div className="px-3 py-2 border-b border-slate-100 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="inline-flex bg-slate-100 dark:bg-zinc-800 p-0.5 rounded-lg w-fit">
                 <button
                   type="button"
@@ -1282,17 +1282,17 @@ export default function Customer360View({
                 <table className="w-full text-xs text-left">
                   <thead className="bg-slate-50 dark:bg-zinc-950/60 border-b border-slate-200/80 dark:border-zinc-800 text-slate-600 dark:text-slate-300">
                     <tr>
-                      <th className="py-2.5 px-3 font-bold">Tracking ID</th>
-                      <th className="py-2.5 px-3 font-bold">Date</th>
-                      <th className="py-2.5 px-3 font-bold">
+                      <th className="py-1.5 px-2.5 font-bold">Tracking ID</th>
+                      <th className="py-1.5 px-2.5 font-bold">Date</th>
+                      <th className="py-1.5 px-2.5 font-bold">
                         {shipmentDirection === "sent" ? "Recipient" : "Sender"}
                       </th>
-                      <th className="py-2.5 px-3 font-bold">Destination</th>
-                      <th className="py-2.5 px-3 font-bold">Carrier / Mode</th>
-                      <th className="py-2.5 px-3 font-bold text-right">Weight</th>
-                      <th className="py-2.5 px-3 font-bold text-right">Amount</th>
-                      <th className="py-2.5 px-3 font-bold">Delivery</th>
-                      <th className="py-2.5 px-3 font-bold">Invoice</th>
+                      <th className="py-1.5 px-2.5 font-bold">Destination</th>
+                      <th className="py-1.5 px-2.5 font-bold">Carrier / Mode</th>
+                      <th className="py-1.5 px-2.5 font-bold text-right">Weight</th>
+                      <th className="py-1.5 px-2.5 font-bold text-right">Amount</th>
+                      <th className="py-1.5 px-2.5 font-bold">Delivery</th>
+                      <th className="py-1.5 px-2.5 font-bold">Invoice</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
@@ -1306,7 +1306,7 @@ export default function Customer360View({
                           key={s.id}
                           className="hover:bg-slate-50/80 dark:hover:bg-zinc-800/40 transition-colors"
                         >
-                          <td className="py-2.5 px-3 whitespace-nowrap">
+                          <td className="py-1.5 px-2.5 whitespace-nowrap">
                             <Link
                               href={`/dashboard/shipments/${s.id}`}
                               className="font-bold text-[#0057FF] dark:text-sky-400 hover:underline inline-flex items-center gap-1"
@@ -1315,16 +1315,16 @@ export default function Customer360View({
                               <ExternalLink className="w-3 h-3 opacity-60" />
                             </Link>
                           </td>
-                          <td className="py-2.5 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300">
+                          <td className="py-1.5 px-2.5 whitespace-nowrap text-slate-600 dark:text-slate-300">
                             {formatDateShort(s.shipmentDate)}
                           </td>
-                          <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-slate-100 max-w-[180px] truncate">
+                          <td className="py-1.5 px-2.5 font-medium text-slate-900 dark:text-slate-100 max-w-[180px] truncate">
                             {party || "—"}
                           </td>
-                          <td className="py-2.5 px-3 whitespace-nowrap text-slate-700 dark:text-slate-200">
+                          <td className="py-1.5 px-2.5 whitespace-nowrap text-slate-700 dark:text-slate-200">
                             {s.destinationName}
                           </td>
-                          <td className="py-2.5 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300">
+                          <td className="py-1.5 px-2.5 whitespace-nowrap text-slate-600 dark:text-slate-300">
                             <span className="font-medium">{s.vendor}</span>
                             {s.serviceMode !== "—" && (
                               <span className="text-[10px] text-slate-400 block">
@@ -1332,13 +1332,13 @@ export default function Customer360View({
                               </span>
                             )}
                           </td>
-                          <td className="py-2.5 px-3 text-right whitespace-nowrap tabular-nums">
+                          <td className="py-1.5 px-2.5 text-right whitespace-nowrap tabular-nums">
                             {s.weight.toFixed(1)} kg
                           </td>
-                          <td className="py-2.5 px-3 text-right whitespace-nowrap font-bold tabular-nums text-slate-900 dark:text-white">
+                          <td className="py-1.5 px-2.5 text-right whitespace-nowrap font-bold tabular-nums text-slate-900 dark:text-white">
                             {formatMoney(s.totalCost, currency)}
                           </td>
-                          <td className="py-2.5 px-3 whitespace-nowrap">
+                          <td className="py-1.5 px-2.5 whitespace-nowrap">
                             <Badge
                               className={`text-[10px] font-bold ${
                                 DELIVERY_BADGE_MAP[s.deliveryStatus] ||
@@ -1348,7 +1348,7 @@ export default function Customer360View({
                               {s.deliveryStatus}
                             </Badge>
                           </td>
-                          <td className="py-2.5 px-3 whitespace-nowrap">
+                          <td className="py-1.5 px-2.5 whitespace-nowrap">
                             <Badge
                               className={`text-[10px] font-bold ${
                                 INVOICE_BADGE_MAP[s.invoiceStatus] ||
@@ -1366,7 +1366,7 @@ export default function Customer360View({
               )}
             </div>
             {filteredShipments.length > 0 && (
-              <div className="px-3.5 pb-3.5 pt-3 border-t border-slate-100 dark:border-zinc-800">
+              <div className="px-3 pb-2.5 pt-2 border-t border-slate-100 dark:border-zinc-800">
                 <TablePagination
                   className="mt-0 sm:mt-0"
                   page={paginatedShipments.safePage}
@@ -1383,37 +1383,37 @@ export default function Customer360View({
         </TabsContent>
 
         {/* TAB 3: FINANCIALS & LEDGER */}
-        <TabsContent value="financials" className="space-y-4 mt-0">
+        <TabsContent value="financials" className="space-y-2.5 mt-0">
           {/* Credit Summary Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <Card className="rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-              <CardContent className="p-3.5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+              <CardContent className="px-3 py-2.5">
                 <p className="text-[11px] font-bold uppercase text-slate-500">Total Billed</p>
-                <p className="text-lg font-black tabular-nums text-slate-900 dark:text-white mt-1">
+                <p className="text-lg font-black tabular-nums text-slate-900 dark:text-white mt-0.5">
                   {formatMoney(kpis.revenue, currency)}
                 </p>
               </CardContent>
             </Card>
-            <Card className="rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-              <CardContent className="p-3.5">
+            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+              <CardContent className="px-3 py-2.5">
                 <p className="text-[11px] font-bold uppercase text-slate-500">Total Collected</p>
-                <p className="text-lg font-black tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
+                <p className="text-lg font-black tabular-nums text-emerald-600 dark:text-emerald-400 mt-0.5">
                   {formatMoney(kpis.totalCollected, currency)}
                 </p>
               </CardContent>
             </Card>
-            <Card className="rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-              <CardContent className="p-3.5">
+            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+              <CardContent className="px-3 py-2.5">
                 <p className="text-[11px] font-bold uppercase text-slate-500">Open Receivable</p>
-                <p className="text-lg font-black tabular-nums text-rose-600 dark:text-rose-400 mt-1">
+                <p className="text-lg font-black tabular-nums text-rose-600 dark:text-rose-400 mt-0.5">
                   {formatMoney(aging.totalOpen, currency)}
                 </p>
               </CardContent>
             </Card>
-            <Card className="rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-              <CardContent className="p-3.5">
+            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+              <CardContent className="px-3 py-2.5">
                 <p className="text-[11px] font-bold uppercase text-slate-500">Credit Notes (Cr / Dr)</p>
-                <p className="text-sm font-extrabold tabular-nums text-slate-900 dark:text-white mt-1.5">
+                <p className="text-sm font-extrabold tabular-nums text-slate-900 dark:text-white mt-1">
                   <span className="text-emerald-600">{formatCompact(kpis.creditNotesCredit)}</span>
                   {" / "}
                   <span className="text-rose-600">{formatCompact(kpis.creditNotesDebit)}</span>
@@ -1422,8 +1422,8 @@ export default function Customer360View({
             </Card>
           </div>
 
-          <Card className="rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs overflow-hidden">
-            <div className="p-3.5 border-b border-slate-100 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs overflow-hidden">
+            <div className="px-3 py-2 border-b border-slate-100 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="inline-flex bg-slate-100 dark:bg-zinc-800 p-0.5 rounded-lg flex-wrap">
                 {(
                   [
@@ -1493,15 +1493,15 @@ export default function Customer360View({
                   <table className="w-full text-xs text-left">
                     <thead className="bg-slate-50 dark:bg-zinc-950/60 border-b border-slate-200/80 dark:border-zinc-800 text-slate-600 dark:text-slate-300">
                       <tr>
-                        <th className="py-2.5 px-3 font-bold">Invoice #</th>
-                        <th className="py-2.5 px-3 font-bold">Date</th>
-                        <th className="py-2.5 px-3 font-bold">Destination</th>
-                        <th className="py-2.5 px-3 font-bold text-right">Total</th>
-                        <th className="py-2.5 px-3 font-bold text-right">Paid</th>
-                        <th className="py-2.5 px-3 font-bold text-right">Due</th>
-                        <th className="py-2.5 px-3 font-bold text-right">Profit</th>
-                        <th className="py-2.5 px-3 font-bold">Status</th>
-                        <th className="py-2.5 px-3 font-bold text-right">Age</th>
+                        <th className="py-1.5 px-2.5 font-bold">Invoice #</th>
+                        <th className="py-1.5 px-2.5 font-bold">Date</th>
+                        <th className="py-1.5 px-2.5 font-bold">Destination</th>
+                        <th className="py-1.5 px-2.5 font-bold text-right">Total</th>
+                        <th className="py-1.5 px-2.5 font-bold text-right">Paid</th>
+                        <th className="py-1.5 px-2.5 font-bold text-right">Due</th>
+                        <th className="py-1.5 px-2.5 font-bold text-right">Profit</th>
+                        <th className="py-1.5 px-2.5 font-bold">Status</th>
+                        <th className="py-1.5 px-2.5 font-bold text-right">Age</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
@@ -1517,7 +1517,7 @@ export default function Customer360View({
                               inv.isOverdue ? "bg-rose-50/30 dark:bg-rose-950/10" : ""
                             }`}
                           >
-                            <td className="py-2.5 px-3 font-bold text-[#0057FF] dark:text-sky-400 whitespace-nowrap">
+                            <td className="py-1.5 px-2.5 font-bold text-[#0057FF] dark:text-sky-400 whitespace-nowrap">
                               <Link
                                 href={`/dashboard/invoices/edit/${inv.id}`}
                                 className="hover:underline"
@@ -1525,16 +1525,16 @@ export default function Customer360View({
                                 #{inv.invoiceNumber}
                               </Link>
                             </td>
-                            <td className="py-2.5 px-3 whitespace-nowrap">
+                            <td className="py-1.5 px-2.5 whitespace-nowrap">
                               {formatDateShort(inv.invoiceDate)}
                             </td>
-                            <td className="py-2.5 px-3 whitespace-nowrap">
+                            <td className="py-1.5 px-2.5 whitespace-nowrap">
                               {inv.destinationName}
                             </td>
-                            <td className="py-2.5 px-3 text-right tabular-nums font-semibold">
+                            <td className="py-1.5 px-2.5 text-right tabular-nums font-semibold">
                               {formatMoney(inv.totalAmount, currency)}
                             </td>
-                            <td className="py-2.5 px-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">
+                            <td className="py-1.5 px-2.5 text-right tabular-nums text-emerald-600 dark:text-emerald-400">
                               <div>{formatMoney(inv.paidAmount, currency)}</div>
                               <div className="w-16 h-1 bg-slate-200 dark:bg-zinc-700 rounded-full ml-auto mt-1 overflow-hidden">
                                 <div
@@ -1543,15 +1543,15 @@ export default function Customer360View({
                                 />
                               </div>
                             </td>
-                            <td className="py-2.5 px-3 text-right tabular-nums font-bold text-rose-600 dark:text-rose-400">
+                            <td className="py-1.5 px-2.5 text-right tabular-nums font-bold text-rose-600 dark:text-rose-400">
                               {inv.dueAmount > 0 ? formatMoney(inv.dueAmount, currency) : "—"}
                             </td>
-                            <td className="py-2.5 px-3 text-right tabular-nums text-slate-700 dark:text-slate-300">
+                            <td className="py-1.5 px-2.5 text-right tabular-nums text-slate-700 dark:text-slate-300">
                               {inv.vendorCost > 0
                                 ? formatMoney(inv.profit, currency)
                                 : "—"}
                             </td>
-                            <td className="py-2.5 px-3 whitespace-nowrap">
+                            <td className="py-1.5 px-2.5 whitespace-nowrap">
                               <Badge
                                 className={`text-[10px] font-bold ${
                                   INVOICE_BADGE_MAP[inv.status] || "bg-slate-100 text-slate-700"
@@ -1560,7 +1560,7 @@ export default function Customer360View({
                                 {inv.status}
                               </Badge>
                             </td>
-                            <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">
+                            <td className="py-1.5 px-2.5 text-right tabular-nums whitespace-nowrap">
                               <span
                                 className={
                                   inv.isOverdue
@@ -1587,29 +1587,29 @@ export default function Customer360View({
                   <table className="w-full text-xs text-left">
                     <thead className="bg-slate-50 dark:bg-zinc-950/60 border-b border-slate-200/80 dark:border-zinc-800 text-slate-600 dark:text-slate-300">
                       <tr>
-                        <th className="py-2.5 px-3 font-bold">Date</th>
-                        <th className="py-2.5 px-3 font-bold">Reference</th>
-                        <th className="py-2.5 px-3 font-bold">Invoice</th>
-                        <th className="py-2.5 px-3 font-bold">Mode</th>
-                        <th className="py-2.5 px-3 font-bold">Description</th>
-                        <th className="py-2.5 px-3 font-bold text-right">Amount</th>
+                        <th className="py-1.5 px-2.5 font-bold">Date</th>
+                        <th className="py-1.5 px-2.5 font-bold">Reference</th>
+                        <th className="py-1.5 px-2.5 font-bold">Invoice</th>
+                        <th className="py-1.5 px-2.5 font-bold">Mode</th>
+                        <th className="py-1.5 px-2.5 font-bold">Description</th>
+                        <th className="py-1.5 px-2.5 font-bold text-right">Amount</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
                       {paginatedPayments.items.map((p) => (
                         <tr key={p.id} className="hover:bg-slate-50/80 dark:hover:bg-zinc-800/40">
-                          <td className="py-2.5 px-3 whitespace-nowrap">{formatDateShort(p.date)}</td>
-                          <td className="py-2.5 px-3 font-semibold whitespace-nowrap">{p.reference || "—"}</td>
-                          <td className="py-2.5 px-3 whitespace-nowrap">{p.invoice ? `#${p.invoice}` : "—"}</td>
-                          <td className="py-2.5 px-3 whitespace-nowrap">
+                          <td className="py-1.5 px-2.5 whitespace-nowrap">{formatDateShort(p.date)}</td>
+                          <td className="py-1.5 px-2.5 font-semibold whitespace-nowrap">{p.reference || "—"}</td>
+                          <td className="py-1.5 px-2.5 whitespace-nowrap">{p.invoice ? `#${p.invoice}` : "—"}</td>
+                          <td className="py-1.5 px-2.5 whitespace-nowrap">
                             <Badge variant="outline" className="text-[10px]">
                               {p.mode.replace(/_/g, " ")}
                             </Badge>
                           </td>
-                          <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300 max-w-[280px] truncate">
+                          <td className="py-1.5 px-2.5 text-slate-600 dark:text-slate-300 max-w-[280px] truncate">
                             {p.description || "—"}
                           </td>
-                          <td className="py-2.5 px-3 text-right font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                          <td className="py-1.5 px-2.5 text-right font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
                             {formatMoney(p.amount, currency)}
                           </td>
                         </tr>
@@ -1627,18 +1627,18 @@ export default function Customer360View({
                   <table className="w-full text-xs text-left">
                     <thead className="bg-slate-50 dark:bg-zinc-950/60 border-b border-slate-200/80 dark:border-zinc-800 text-slate-600 dark:text-slate-300">
                       <tr>
-                        <th className="py-2.5 px-3 font-bold">Note #</th>
-                        <th className="py-2.5 px-3 font-bold">Type</th>
-                        <th className="py-2.5 px-3 font-bold">Date</th>
-                        <th className="py-2.5 px-3 font-bold">Description</th>
-                        <th className="py-2.5 px-3 font-bold text-right">Amount</th>
+                        <th className="py-1.5 px-2.5 font-bold">Note #</th>
+                        <th className="py-1.5 px-2.5 font-bold">Type</th>
+                        <th className="py-1.5 px-2.5 font-bold">Date</th>
+                        <th className="py-1.5 px-2.5 font-bold">Description</th>
+                        <th className="py-1.5 px-2.5 font-bold text-right">Amount</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
                       {paginatedNotes.items.map((cn) => (
                         <tr key={cn.id}>
-                          <td className="py-2.5 px-3 font-bold">{cn.creditNoteNumber}</td>
-                          <td className="py-2.5 px-3">
+                          <td className="py-1.5 px-2.5 font-bold">{cn.creditNoteNumber}</td>
+                          <td className="py-1.5 px-2.5">
                             <Badge
                               className={`text-[10px] font-bold ${
                                 cn.type === "DEBIT"
@@ -1649,11 +1649,11 @@ export default function Customer360View({
                               {cn.type}
                             </Badge>
                           </td>
-                          <td className="py-2.5 px-3 whitespace-nowrap">{formatDateShort(cn.date)}</td>
-                          <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300">
+                          <td className="py-1.5 px-2.5 whitespace-nowrap">{formatDateShort(cn.date)}</td>
+                          <td className="py-1.5 px-2.5 text-slate-600 dark:text-slate-300">
                             {cn.description || "—"}
                           </td>
-                          <td className="py-2.5 px-3 text-right font-bold tabular-nums">
+                          <td className="py-1.5 px-2.5 text-right font-bold tabular-nums">
                             {formatMoney(cn.amount, cn.currency || currency)}
                           </td>
                         </tr>
@@ -1671,19 +1671,19 @@ export default function Customer360View({
                   <table className="w-full text-xs text-left">
                     <thead className="bg-slate-50 dark:bg-zinc-950/60 border-b border-slate-200/80 dark:border-zinc-800 text-slate-600 dark:text-slate-300">
                       <tr>
-                        <th className="py-2.5 px-3 font-bold">Date</th>
-                        <th className="py-2.5 px-3 font-bold">Type</th>
-                        <th className="py-2.5 px-3 font-bold">Reference</th>
-                        <th className="py-2.5 px-3 font-bold">Description</th>
-                        <th className="py-2.5 px-3 font-bold text-right">Amount</th>
-                        <th className="py-2.5 px-3 font-bold text-right">Balance</th>
+                        <th className="py-1.5 px-2.5 font-bold">Date</th>
+                        <th className="py-1.5 px-2.5 font-bold">Type</th>
+                        <th className="py-1.5 px-2.5 font-bold">Reference</th>
+                        <th className="py-1.5 px-2.5 font-bold">Description</th>
+                        <th className="py-1.5 px-2.5 font-bold text-right">Amount</th>
+                        <th className="py-1.5 px-2.5 font-bold text-right">Balance</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
                       {paginatedLedger.items.map((tx) => (
                         <tr key={tx.id}>
-                          <td className="py-2.5 px-3 whitespace-nowrap">{formatDateShort(tx.createdAt)}</td>
-                          <td className="py-2.5 px-3">
+                          <td className="py-1.5 px-2.5 whitespace-nowrap">{formatDateShort(tx.createdAt)}</td>
+                          <td className="py-1.5 px-2.5">
                             <Badge
                               className={`text-[10px] font-bold ${
                                 tx.type === "CREDIT"
@@ -1694,14 +1694,14 @@ export default function Customer360View({
                               {tx.type}
                             </Badge>
                           </td>
-                          <td className="py-2.5 px-3 whitespace-nowrap font-medium">{tx.reference || tx.invoice || "—"}</td>
-                          <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300 max-w-[300px] truncate">
+                          <td className="py-1.5 px-2.5 whitespace-nowrap font-medium">{tx.reference || tx.invoice || "—"}</td>
+                          <td className="py-1.5 px-2.5 text-slate-600 dark:text-slate-300 max-w-[300px] truncate">
                             {tx.description}
                           </td>
-                          <td className="py-2.5 px-3 text-right font-bold tabular-nums">
+                          <td className="py-1.5 px-2.5 text-right font-bold tabular-nums">
                             {formatMoney(tx.amount, currency)}
                           </td>
-                          <td className="py-2.5 px-3 text-right tabular-nums font-semibold">
+                          <td className="py-1.5 px-2.5 text-right tabular-nums font-semibold">
                             {formatMoney(tx.newBalance, currency)}
                           </td>
                         </tr>
@@ -1711,7 +1711,7 @@ export default function Customer360View({
                 ))}
             </div>
             {financialTab === "invoices" && filteredInvoices.length > 0 && (
-              <div className="px-3.5 pb-3.5 pt-3 border-t border-slate-100 dark:border-zinc-800">
+              <div className="px-3 pb-2.5 pt-2 border-t border-slate-100 dark:border-zinc-800">
                 <TablePagination
                   className="mt-0 sm:mt-0"
                   page={paginatedInvoices.safePage}
@@ -1725,7 +1725,7 @@ export default function Customer360View({
               </div>
             )}
             {financialTab === "payments" && data.records.payments.length > 0 && (
-              <div className="px-3.5 pb-3.5 pt-3 border-t border-slate-100 dark:border-zinc-800">
+              <div className="px-3 pb-2.5 pt-2 border-t border-slate-100 dark:border-zinc-800">
                 <TablePagination
                   className="mt-0 sm:mt-0"
                   page={paginatedPayments.safePage}
@@ -1739,7 +1739,7 @@ export default function Customer360View({
               </div>
             )}
             {financialTab === "notes" && data.records.creditNotes.length > 0 && (
-              <div className="px-3.5 pb-3.5 pt-3 border-t border-slate-100 dark:border-zinc-800">
+              <div className="px-3 pb-2.5 pt-2 border-t border-slate-100 dark:border-zinc-800">
                 <TablePagination
                   className="mt-0 sm:mt-0"
                   page={paginatedNotes.safePage}
@@ -1753,7 +1753,7 @@ export default function Customer360View({
               </div>
             )}
             {financialTab === "ledger" && data.records.transactions.length > 0 && (
-              <div className="px-3.5 pb-3.5 pt-3 border-t border-slate-100 dark:border-zinc-800">
+              <div className="px-3 pb-2.5 pt-2 border-t border-slate-100 dark:border-zinc-800">
                 <TablePagination
                   className="mt-0 sm:mt-0"
                   page={paginatedLedger.safePage}
@@ -1770,10 +1770,10 @@ export default function Customer360View({
         </TabsContent>
 
         {/* TAB 4: NETWORK & ROUTES */}
-        <TabsContent value="network" className="space-y-4 mt-0">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <Card className="rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-              <CardContent className="p-4 sm:p-5">
+        <TabsContent value="network" className="space-y-2.5 mt-0">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+              <CardContent className="p-3 sm:p-3.5">
                 <HorizontalMixBars
                   title="Destination Corridors"
                   subtitle="Full country share breakdown"
@@ -1784,8 +1784,8 @@ export default function Customer360View({
               </CardContent>
             </Card>
 
-            <Card className="rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-              <CardContent className="p-4 sm:p-5 space-y-2">
+            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+              <CardContent className="p-3 sm:p-3.5 space-y-2">
                 <div>
                   <h4 className="text-sm font-bold text-slate-900 dark:text-white">
                     Carrier / Vendor Utilization
@@ -1798,8 +1798,8 @@ export default function Customer360View({
               </CardContent>
             </Card>
 
-            <Card className="rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-              <CardContent className="p-4 sm:p-5">
+            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+              <CardContent className="p-3 sm:p-3.5">
                 <HorizontalMixBars
                   title="Service Modes"
                   subtitle="Express, economy, air, or sea preference"
@@ -1810,8 +1810,8 @@ export default function Customer360View({
               </CardContent>
             </Card>
 
-            <Card className="rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-              <CardContent className="p-4 sm:p-5">
+            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+              <CardContent className="p-3 sm:p-3.5">
                 <HorizontalMixBars
                   title="Packaging & Payment Mode Mix"
                   subtitle="Operational packaging types used"
@@ -1820,7 +1820,7 @@ export default function Customer360View({
                   maxItems={6}
                 />
                 {data.breakdowns.paymentModes.length > 0 && (
-                  <div className="mt-4 pt-3 border-t border-slate-100 dark:border-zinc-800">
+                  <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-zinc-800">
                     <p className="text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">
                       Preferred Payment Channels
                     </p>
@@ -1843,8 +1843,8 @@ export default function Customer360View({
           </div>
 
           {/* Searchable Recipients Table */}
-          <Card className="rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs overflow-hidden">
-            <div className="p-3.5 border-b border-slate-100 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs overflow-hidden">
+            <div className="px-3 py-2 border-b border-slate-100 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                   <Users className="w-4 h-4 text-indigo-600" />
@@ -1870,33 +1870,33 @@ export default function Customer360View({
                 <table className="w-full text-xs text-left">
                   <thead className="bg-slate-50 dark:bg-zinc-950/60 border-b border-slate-200/80 dark:border-zinc-800 text-slate-600 dark:text-slate-300">
                     <tr>
-                      <th className="py-2.5 px-3 font-bold">Recipient / Consignee</th>
-                      <th className="py-2.5 px-3 font-bold">Destinations</th>
-                      <th className="py-2.5 px-3 font-bold text-right">Shipments</th>
-                      <th className="py-2.5 px-3 font-bold text-right">Weight</th>
-                      <th className="py-2.5 px-3 font-bold text-right">Revenue</th>
-                      <th className="py-2.5 px-3 font-bold text-right">Last Shipped</th>
+                      <th className="py-1.5 px-2.5 font-bold">Recipient / Consignee</th>
+                      <th className="py-1.5 px-2.5 font-bold">Destinations</th>
+                      <th className="py-1.5 px-2.5 font-bold text-right">Shipments</th>
+                      <th className="py-1.5 px-2.5 font-bold text-right">Weight</th>
+                      <th className="py-1.5 px-2.5 font-bold text-right">Revenue</th>
+                      <th className="py-1.5 px-2.5 font-bold text-right">Last Shipped</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
                     {paginatedRecipients.items.map((r) => (
                       <tr key={r.name} className="hover:bg-slate-50/80 dark:hover:bg-zinc-800/40">
-                        <td className="py-2.5 px-3 font-bold text-slate-900 dark:text-white">
+                        <td className="py-1.5 px-2.5 font-bold text-slate-900 dark:text-white">
                           {r.name}
                         </td>
-                        <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300">
+                        <td className="py-1.5 px-2.5 text-slate-600 dark:text-slate-300">
                           {r.destinations.join(", ") || "—"}
                         </td>
-                        <td className="py-2.5 px-3 text-right tabular-nums font-semibold">
+                        <td className="py-1.5 px-2.5 text-right tabular-nums font-semibold">
                           {r.shipments}
                         </td>
-                        <td className="py-2.5 px-3 text-right tabular-nums">
+                        <td className="py-1.5 px-2.5 text-right tabular-nums">
                           {r.weight.toFixed(1)} kg
                         </td>
-                        <td className="py-2.5 px-3 text-right tabular-nums font-bold text-emerald-600 dark:text-emerald-400">
+                        <td className="py-1.5 px-2.5 text-right tabular-nums font-bold text-emerald-600 dark:text-emerald-400">
                           {formatMoney(r.revenue, currency)}
                         </td>
-                        <td className="py-2.5 px-3 text-right whitespace-nowrap text-slate-500">
+                        <td className="py-1.5 px-2.5 text-right whitespace-nowrap text-slate-500">
                           {formatDateShort(r.lastShippedAt)}
                         </td>
                       </tr>
@@ -1906,7 +1906,7 @@ export default function Customer360View({
               )}
             </div>
             {filteredRecipients.length > 0 && (
-              <div className="px-3.5 pb-3.5 pt-3 border-t border-slate-100 dark:border-zinc-800">
+              <div className="px-3 pb-2.5 pt-2 border-t border-slate-100 dark:border-zinc-800">
                 <TablePagination
                   className="mt-0 sm:mt-0"
                   page={paginatedRecipients.safePage}
@@ -1923,11 +1923,11 @@ export default function Customer360View({
         </TabsContent>
 
         {/* TAB 5: PROFILE & KYC */}
-        <TabsContent value="profile" className="space-y-4 mt-0">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <TabsContent value="profile" className="space-y-2.5 mt-0">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5">
             {/* Contact & Address */}
-            <Card className="lg:col-span-2 rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-              <CardContent className="p-5 space-y-4">
+            <Card className="py-0 gap-0 lg:col-span-2 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+              <CardContent className="p-3 sm:p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                     <Building2 className="w-4 h-4 text-indigo-600" />
@@ -1945,7 +1945,7 @@ export default function Customer360View({
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
                   {[
                     { icon: Building2, label: "Company Name", value: customer.CompanyName },
                     { icon: User, label: "Contact Person", value: customer.PersonName },
@@ -1956,7 +1956,7 @@ export default function Customer360View({
                   ].map((row) => (
                     <div
                       key={row.label}
-                      className="rounded-xl border border-slate-100 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-900/50 p-3 flex items-start justify-between gap-2"
+                      className="rounded-lg border border-slate-100 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-900/50 px-3 py-2 flex items-start justify-between gap-2"
                     >
                       <div className="flex items-start gap-2.5 min-w-0">
                         <row.icon className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
@@ -1981,7 +1981,7 @@ export default function Customer360View({
                       )}
                     </div>
                   ))}
-                  <div className="sm:col-span-2 rounded-xl border border-slate-100 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-900/50 p-3 flex items-start justify-between gap-2">
+                  <div className="sm:col-span-2 rounded-lg border border-slate-100 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-900/50 px-3 py-2 flex items-start justify-between gap-2">
                     <div className="flex items-start gap-2.5 min-w-0">
                       <MapPin className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
                       <div>
@@ -2008,9 +2008,9 @@ export default function Customer360View({
             </Card>
 
             {/* Right Column: KYC + Credit + Lifecycle */}
-            <div className="space-y-4">
-              <Card className="rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-                <CardContent className="p-5 space-y-3">
+            <div className="space-y-2.5">
+              <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+                <CardContent className="p-3 sm:p-3.5 space-y-2">
                   <div className="flex items-center justify-between">
                     <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                       <FileText className="w-4 h-4 text-blue-600" />
@@ -2055,8 +2055,8 @@ export default function Customer360View({
                 </CardContent>
               </Card>
 
-              <Card className="rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-                <CardContent className="p-5 space-y-3">
+              <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+                <CardContent className="p-3 sm:p-3.5 space-y-2">
                   <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                     <CreditCard className="w-4 h-4 text-emerald-600" />
                     Credit Facility
@@ -2095,8 +2095,8 @@ export default function Customer360View({
                 </CardContent>
               </Card>
 
-              <Card className="rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-                <CardContent className="p-5 space-y-2.5 text-xs">
+              <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+                <CardContent className="p-3 sm:p-3.5 space-y-1.5 text-xs">
                   <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2 mb-1">
                     <Calendar className="w-4 h-4 text-violet-600" />
                     Relationship Lifecycle

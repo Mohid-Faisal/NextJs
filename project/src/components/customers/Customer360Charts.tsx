@@ -87,8 +87,8 @@ export function HealthScoreGauge({
       : "text-rose-600 dark:text-rose-400";
 
   return (
-    <div className="relative w-22 h-22 shrink-0 flex items-center justify-center">
-      <svg className="w-22 h-22 -rotate-90" viewBox="0 0 84 84">
+    <div className="relative w-18 h-18 shrink-0 flex items-center justify-center">
+      <svg className="w-18 h-18 -rotate-90" viewBox="0 0 84 84">
         <circle
           cx="42"
           cy="42"
@@ -137,7 +137,7 @@ export function RevenueTrendChart({
 
   return (
     <div className="flex flex-col h-full">
-      <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
+      <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
         <div>
           <h4 className="text-sm font-bold text-slate-900 dark:text-white">
             {mode === "financial"
@@ -179,7 +179,7 @@ export function RevenueTrendChart({
           No trend data recorded for this timeframe yet.
         </div>
       ) : (
-        <div className="w-full h-[270px]">
+        <div className="w-full h-[225px]">
           <ResponsiveContainer width="100%" height="100%">
             {mode === "financial" ? (
               <ComposedChart
@@ -314,7 +314,7 @@ export function RevenueTrendChart({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-4 mt-2 pt-2 border-t border-slate-100 dark:border-zinc-800 text-[11px] text-slate-500 dark:text-slate-400">
+      <div className="flex flex-wrap items-center gap-3 mt-1.5 pt-1.5 border-t border-slate-100 dark:border-zinc-800 text-[11px] text-slate-500 dark:text-slate-400">
         {mode === "financial" ? (
           <>
             <span className="inline-flex items-center gap-1.5">
@@ -389,8 +389,8 @@ export function StatusDonutChart({
       <h4 className="text-sm font-bold text-slate-900 dark:text-white mb-2">
         {title}
       </h4>
-      <div className="flex items-center gap-3">
-        <div className="w-32 h-32 shrink-0 relative">
+      <div className="flex items-center gap-2.5">
+        <div className="w-28 h-28 shrink-0 relative">
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
               <Pie
@@ -482,7 +482,7 @@ export function AgingChart({
   const total = buckets.reduce((s, b) => s + b.amount, 0);
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <div>
           <h4 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -521,7 +521,7 @@ export function AgingChart({
         {buckets.map((b, i) => (
           <div
             key={b.key}
-            className="rounded-xl border border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-900/60 p-2.5"
+            className="rounded-lg border border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-900/60 p-2"
           >
             <div className="flex items-center gap-1.5">
               <span
@@ -562,7 +562,7 @@ export function HorizontalMixBars({
   const maxVal = Math.max(...shown.map((i) => i.value), 1);
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       <div>
         <h4 className="text-sm font-bold text-slate-900 dark:text-white">
           {title}
@@ -636,7 +636,7 @@ export function VendorBarChart({
     );
   }
   return (
-    <div className="w-full h-[220px]">
+    <div className="w-full h-[195px]">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart
           data={shown}
