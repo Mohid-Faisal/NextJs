@@ -1773,9 +1773,12 @@ export default function ShipmentsPage() {
                                 <Edit className="mr-2 h-4 w-4" />
                                 Edit
                               </DropdownMenuItem>
-                              <DropdownMenuItem onSelect={() => router.push(`/dashboard/shipments/${shipment.id}`)}>
+                              <DropdownMenuItem
+                                onSelect={() => router.push(`/dashboard/shipments/${shipment.id}`)}
+                                className="font-medium text-indigo-700 dark:text-indigo-300"
+                              >
                                 <Eye className="mr-2 h-4 w-4" />
-                                View
+                                View 360° Profile
                               </DropdownMenuItem>
                               <DropdownMenuItem onSelect={() => router.push(`/dashboard/shipment-invoice/${shipment.id}`)}>
                                 <FileText className="mr-2 h-4 w-4" />
