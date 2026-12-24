@@ -7,7 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Menu, Bell, Maximize2, Minimize2, Search, Package, Globe,
   User, Users, CreditCard, Shield, Activity, Languages,
-  Sun, Moon, Monitor, Sparkles, LogOut, ArrowRight, ChevronRight
+  Sun, Moon, Monitor, LogOut, ArrowRight, ChevronRight
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useRegional } from "@/components/RegionalContext";
@@ -72,7 +72,6 @@ const Navbar = ({
   const [language, setLanguage] = useState("English");
   const [languageDialogOpen, setLanguageDialogOpen] = useState(false);
   const [languageSearch, setLanguageSearch] = useState("");
-  const [creditsLabel, setCreditsLabel] = useState<string>("—");
   const [mktNotifications, setMktNotifications] = useState<{
     unreadCount: number;
     openInquiriesCount: number;
@@ -209,20 +208,6 @@ const Navbar = ({
         applyGoogleTranslate(match.code);
       }
     }
-    void (async () => {
-      try {
-        const res = await fetch("/api/org/usage");
-        if (!res.ok) return;
-        const data = await res.json();
-        const max = data?.usage?.maxShipmentsPerMonth;
-        const used = data?.usage?.shipmentsThisMonth ?? 0;
-        if (typeof max === "number") {
-          setCreditsLabel(max < 0 ? "Unlimited" : String(Math.max(0, max - used)));
-        }
-      } catch {
-        // Ignore transient usage fetch error
-      }
-    })();
   }, []);
 
   const handleLanguageChange = (nextLang: string) => {
@@ -645,22 +630,6 @@ const Navbar = ({
               </div>
             </div>
             <DropdownMenuSeparator className="bg-slate-100 dark:bg-zinc-800 my-1" />
-
-            {/* PSS Credits */}
-            <DropdownMenuItem asChild>
-              <Link
-                href="/dashboard/settings/billing"
-                className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-900 text-sm font-medium transition-colors cursor-pointer text-foreground"
-              >
-                <span className="flex items-center gap-2.5">
-                  <Sparkles className="w-4 h-4 text-slate-500" />
-                  PSS Credits
-                </span>
-                <span className="text-xs font-semibold tabular-nums text-slate-600 dark:text-slate-300">
-                  {creditsLabel}
-                </span>
-              </Link>
-            </DropdownMenuItem>
 
             {/* Plan & Billing */}
             <DropdownMenuItem asChild>
