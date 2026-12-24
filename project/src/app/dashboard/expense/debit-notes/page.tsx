@@ -110,6 +110,13 @@ export default function DebitNotesPage() {
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
   const [refreshing, setRefreshing] = useState(false);
 
+  useEffect(() => {
+    const billParam = new URLSearchParams(window.location.search).get("bill");
+    if (billParam) {
+      setSearchTerm(billParam);
+    }
+  }, []);
+
   const [openCreateDialog, setOpenCreateDialog] = useState(false);
   const [editNoteId, setEditNoteId] = useState<number | null>(null);
 

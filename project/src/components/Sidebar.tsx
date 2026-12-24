@@ -255,11 +255,6 @@ const Sidebar = ({ isOpen }: { isOpen: boolean }) => {
   const subLinksIncome = [
     { href: "/dashboard/income/invoices", label: "Invoices", icon: FileText },
     { href: "/dashboard/income/revenue", label: "Revenue", icon: TrendingUp },
-    {
-      href: "/dashboard/income/credit-notes",
-      label: "Adjustments",
-      icon: FileText,
-    },
   ];
 
   const subLinksExpense = [
@@ -268,11 +263,6 @@ const Sidebar = ({ isOpen }: { isOpen: boolean }) => {
       href: "/dashboard/expense/payments",
       label: "Payments",
       icon: CreditCard,
-    },
-    {
-      href: "/dashboard/expense/debit-notes",
-      label: "Adjustments",
-      icon: FileText,
     },
   ];
 
@@ -537,7 +527,6 @@ const Sidebar = ({ isOpen }: { isOpen: boolean }) => {
                       .filter((sub) => {
                         if (sub.label === "Revenue") return hasPermission("view_revenue");
                         if (sub.label === "Invoices") return hasPermission("manage_billing") || hasPermission("view_revenue");
-                        if (sub.label === "Adjustments") return hasPermission("manage_billing");
                         return true;
                       })
                       .map(({ href, label, icon: Icon }) => (
@@ -603,7 +592,7 @@ const Sidebar = ({ isOpen }: { isOpen: boolean }) => {
                     {subLinksExpense
                       .filter((sub) => {
                         if (sub.label === "Payments") return hasPermission("manage_billing") || hasPermission("view_revenue");
-                        if (sub.label === "Bills" || sub.label === "Adjustments") return hasPermission("manage_billing");
+                        if (sub.label === "Bills") return hasPermission("manage_billing");
                         return true;
                       })
                       .map(({ href, label, icon: Icon }) => (

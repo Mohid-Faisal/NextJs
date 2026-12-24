@@ -109,6 +109,13 @@ export default function CreditNotesPage() {
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
   const [refreshing, setRefreshing] = useState(false);
 
+  useEffect(() => {
+    const invoiceParam = new URLSearchParams(window.location.search).get("invoice");
+    if (invoiceParam) {
+      setSearchTerm(invoiceParam);
+    }
+  }, []);
+
   const [openCreateDialog, setOpenCreateDialog] = useState(false);
   const [editNoteId, setEditNoteId] = useState<number | null>(null);
 
