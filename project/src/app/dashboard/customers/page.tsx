@@ -1027,8 +1027,15 @@ export default function CustomersPage() {
                       )}
                       {visibleColumns.CompanyName !== false && (
                         <td className="py-2.5 px-3 font-semibold text-[#0B1F3A] dark:text-slate-100">
-                          <span className="hidden sm:inline">{customer.CompanyName}</span>
-                          <span className="sm:hidden">{customer.CompanyName?.substring(0, 15)}...</span>
+                          <button
+                            type="button"
+                            onClick={() => router.push(`/dashboard/customers/${customer.id}`)}
+                            className="text-left hover:text-[#0057FF] dark:hover:text-sky-400 hover:underline transition-colors cursor-pointer"
+                            title="Open Customer 360° Profile & Business Intelligence"
+                          >
+                            <span className="hidden sm:inline">{customer.CompanyName}</span>
+                            <span className="sm:hidden">{customer.CompanyName?.substring(0, 15)}...</span>
+                          </button>
                         </td>
                       )}
                       {visibleColumns.PersonName !== false && (
@@ -1103,7 +1110,16 @@ export default function CustomersPage() {
                                 <MoreHorizontal className="w-4 h-4 text-slate-600 dark:text-slate-300" />
                               </button>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent className="w-36">
+                            <DropdownMenuContent className="w-44">
+                              <DropdownMenuItem
+                                onClick={() => {
+                                  router.push(`/dashboard/customers/${customer.id}`);
+                                }}
+                                className="font-medium text-indigo-700 dark:text-indigo-300"
+                              >
+                                <Eye className="mr-2 h-4 w-4" />
+                                View 360° Profile
+                              </DropdownMenuItem>
                               <DropdownMenuItem
                                 onClick={() => {
                                   setCustomerToEdit(customer);
@@ -1119,15 +1135,6 @@ export default function CustomersPage() {
                                 }}
                               >
                                 🗑️ Delete
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() => {
-                                  setSelectedCustomer(customer);
-                                  setOpenViewDialog(true);
-                                }}
-                              >
-                                <Eye className="mr-2 h-4 w-4" />
-                                View
                               </DropdownMenuItem>
                               <DropdownMenuItem
                                 onClick={() => {
