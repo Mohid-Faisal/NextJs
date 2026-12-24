@@ -375,6 +375,15 @@ export function StatusDonutChart({
     );
   }
 
+  const pieData = items.slice(0, 6).map((item) => ({
+    key: item.key,
+    label: item.label,
+    count: item.count,
+    value: item.value,
+    weight: item.weight,
+    sharePct: item.sharePct,
+  }));
+
   return (
     <div className="flex flex-col h-full">
       <h4 className="text-sm font-bold text-slate-900 dark:text-white mb-2">
@@ -385,7 +394,7 @@ export function StatusDonutChart({
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
               <Pie
-                data={items.slice(0, 6)}
+                data={pieData}
                 dataKey="count"
                 nameKey="label"
                 innerRadius={36}
@@ -393,7 +402,7 @@ export function StatusDonutChart({
                 paddingAngle={2}
                 strokeWidth={0}
               >
-                {items.slice(0, 6).map((entry, idx) => (
+                {pieData.map((entry, idx) => (
                   <Cell
                     key={entry.key}
                     fill={
@@ -611,7 +620,14 @@ export function VendorBarChart({
   items: BreakdownItem[];
   currency: string;
 }) {
-  const shown = items.slice(0, 6);
+  const shown = items.slice(0, 6).map((item) => ({
+    key: item.key,
+    label: item.label,
+    count: item.count,
+    value: item.value,
+    weight: item.weight,
+    sharePct: item.sharePct,
+  }));
   if (shown.length === 0) {
     return (
       <div className="py-10 text-center rounded-xl border border-dashed border-slate-200 dark:border-zinc-700 text-xs text-slate-400">
