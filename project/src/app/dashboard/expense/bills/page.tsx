@@ -1099,15 +1099,6 @@ export default function ExpenseBillsPage() {
                             </DropdownMenuItem>
                             <DropdownMenuItem
                               onClick={() => {
-                                window.location.href = `/dashboard/expense/debit-notes?bill=${encodeURIComponent(i.invoiceNumber)}&billId=${i.id}`;
-                              }}
-                              className="text-indigo-600 dark:text-indigo-400 font-medium"
-                            >
-                              <Edit className="mr-2 h-4 w-4" />
-                              Adjustment
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={() => {
                                 setInvoiceToDelete(i);
                                 setOpenDeleteDialog(true);
                               }}
