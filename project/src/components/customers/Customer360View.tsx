@@ -782,7 +782,7 @@ export default function Customer360View({
 
             {/* Right Health Gauge & Quick Edit */}
             <div className="flex items-center gap-3 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 lg:border-l border-slate-200/70 dark:border-zinc-700/70 lg:pl-4">
-              <div className="text-right hidden sm:block">
+              <div className="text-right">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Account Health
                 </p>
@@ -803,11 +803,26 @@ export default function Customer360View({
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                   Share: <strong className="tabular-nums">{kpis.revenueSharePct}%</strong> of org rev
                 </p>
+                {lifetime.daysSinceLastShipment != null &&
+                  lifetime.daysSinceLastShipment > 45 &&
+                  customer.ActiveStatus !== "Inactive" && (
+                    <span
+                      className={`inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                        lifetime.daysSinceLastShipment > 90
+                          ? "bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800"
+                          : "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800"
+                      }`}
+                      title="Re-engagement outreach recommended to prevent churn to competing forwarders."
+                    >
+                      <AlertTriangle className="w-3 h-3 shrink-0" />
+                      No shipments in {lifetime.daysSinceLastShipment}d
+                    </span>
+                  )}
                 {onEditCustomer && (
                   <button
                     type="button"
                     onClick={() => onEditCustomer(customer)}
-                    className="mt-1.5 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                    className="block ml-auto mt-1 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
                   >
                     Edit Profile →
                   </button>
@@ -987,62 +1002,81 @@ export default function Customer360View({
 
         {/* TAB 1: OVERVIEW & BUSINESS INTELLIGENCE */}
         <TabsContent value="overview" className="space-y-2.5 mt-0">
-          {/* Executive BI Insights Bar */}
-          {insights.length > 0 && (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
-              {insights.map((ins) => {
-                const styleMap = {
-                  positive:
-                    "border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/25 text-emerald-800 dark:text-emerald-200",
-                  info:
-                    "border-blue-200/80 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/25 text-blue-800 dark:text-blue-200",
-                  warning:
-                    "border-amber-200/80 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/25 text-amber-800 dark:text-amber-200",
-                  critical:
-                    "border-rose-200/80 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/25 text-rose-800 dark:text-rose-200",
-                };
-                const Icon =
-                  ins.severity === "positive"
-                    ? CheckCircle2
-                    : ins.severity === "critical"
-                    ? ShieldAlert
-                    : ins.severity === "warning"
-                    ? AlertTriangle
-                    : Lightbulb;
-                return (
-                  <div
-                    key={ins.id}
-                    className={`rounded-lg border px-2.5 py-2 flex items-start gap-2 ${styleMap[ins.severity]}`}
-                  >
-                    <Icon className="w-4 h-4 mt-0.5 shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs font-bold truncate">{ins.title}</p>
-                        {ins.metric && (
-                          <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-white/70 dark:bg-black/25 shrink-0 tabular-nums">
-                            {ins.metric}
-                          </span>
-                        )}
+          {/* Executive BI Insights Bar (equally distributed for remaining alerts) */}
+          {(() => {
+            const visibleInsights = insights.filter(
+              (ins) =>
+                ins.id !== "clean-ar" &&
+                ins.id !== "revenue-growth" &&
+                ins.id !== "recency-gap"
+            );
+            if (visibleInsights.length === 0) return null;
+            const gridColsClass =
+              visibleInsights.length === 1
+                ? "grid-cols-1"
+                : visibleInsights.length === 2
+                ? "grid-cols-1 sm:grid-cols-2"
+                : visibleInsights.length === 3
+                ? "grid-cols-1 md:grid-cols-3"
+                : visibleInsights.length === 4
+                ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
+                : "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3";
+            return (
+              <div className={`grid ${gridColsClass} gap-2 items-stretch`}>
+                {visibleInsights.map((ins) => {
+                  const styleMap = {
+                    positive:
+                      "border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/25 text-emerald-800 dark:text-emerald-200",
+                    info:
+                      "border-blue-200/80 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/25 text-blue-800 dark:text-blue-200",
+                    warning:
+                      "border-amber-200/80 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/25 text-amber-800 dark:text-amber-200",
+                    critical:
+                      "border-rose-200/80 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/25 text-rose-800 dark:text-rose-200",
+                  };
+                  const Icon =
+                    ins.severity === "positive"
+                      ? CheckCircle2
+                      : ins.severity === "critical"
+                      ? ShieldAlert
+                      : ins.severity === "warning"
+                      ? AlertTriangle
+                      : Lightbulb;
+                  return (
+                    <div
+                      key={ins.id}
+                      className={`h-full rounded-lg border px-2.5 py-2 flex items-start gap-2 ${styleMap[ins.severity]}`}
+                    >
+                      <Icon className="w-4 h-4 mt-0.5 shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-bold truncate">{ins.title}</p>
+                          {ins.metric && (
+                            <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-white/70 dark:bg-black/25 shrink-0 tabular-nums">
+                              {ins.metric}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] opacity-90 mt-0.5 leading-snug">
+                          {ins.description}
+                        </p>
                       </div>
-                      <p className="text-[11px] opacity-90 mt-0.5 leading-snug">
-                        {ins.description}
-                      </p>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                  );
+                })}
+              </div>
+            );
+          })()}
 
           {/* Trend Chart + Health Factor Breakdown */}
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-2.5">
-            <Card className="py-0 gap-0 xl:col-span-8 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-2.5 items-stretch">
+            <Card className="py-0 gap-0 xl:col-span-8 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs h-full">
               <CardContent className="p-3 sm:p-3.5 h-full">
                 <RevenueTrendChart data={data.timeSeries} currency={currency} />
               </CardContent>
             </Card>
 
-            <Card className="py-0 gap-0 xl:col-span-4 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+            <Card className="py-0 gap-0 xl:col-span-4 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs h-full">
               <CardContent className="p-3 sm:p-3.5 flex flex-col justify-between h-full gap-2">
                 <div>
                   <div className="flex items-center justify-between mb-2">
@@ -1119,13 +1153,13 @@ export default function Customer360View({
           </div>
 
           {/* Aging + Status Donuts */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5">
-            <Card className="py-0 gap-0 lg:col-span-6 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-              <CardContent className="p-3 sm:p-3.5">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-stretch">
+            <Card className="py-0 gap-0 md:col-span-12 xl:col-span-6 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs h-full">
+              <CardContent className="p-3 sm:p-3.5 h-full flex flex-col justify-center">
                 <AgingChart buckets={aging.buckets} currency={currency} />
               </CardContent>
             </Card>
-            <Card className="py-0 gap-0 lg:col-span-3 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+            <Card className="py-0 gap-0 md:col-span-6 xl:col-span-3 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs h-full">
               <CardContent className="p-3 sm:p-3.5 h-full">
                 <StatusDonutChart
                   title="Delivery Status Mix"
@@ -1135,7 +1169,7 @@ export default function Customer360View({
                 />
               </CardContent>
             </Card>
-            <Card className="py-0 gap-0 lg:col-span-3 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+            <Card className="py-0 gap-0 md:col-span-6 xl:col-span-3 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs h-full">
               <CardContent className="p-3 sm:p-3.5 h-full">
                 <StatusDonutChart
                   title="Invoice Status Mix"
@@ -1148,9 +1182,9 @@ export default function Customer360View({
           </div>
 
           {/* Top Lanes & Top Recipients Quick Preview */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
-            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-              <CardContent className="p-3 sm:p-3.5">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 items-stretch">
+            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs h-full">
+              <CardContent className="p-3 sm:p-3.5 h-full flex flex-col justify-between">
                 <HorizontalMixBars
                   title="Top Destination Corridors"
                   subtitle="Revenue and weight concentration by country"
@@ -1161,8 +1195,8 @@ export default function Customer360View({
               </CardContent>
             </Card>
 
-            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
-              <CardContent className="p-3 sm:p-3.5 space-y-2">
+            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs h-full">
+              <CardContent className="p-3 sm:p-3.5 h-full space-y-2">
                 <div className="flex items-center justify-between">
                   <div>
                     <h4 className="text-sm font-bold text-slate-900 dark:text-white">

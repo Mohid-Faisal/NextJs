@@ -179,7 +179,7 @@ export function RevenueTrendChart({
           No trend data recorded for this timeframe yet.
         </div>
       ) : (
-        <div className="w-full h-[225px]">
+        <div className="w-full flex-1 h-[255px] min-h-[255px]">
           <ResponsiveContainer width="100%" height="100%">
             {mode === "financial" ? (
               <ComposedChart
@@ -389,7 +389,7 @@ export function StatusDonutChart({
       <h4 className="text-sm font-bold text-slate-900 dark:text-white mb-2">
         {title}
       </h4>
-      <div className="flex items-center gap-2.5">
+      <div className="flex-1 flex items-center gap-2.5">
         <div className="w-28 h-28 shrink-0 relative">
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>

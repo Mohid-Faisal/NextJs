@@ -752,14 +752,6 @@ export function generateInsights(params: {
       description: `Follow up on ${fmt(overdueAmount)} in aged receivables to protect cash flow.`,
       metric: fmt(overdueAmount),
     });
-  } else if (kpis.outstandingReceivable === 0 && kpis.revenue > 0) {
-    insights.push({
-      id: "clean-ar",
-      severity: "positive",
-      title: "Zero overdue receivables",
-      description: `Outstanding balance is fully settled across invoiced shipments.`,
-      metric: `${kpis.collectionRatePct.toFixed(0)}% collected`,
-    });
   }
 
   if (docHealth.status === "expired" || docHealth.status === "expiring_soon") {
@@ -778,33 +770,13 @@ export function generateInsights(params: {
     });
   }
 
-  if (deltas.revenuePct != null && kpis.revenue > 0) {
-    if (deltas.revenuePct >= 15) {
-      insights.push({
-        id: "revenue-growth",
-        severity: "positive",
-        title: "Strong revenue expansion",
-        description: `Billing grew +${deltas.revenuePct}% compared to the preceding period. Ideal candidate for volume-tier pricing.`,
-        metric: `+${deltas.revenuePct}%`,
-      });
-    } else if (deltas.revenuePct <= -20) {
-      insights.push({
-        id: "revenue-decline",
-        severity: "warning",
-        title: "Revenue contraction detected",
-        description: `Billing declined ${deltas.revenuePct}% vs the prior period. Schedule an account review to diagnose volume shift.`,
-        metric: `${deltas.revenuePct}%`,
-      });
-    }
-  }
-
-  if (daysSinceLastShipment != null && daysSinceLastShipment > 45 && activeStatus !== "Inactive") {
+  if (deltas.revenuePct != null && kpis.revenue > 0 && deltas.revenuePct <= -20) {
     insights.push({
-      id: "recency-gap",
-      severity: daysSinceLastShipment > 90 ? "warning" : "info",
-      title: `No shipments in ${daysSinceLastShipment} days`,
-      description: "Re-engagement outreach recommended to prevent churn to competing forwarders.",
-      metric: `${daysSinceLastShipment}d idle`,
+      id: "revenue-decline",
+      severity: "warning",
+      title: "Revenue contraction detected",
+      description: `Billing declined ${deltas.revenuePct}% vs the prior period. Schedule an account review to diagnose volume shift.`,
+      metric: `${deltas.revenuePct}%`,
     });
   }
 
