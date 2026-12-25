@@ -1,124 +1,40 @@
-import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireApiSession } from "@/lib/auth/requireApiSession";
-import { orgData, orgWhere } from "@/lib/tenant/prismaScope";
+import { createHandler, fail, ok } from "@/lib/api/handler";
+import { orgData, orgWhere } from "@/lib/core/tenant";
 
-export async function GET(req: NextRequest) {
-  try {
-    const auth = await requireApiSession(req);
-    if (auth.error) return auth.error;
-    const session = auth.session;
+export const GET = createHandler({ errorMessage: "Failed to fetch vendor services" }, async ({ session }) =>
+  ok(await prisma.vendorservice.findMany({ where: orgWhere(session), orderBy: [{ vendor: "asc" }, { service: "asc" }] }))
+);
 
-    const vendorServices = await prisma.vendorservice.findMany({
-      where: orgWhere(session),
-      orderBy: [{ vendor: "asc" }, { service: "asc" }],
-    });
+export const POST = createHandler({ errorMessage: "Failed to create vendor service" }, async ({ req, session }) => {
+  const { vendor, service } = (await req.json()) as { vendor?: string; service?: string };
+  if (!vendor || !service) return fail("Vendor and service are required", 400);
 
-    return NextResponse.json(vendorServices);
-  } catch (error) {
-    console.error("Error fetching vendor services:", error);
-    return NextResponse.json(
-      { error: "Failed to fetch vendor services" },
-      { status: 500 }
-    );
-  }
-}
+  const existing = await prisma.vendorservice.findFirst({ where: orgWhere(session, { vendor, service }) });
+  if (existing) return fail("This vendor-service combination already exists", 400);
 
-export async function POST(req: NextRequest) {
-  try {
-    const auth = await requireApiSession(req);
-    if (auth.error) return auth.error;
-    const session = auth.session;
+  return ok(await prisma.vendorservice.create({ data: orgData(session, { vendor, service }) }));
+});
 
-    const body = await req.json();
-    const { vendor, service } = body;
+export const DELETE = createHandler({ errorMessage: "Failed to delete vendor service" }, async ({ session, searchParams }) => {
+  const id = searchParams.get("id");
+  if (!id) return fail("ID is required", 400);
 
-    if (!vendor || !service) {
-      return NextResponse.json(
-        { error: "Vendor and service are required" },
-        { status: 400 }
-      );
-    }
+  const idNum = parseInt(id, 10);
+  const record = await prisma.vendorservice.findFirst({ where: orgWhere(session, { id: idNum }) });
+  if (!record) return fail("Vendor service not found", 404);
 
-    const existing = await prisma.vendorservice.findFirst({
-      where: orgWhere(session, { vendor, service }),
-    });
+  await Promise.all([
+    prisma.rate.deleteMany({
+      where: orgWhere(session, { vendor: { equals: record.vendor }, service: { equals: record.service } }),
+    }),
+    prisma.filename
+      .deleteMany({
+        where: orgWhere(session, { vendor: { equals: record.vendor }, service: { equals: record.service }, fileType: "rate" }),
+      })
+      .catch(() => {}),
+  ]);
 
-    if (existing) {
-      return NextResponse.json(
-        { error: "This vendor-service combination already exists" },
-        { status: 400 }
-      );
-    }
-
-    const vendorService = await prisma.vendorservice.create({
-      data: orgData(session, { vendor, service }),
-    });
-
-    return NextResponse.json(vendorService);
-  } catch (error) {
-    console.error("Error creating vendor service:", error);
-    return NextResponse.json(
-      { error: "Failed to create vendor service" },
-      { status: 500 }
-    );
-  }
-}
-
-export async function DELETE(req: NextRequest) {
-  try {
-    const auth = await requireApiSession(req);
-    if (auth.error) return auth.error;
-    const session = auth.session;
-
-    const { searchParams } = new URL(req.url);
-    const id = searchParams.get("id");
-
-    if (!id) {
-      return NextResponse.json({ error: "ID is required" }, { status: 400 });
-    }
-
-    const record = await prisma.vendorservice.findFirst({
-      where: orgWhere(session, { id: parseInt(id, 10) }),
-    });
-
-    if (!record) {
-      return NextResponse.json(
-        { error: "Vendor service not found" },
-        { status: 404 }
-      );
-    }
-
-    const [deletedRates] = await Promise.all([
-      prisma.rate.deleteMany({
-        where: orgWhere(session, {
-          vendor: { equals: record.vendor},
-          service: { equals: record.service},
-        }),
-      }),
-      prisma.filename.deleteMany({
-        where: orgWhere(session, {
-          vendor: { equals: record.vendor},
-          service: { equals: record.service},
-          fileType: "rate",
-        }),
-      }).catch(() => {}),
-    ]);
-
-    console.log(
-      `Cascade delete for vendorService "${record.vendor} → ${record.service}": ${deletedRates.count} rates removed`
-    );
-
-    await prisma.vendorservice.delete({
-      where: { id: parseInt(id, 10) },
-    });
-
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    console.error("Error deleting vendor service:", error);
-    return NextResponse.json(
-      { error: "Failed to delete vendor service" },
-      { status: 500 }
-    );
-  }
-}
+  await prisma.vendorservice.delete({ where: { id: idNum } });
+  return ok({ success: true });
+});

@@ -1,32 +1,54 @@
-import jwt from "jsonwebtoken";
 import { Country } from "country-state-city";
 import { defaultAccounts } from "@/lib/accounts/defaultAccounts";
-import { nextJournalEntryNumber } from "@/lib/tenant/orgJournalChart";
-import { getJwtSecretString } from "@/lib/auth/jwtSecret";
+import { nextJournalEntryNumber } from "@/lib/core/tenant";
+import {
+  buildShipmentDebitTransactionLineDescription,
+  generateVendorInvoiceNumber,
+  money,
+} from "@/lib/core/format";
 import { parseDateInputAsLocalDate } from "@/lib/noteFormats";
 
-export function decodeToken(token: string) {
-  try {
-    const decoded = jwt.verify(token, getJwtSecretString());
-    return decoded as { id: string; email: string; name: string };
-  } catch {
-    return null;
-  }
+export { generateVendorInvoiceNumber, buildShipmentDebitTransactionLineDescription };
+
+const CORE_ACCOUNT_NAMES = ["Cash", "Accounts Receivable", "Accounts Payable", "Logistics Services Revenue", "Vendor Expense"];
+
+type PartyKind = "customer" | "vendor";
+type TxType = "CUSTOMER_DEBIT" | "CUSTOMER_CREDIT" | "VENDOR_DEBIT" | "VENDOR_CREDIT" | "COMPANY_DEBIT" | "COMPANY_CREDIT";
+
+const JOURNAL_RULES: Record<TxType, [string, string, string, string]> = {
+  CUSTOMER_DEBIT: ["ar", "Debit: Customer owes money", "rev", "Credit: Revenue earned"],
+  CUSTOMER_CREDIT: ["cash", "Debit: Cash received", "ar", "Credit: Accounts receivable reduced"],
+  VENDOR_DEBIT: ["exp", "Debit: Expense incurred", "ap", "Credit: Accounts payable increased"],
+  VENDOR_CREDIT: ["ap", "Debit: Accounts payable reduced", "cash", "Credit: Cash paid"],
+  COMPANY_DEBIT: ["cash", "Debit: Cash received", "rev", "Credit: Revenue earned"],
+  COMPANY_CREDIT: ["exp", "Debit: Expense incurred", "cash", "Credit: Cash paid"],
+};
+
+function normalizeZoneKey(raw: string | number | null | undefined): string {
+  if (raw == null) return "";
+  const str = String(raw).trim();
+  const m = str.match(/Zone\s*(\d+[A-Za-z]?)/i);
+  return (m ? m[1] : str.replace(/^Zone\s*/i, "").trim() || str).replace(/^0+(\d)/, "$1").toUpperCase();
 }
 
-/**
- * Generate a unique, org-scoped invoice number.
- * Backed by the atomic OrgSequence counter.
- */
-export async function generateInvoiceNumber(
-  prismaClient: any,
-  organizationId?: number
-): Promise<string> {
-  const { nextSequenceNumber } = await import("@/lib/sequences");
-  const { prisma } = await import("@/lib/prisma");
+function docTypeFromPackaging(packaging?: string | null): string {
+  const p = String(packaging || "").trim().toLowerCase();
+  if (p === "document" || p === "doc") return "Document";
+  if (p === "fedex pak" || p === "fedexpak") return "FedEx Pak";
+  return p === "envelope" ? "Envelope" : "Non Document";
+}
 
+const invoiceRefOr = (invoiceNumber: string) => [
+  { reference: invoiceNumber },
+  { invoice: invoiceNumber },
+  { reference: { startsWith: `Invoice: ${invoiceNumber}` } },
+];
+
+/** Generate a unique, org-scoped invoice number backed by the atomic OrgSequence counter. */
+export async function generateInvoiceNumber(prismaClient: any, organizationId?: number): Promise<string> {
+  const [{ nextSequenceNumber }, { prisma }] = await Promise.all([import("@/lib/sequences"), import("@/lib/prisma")]);
   const orgId = organizationId ?? 1;
-  const key = `invoice_number`;
+  const key = "invoice_number";
   const orgScope = organizationId != null ? { organizationId } : {};
 
   const existing = await prisma.orgSequence.findUnique({
@@ -36,189 +58,75 @@ export async function generateInvoiceNumber(
 
   if (!existing) {
     const [recentShipments, recentInvoices] = await Promise.all([
-      prismaClient.shipment.findMany({
-        where: {
-          ...orgScope,
-          invoiceNumber: { not: null },
-        },
-        orderBy: { id: "desc" },
-        take: 500,
-        select: { invoiceNumber: true },
-      }),
-      prismaClient.invoice.findMany({
-        where: orgScope,
-        orderBy: { id: "desc" },
-        take: 500,
-        select: { invoiceNumber: true },
-      }),
+      prismaClient.shipment.findMany({ where: { ...orgScope, invoiceNumber: { not: null } }, orderBy: { id: "desc" }, take: 500, select: { invoiceNumber: true } }),
+      prismaClient.invoice.findMany({ where: orgScope, orderBy: { id: "desc" }, take: 500, select: { invoiceNumber: true } }),
     ]);
-
-    const numericValues = [
-      ...recentShipments.map((s: { invoiceNumber: string | null }) => s.invoiceNumber),
-      ...recentInvoices.map((inv: { invoiceNumber: string | null }) => inv.invoiceNumber),
-    ]
-      .filter((inv: string | null): inv is string => !!inv && /^\d+$/.test(inv.trim()))
-      .map((inv: string) => parseInt(inv.trim(), 10))
-      .filter((num: number) => !isNaN(num));
-
-    const seed =
-      numericValues.length > 0
-        ? Math.max(Math.max(...numericValues) + 5, 600000)
-        : 600000;
-
+    const nums = [...recentShipments, ...recentInvoices]
+      .map((r: { invoiceNumber: string | null }) => r.invoiceNumber)
+      .filter((v): v is string => !!v && /^\d+$/.test(v.trim()))
+      .map((v) => parseInt(v.trim(), 10))
+      .filter((n) => !isNaN(n));
+    const seed = nums.length > 0 ? Math.max(Math.max(...nums) + 5, 600000) : 600000;
     try {
-      await prisma.orgSequence.create({
-        data: { organizationId: orgId, key, nextNumber: seed + 1 },
-      });
+      await prisma.orgSequence.create({ data: { organizationId: orgId, key, nextNumber: seed + 1 } });
       return seed.toString().padStart(6, "0");
     } catch {
-      // Lost a race to seed — fall through to the atomic increment.
+      // Lost race to seed — fall through to atomic increment.
     }
   }
 
-  // Advance sequence until neither candidate nor its companion vendor invoice (+2) collides
   for (let attempt = 0; attempt < 50; attempt++) {
-    const next = await nextSequenceNumber(prismaClient, orgId, key);
-    const nextNumber = Math.max(next, 600000);
-    const candidate = nextNumber.toString().padStart(6, "0");
-    const vendorCompanion = generateVendorInvoiceNumber(candidate);
-
-    const [existingInv, existingShip] = await Promise.all([
-      prismaClient.invoice.findFirst({
-        where: {
-          ...orgScope,
-          invoiceNumber: { in: [candidate, vendorCompanion] },
-        },
-        select: { id: true },
-      }),
-      prismaClient.shipment.findFirst({
-        where: {
-          ...orgScope,
-          invoiceNumber: { in: [candidate, vendorCompanion] },
-        },
-        select: { id: true },
-      }),
+    const candidate = Math.max(await nextSequenceNumber(prismaClient, orgId, key), 600000).toString().padStart(6, "0");
+    const pair = [candidate, generateVendorInvoiceNumber(candidate)];
+    const [inv, ship] = await Promise.all([
+      prismaClient.invoice.findFirst({ where: { ...orgScope, invoiceNumber: { in: pair } }, select: { id: true } }),
+      prismaClient.shipment.findFirst({ where: { ...orgScope, invoiceNumber: { in: pair } }, select: { id: true } }),
     ]);
-
-    if (!existingInv && !existingShip) {
-      return candidate;
-    }
+    if (!inv && !ship) return candidate;
   }
 
-  const fallback = await nextSequenceNumber(prismaClient, orgId, key);
-  return Math.max(fallback, 600000).toString().padStart(6, "0");
-}
-
-export function generateVendorInvoiceNumber(customerInvoiceNumber: string): string {
-  const customerNumber = parseInt(customerInvoiceNumber, 10);
-  if (isNaN(customerNumber)) {
-    return "600002";
-  }
-  const vendorNumber = customerNumber + 2;
-  return vendorNumber.toString().padStart(6, "0");
-}
-
-export function normalizeZoneKey(raw: string | number | null | undefined): string {
-  if (raw == null) return "";
-  const str = String(raw).trim();
-  const m = str.match(/Zone\s*(\d+[A-Za-z]?)/i);
-  const stripped = m ? m[1] : str.replace(/^Zone\s*/i, "").trim() || str;
-  return stripped.replace(/^0+(\d)/, "$1").toUpperCase();
-}
-
-export function resolveDocTypeFromPackaging(packaging?: string | null): string {
-  const p = String(packaging || "").trim().toLowerCase();
-  if (p === "document" || p === "doc") return "Document";
-  if (p === "fedex pak" || p === "fedexpak") return "FedEx Pak";
-  if (p === "envelope") return "Envelope";
-  return "Non Document";
+  return Math.max(await nextSequenceNumber(prismaClient, orgId, key), 600000).toString().padStart(6, "0");
 }
 
 export async function lookupVendorRate(
   prismaClient: any,
-  params: {
-    organizationId: number;
-    vendor?: string | null;
-    serviceMode?: string | null;
-    destination?: string | null;
-    packaging?: string | null;
-    weight?: number | string | null;
-  }
-): Promise<{
-  vendorPrice: number;
-  fixedCharge: number;
-  zone: string;
-  service: string;
-  vendor: string;
-  weight: number;
-} | null> {
+  params: { organizationId: number; vendor?: string | null; serviceMode?: string | null; destination?: string | null; packaging?: string | null; weight?: number | string | null }
+): Promise<{ vendorPrice: number; fixedCharge: number; zone: string; service: string; vendor: string; weight: number } | null> {
   try {
     const orgId = params.organizationId;
     const weightNumber = parseFloat(String(params.weight ?? 0));
     const rawDest = String(params.destination ?? "").trim();
-    if (!orgId || !rawDest || isNaN(weightNumber) || weightNumber <= 0) {
-      return null;
-    }
+    if (!orgId || !rawDest || isNaN(weightNumber) || weightNumber <= 0) return null;
 
-    const docType = resolveDocTypeFromPackaging(params.packaging);
+    const docType = docTypeFromPackaging(params.packaging);
     const vendorName = String(params.vendor ?? "").trim();
     const serviceName = String(params.serviceMode ?? "").trim();
-
-    const allCountries = Country.getAllCountries();
-    const matchedCountry = allCountries.find(
-      (c) =>
-        c.isoCode.toLowerCase() === rawDest.toLowerCase() ||
-        c.name.toLowerCase() === rawDest.toLowerCase()
+    const matchedCountry = Country.getAllCountries().find(
+      (c) => c.isoCode.toLowerCase() === rawDest.toLowerCase() || c.name.toLowerCase() === rawDest.toLowerCase()
     );
     const destIso = matchedCountry?.isoCode || rawDest;
     const destName = matchedCountry?.name || rawDest;
-
     const destOr: any[] = [
       { code: { equals: destIso } },
       { country: { equals: destName } },
       { country: { contains: destName } },
+      ...(rawDest.length >= 2 ? [{ code: { contains: rawDest } }, { country: { contains: rawDest } }] : []),
     ];
-    if (rawDest.length >= 2) {
-      destOr.push({ code: { contains: rawDest } });
-      destOr.push({ country: { contains: rawDest } });
-    }
 
-    const candidateServices = new Set<string>();
-    if (serviceName) {
-      candidateServices.add(serviceName.toLowerCase());
-    }
-    if (vendorName) {
-      const vsRows = await prismaClient.vendorservice.findMany({
-        where: {
-          organizationId: orgId,
-          vendor: { equals: vendorName },
-        },
-        select: { service: true },
-      });
-      for (const vs of vsRows) {
-        if (vs.service) candidateServices.add(vs.service.trim().toLowerCase());
-      }
-    }
+    const candidateServices = new Set<string>(serviceName ? [serviceName.toLowerCase()] : []);
+    const [vsRows, zoneRows] = await Promise.all([
+      vendorName
+        ? prismaClient.vendorservice.findMany({ where: { organizationId: orgId, vendor: { equals: vendorName } }, select: { service: true } })
+        : Promise.resolve([]),
+      prismaClient.zone.findMany({ where: { organizationId: orgId, OR: destOr }, select: { zone: true, country: true, code: true, service: true } }),
+    ]);
+    for (const vs of vsRows) if (vs.service) candidateServices.add(vs.service.trim().toLowerCase());
+    if (!zoneRows?.length) return null;
 
-    const zoneRows = await prismaClient.zone.findMany({
-      where: {
-        organizationId: orgId,
-        OR: destOr,
-      },
-      select: { zone: true, country: true, code: true, service: true },
-    });
-
-    if (!zoneRows || zoneRows.length === 0) {
-      return null;
-    }
-
-    const matchingZones =
-      candidateServices.size > 0
-        ? zoneRows.filter((z: any) =>
-            candidateServices.has(String(z.service || "").trim().toLowerCase())
-          )
-        : zoneRows;
-    const activeZones = matchingZones.length > 0 ? matchingZones : zoneRows;
+    const filteredZones = candidateServices.size > 0
+      ? zoneRows.filter((z: any) => candidateServices.has(String(z.service || "").trim().toLowerCase()))
+      : zoneRows;
+    const activeZones = filteredZones.length > 0 ? filteredZones : zoneRows;
 
     const targetZoneKeys = new Set<string>();
     const zoneServicePairs = new Set<string>();
@@ -230,72 +138,41 @@ export async function lookupVendorRate(
         if (zs) zoneServicePairs.add(`${zs}|${zk}`);
       }
     }
+    if (targetZoneKeys.size === 0) return null;
 
-    if (targetZoneKeys.size === 0) {
-      return null;
-    }
-
-    const rateWhere: any = {
+    const baseWhere: any = {
       organizationId: orgId,
       docType: { equals: docType },
       weight: { gte: weightNumber },
+      ...(vendorName ? { vendor: { equals: vendorName } } : {}),
     };
-    if (vendorName) {
-      rateWhere.vendor = { equals: vendorName };
-    }
-    if (serviceName) {
-      rateWhere.service = { equals: serviceName };
-    }
-
     let rateRows = await prismaClient.rate.findMany({
-      where: rateWhere,
+      where: { ...baseWhere, ...(serviceName ? { service: { equals: serviceName } } : {}) },
       orderBy: [{ weight: "asc" }, { price: "asc" }],
     });
-
     if (rateRows.length === 0 && vendorName && serviceName) {
-      rateRows = await prismaClient.rate.findMany({
-        where: {
-          organizationId: orgId,
-          docType: { equals: docType },
-          weight: { gte: weightNumber },
-          vendor: { equals: vendorName },
-        },
-        orderBy: [{ weight: "asc" }, { price: "asc" }],
-      });
+      rateRows = await prismaClient.rate.findMany({ where: baseWhere, orderBy: [{ weight: "asc" }, { price: "asc" }] });
     }
 
     const matchedRates = rateRows.filter((r: any) => {
-      const rZone = normalizeZoneKey(r.zone);
-      const rService = String(r.service || "").trim().toLowerCase();
-      return (
-        zoneServicePairs.has(`${rService}|${rZone}`) ||
-        targetZoneKeys.has(rZone)
-      );
+      const rz = normalizeZoneKey(r.zone);
+      return zoneServicePairs.has(`${String(r.service || "").trim().toLowerCase()}|${rz}`) || targetZoneKeys.has(rz);
     });
+    if (matchedRates.length === 0) return null;
 
-    if (matchedRates.length === 0) {
-      return null;
-    }
-
-    const minMatchedWeight = matchedRates[0].weight;
-    const lowestBracketRates = matchedRates.filter(
-      (r: any) => Math.abs(Number(r.weight) - Number(minMatchedWeight)) < 1e-6
-    );
-    const bestRate = lowestBracketRates.reduce((best: any, curr: any) =>
-      curr.price < best.price ? curr : best
-    );
+    const minWeight = Number(matchedRates[0].weight);
+    const bestRate = matchedRates
+      .filter((r: any) => Math.abs(Number(r.weight) - minWeight) < 1e-6)
+      .reduce((best: any, curr: any) => (curr.price < best.price ? curr : best));
 
     const fixedChargeRow = await prismaClient.fixedCharge.findFirst({
-      where: {
-        organizationId: orgId,
-        weight: { gte: weightNumber },
-      },
+      where: { organizationId: orgId, weight: { gte: weightNumber } },
       orderBy: { weight: "asc" },
     });
 
     return {
-      vendorPrice: Number(bestRate.price) || 0,
-      fixedCharge: Number(fixedChargeRow?.fixedCharge) || 0,
+      vendorPrice: money(bestRate.price),
+      fixedCharge: money(fixedChargeRow?.fixedCharge),
       zone: normalizeZoneKey(bestRate.zone),
       service: bestRate.service,
       vendor: bestRate.vendor,
@@ -307,511 +184,178 @@ export async function lookupVendorRate(
   }
 }
 
-export async function addCustomerTransaction(
-  prisma: any,
-  customerId: number,
-  type: 'CREDIT' | 'DEBIT',
-  amount: number,
-  description: string,
-  reference?: string,
-  invoice?: string,
-  date?: Date | string,
-  organizationId?: number
+async function addPartyTransaction(
+  prisma: any, kind: PartyKind, partyId: number, type: "CREDIT" | "DEBIT", amount: number,
+  description: string, reference?: string, invoice?: string, date?: Date | string, organizationId?: number
 ) {
   const amountNum = Number(amount) || 0;
-  const delta = type === 'CREDIT' ? amountNum : -amountNum;
+  // Customer receivable: CREDIT increases, DEBIT decreases. Vendor payable: DEBIT increases, CREDIT decreases.
+  const delta = (kind === "customer" ? type === "CREDIT" : type === "DEBIT") ? amountNum : -amountNum;
+  const partyModel = kind === "customer" ? prisma.customers : prisma.vendors;
+  const txModel = kind === "customer" ? prisma.customerTransaction : prisma.vendorTransaction;
+  const fk = kind === "customer" ? "customerId" : "vendorId";
 
-  const updatedCustomer = await prisma.customers.update({
-    where: { id: customerId },
-    data: {
-      currentBalance: { increment: delta },
-    },
-    select: { currentBalance: true },
-  });
-
-  const newBalance = Number(updatedCustomer.currentBalance);
+  const updated = await partyModel.update({ where: { id: partyId }, data: { currentBalance: { increment: delta } }, select: { currentBalance: true } });
+  const newBalance = Number(updated.currentBalance);
   const previousBalance = newBalance - delta;
-  const transactionDate = date ? parseDateInputAsLocalDate(date) : new Date();
 
-  await prisma.customerTransaction.create({
+  await txModel.create({
     data: {
-      customerId,
-      type,
-      amount: amountNum,
-      description,
-      reference: reference ?? invoice ?? null,
-      invoice: invoice ?? null,
-      previousBalance,
-      newBalance,
-      createdAt: transactionDate,
+      [fk]: partyId, type, amount: amountNum, description,
+      reference: reference ?? invoice ?? null, invoice: invoice ?? null,
+      previousBalance, newBalance,
+      createdAt: date ? parseDateInputAsLocalDate(date) : new Date(),
       ...(organizationId != null ? { organizationId } : {}),
-    }
+    },
   });
-
   return { previousBalance, newBalance };
 }
 
-export async function addVendorTransaction(
-  prisma: any,
-  vendorId: number,
-  type: 'CREDIT' | 'DEBIT',
-  amount: number,
-  description: string,
-  reference?: string,
-  invoice?: string,
-  date?: Date | string,
-  organizationId?: number
+export function addCustomerTransaction(
+  prisma: any, customerId: number, type: "CREDIT" | "DEBIT", amount: number,
+  description: string, reference?: string, invoice?: string, date?: Date | string, organizationId?: number
 ) {
-  const amountNum = Number(amount) || 0;
-  const delta = type === 'DEBIT' ? amountNum : -amountNum;
-
-  const updatedVendor = await prisma.vendors.update({
-    where: { id: vendorId },
-    data: {
-      currentBalance: { increment: delta },
-    },
-    select: { currentBalance: true },
-  });
-
-  const newBalance = Number(updatedVendor.currentBalance);
-  const previousBalance = newBalance - delta;
-  const transactionDate = date ? parseDateInputAsLocalDate(date) : new Date();
-
-  await prisma.vendorTransaction.create({
-    data: {
-      vendorId,
-      type,
-      amount: amountNum,
-      description,
-      reference: reference ?? invoice ?? null,
-      invoice: invoice ?? null,
-      previousBalance,
-      newBalance,
-      createdAt: transactionDate,
-      ...(organizationId != null ? { organizationId } : {}),
-    }
-  });
-
-  return { previousBalance, newBalance };
+  return addPartyTransaction(prisma, "customer", customerId, type, amount, description, reference, invoice, date, organizationId);
 }
 
-export function buildShipmentDebitTransactionLineDescription(
-  trackingId: string,
-  country: string,
-  packaging: string,
-  weightKg: number
-): string {
-  return `Tracking: ${trackingId} | Country: ${country} | Type: ${packaging} | Weight: ${weightKg}Kg`;
+export function addVendorTransaction(
+  prisma: any, vendorId: number, type: "CREDIT" | "DEBIT", amount: number,
+  description: string, reference?: string, invoice?: string, date?: Date | string, organizationId?: number
+) {
+  return addPartyTransaction(prisma, "vendor", vendorId, type, amount, description, reference, invoice, date, organizationId);
 }
 
 export async function syncShipmentInvoiceDebitTransactionDescriptions(
   prisma: any,
-  params: {
-    lineDescription: string;
-    invoices: Array<{
-      customerId: number | null;
-      vendorId: number | null;
-      invoiceNumber: string;
-    }>;
-  }
+  params: { lineDescription: string; invoices: Array<{ customerId: number | null; vendorId: number | null; invoiceNumber: string }> }
 ) {
-  const { lineDescription, invoices } = params;
-  const isCreditRef = (ref: string | null | undefined, inv: string | null | undefined) =>
-    (ref ?? "").startsWith("CREDIT-") || (inv ?? "").startsWith("CREDIT-");
-
-  for (const inv of invoices) {
-    if (inv.customerId) {
-      const candidates = await prisma.customerTransaction.findMany({
-        where: {
-          customerId: inv.customerId,
-          type: "DEBIT",
-          OR: [
-            { reference: inv.invoiceNumber },
-            { invoice: inv.invoiceNumber },
-            { reference: { startsWith: `Invoice: ${inv.invoiceNumber}` } },
-          ],
-        },
-        orderBy: { createdAt: "asc" },
-      });
-      const row =
-        candidates.find(
-          (c: { reference?: string | null; invoice?: string | null; description?: string }) =>
-            !isCreditRef(c.reference, c.invoice) && (c.description?.startsWith("Tracking:") ?? false)
-        ) ??
-        candidates.find(
-          (c: { reference?: string | null; invoice?: string | null }) =>
-            !isCreditRef(c.reference, c.invoice)
-        );
-      if (row) {
-        await prisma.customerTransaction.update({
-          where: { id: row.id },
-          data: { description: lineDescription },
-        });
-      }
-    }
-
-    if (inv.vendorId) {
-      const candidates = await prisma.vendorTransaction.findMany({
-        where: {
-          vendorId: inv.vendorId,
-          type: "DEBIT",
-          OR: [
-            { reference: inv.invoiceNumber },
-            { invoice: inv.invoiceNumber },
-            { reference: { startsWith: `Invoice: ${inv.invoiceNumber}` } },
-          ],
-        },
-        orderBy: { createdAt: "asc" },
-      });
-      const row =
-        candidates.find(
-          (c: { reference?: string | null; invoice?: string | null; description?: string }) =>
-            !isCreditRef(c.reference, c.invoice) && (c.description?.startsWith("Tracking:") ?? false)
-        ) ??
-        candidates.find(
-          (c: { reference?: string | null; invoice?: string | null }) =>
-            !isCreditRef(c.reference, c.invoice)
-        );
-      if (row) {
-        await prisma.vendorTransaction.update({
-          where: { id: row.id },
-          data: { description: lineDescription },
-        });
-      }
-    }
+  const isCreditRef = (ref?: string | null, inv?: string | null) => (ref ?? "").startsWith("CREDIT-") || (inv ?? "").startsWith("CREDIT-");
+  const syncSide = async (model: any, fk: string, partyId: number, invoiceNumber: string) => {
+    const candidates = await model.findMany({ where: { [fk]: partyId, type: "DEBIT", OR: invoiceRefOr(invoiceNumber) }, orderBy: { createdAt: "asc" } });
+    const row =
+      candidates.find((c: any) => !isCreditRef(c.reference, c.invoice) && c.description?.startsWith("Tracking:")) ??
+      candidates.find((c: any) => !isCreditRef(c.reference, c.invoice));
+    if (row) await model.update({ where: { id: row.id }, data: { description: params.lineDescription } });
+  };
+  for (const inv of params.invoices) {
+    if (inv.customerId) await syncSide(prisma.customerTransaction, "customerId", inv.customerId, inv.invoiceNumber);
+    if (inv.vendorId) await syncSide(prisma.vendorTransaction, "vendorId", inv.vendorId, inv.invoiceNumber);
   }
+}
+
+async function syncPartyInvoiceBalance(
+  prisma: any, kind: PartyKind, invoice: any, oldAmountNum: number, newAmountNum: number,
+  oldPartyId: number | null | undefined, newPartyId: number | null | undefined, orgScope: Record<string, unknown>
+): Promise<boolean> {
+  const partyChanged = oldPartyId !== undefined && oldPartyId !== newPartyId;
+  const amountDiff = newAmountNum - oldAmountNum;
+  const isCustomer = kind === "customer";
+  const sign = isCustomer ? -1 : 1;
+  const partyModel = isCustomer ? prisma.customers : prisma.vendors;
+  const txModel = isCustomer ? prisma.customerTransaction : prisma.vendorTransaction;
+  const fk = isCustomer ? "customerId" : "vendorId";
+  const currentPartyId = isCustomer ? invoice.customerId : invoice.vendorId;
+  const currentParty = isCustomer ? invoice.customer : invoice.vendor;
+  const txDate = invoice.shipment?.shipmentDate || new Date();
+
+  if (partyChanged) {
+    if (oldPartyId) {
+      const oldParty = await partyModel.findUnique({ where: { id: oldPartyId } });
+      if (oldParty) {
+        const prev = Number(oldParty.currentBalance) || 0;
+        const next = prev - sign * oldAmountNum;
+        await partyModel.update({ where: { id: oldPartyId }, data: { currentBalance: next } });
+        const existingDebit = await txModel.findFirst({ where: { [fk]: oldPartyId, type: "DEBIT", OR: invoiceRefOr(invoice.invoiceNumber) } });
+        if (existingDebit) {
+          await txModel.delete({ where: { id: existingDebit.id } });
+        } else {
+          await txModel.create({
+            data: {
+              ...orgScope, [fk]: oldPartyId, type: "CREDIT", amount: oldAmountNum,
+              description: `Invoice ${invoice.invoiceNumber} reassigned from ${kind}`,
+              reference: invoice.invoiceNumber, invoice: invoice.invoiceNumber,
+              previousBalance: prev, newBalance: next, ...(isCustomer ? { createdAt: txDate } : {}),
+            },
+          });
+        }
+      }
+    }
+    if (newPartyId) {
+      const newParty = await partyModel.findUnique({ where: { id: newPartyId } });
+      if (newParty) {
+        const prev = Number(newParty.currentBalance) || 0;
+        const next = prev + sign * newAmountNum;
+        await partyModel.update({ where: { id: newPartyId }, data: { currentBalance: next } });
+        await txModel.create({
+          data: {
+            ...orgScope, [fk]: newPartyId, type: "DEBIT", amount: newAmountNum,
+            description: `Invoice ${invoice.invoiceNumber} assigned to ${kind}`,
+            reference: invoice.invoiceNumber, invoice: invoice.invoiceNumber,
+            previousBalance: prev, newBalance: next, ...(isCustomer ? { createdAt: txDate } : {}),
+          },
+        });
+      }
+    }
+    return true;
+  }
+
+  if (amountDiff !== 0 && currentPartyId && currentParty) {
+    const updated = await partyModel.update({ where: { id: currentPartyId }, data: { currentBalance: { increment: sign * amountDiff } }, select: { currentBalance: true } });
+    const newBal = Number(updated.currentBalance) || 0;
+    const existingTx = await txModel.findFirst({ where: { [fk]: currentPartyId, type: "DEBIT", OR: invoiceRefOr(invoice.invoiceNumber) } });
+
+    if (existingTx) {
+      const prevBal = Number(existingTx.previousBalance) || 0;
+      await txModel.update({
+        where: { id: existingTx.id },
+        data: { type: "DEBIT", amount: Math.abs(newAmountNum), previousBalance: prevBal, newBalance: prevBal + sign * Math.abs(newAmountNum), createdAt: txDate },
+      });
+    } else {
+      await txModel.create({
+        data: {
+          ...orgScope, [fk]: currentPartyId, type: "DEBIT", amount: Math.abs(newAmountNum),
+          description: `Invoice ${invoice.invoiceNumber} amount updated from ${oldAmountNum.toFixed(2)} to ${newAmountNum.toFixed(2)}`,
+          reference: invoice.invoiceNumber, invoice: invoice.invoiceNumber,
+          previousBalance: newBal - sign * amountDiff, newBalance: newBal, createdAt: txDate,
+        },
+      });
+    }
+    return true;
+  }
+  return false;
 }
 
 export async function updateInvoiceBalance(
-  prisma: any,
-  invoiceId: number,
-  oldAmount: number,
-  newAmount: number,
-  oldCustomerId?: number | null,
-  newCustomerId?: number | null,
-  oldVendorId?: number | null,
-  newVendorId?: number | null
+  prisma: any, invoiceId: number, oldAmount: number, newAmount: number,
+  oldCustomerId?: number | null, newCustomerId?: number | null, oldVendorId?: number | null, newVendorId?: number | null
 ) {
   const invoice = await prisma.invoice.findUnique({
     where: { id: invoiceId },
-    include: {
-      customer: true,
-      vendor: true,
-      shipment: {
-        select: {
-          shipmentDate: true
-        }
-      }
-    }
+    include: { customer: true, vendor: true, shipment: { select: { shipmentDate: true } } },
   });
+  if (!invoice) throw new Error("Invoice not found");
 
-  if (!invoice) {
-    throw new Error('Invoice not found');
-  }
+  const oldNum = Number(oldAmount) || 0;
+  const newNum = Number(newAmount) || 0;
+  const custChanged = oldCustomerId !== undefined && oldCustomerId !== newCustomerId;
+  const venChanged = oldVendorId !== undefined && oldVendorId !== newVendorId;
+  if (newNum - oldNum === 0 && !custChanged && !venChanged) return { customerUpdated: false, vendorUpdated: false };
 
-  const oldAmountNum = Number(oldAmount) || 0;
-  const newAmountNum = Number(newAmount) || 0;
-  const amountDifference = newAmountNum - oldAmountNum;
-  const customerChanged = oldCustomerId !== undefined && oldCustomerId !== newCustomerId;
-  const vendorChanged = oldVendorId !== undefined && oldVendorId !== newVendorId;
   const orgScope = invoice.organizationId != null ? { organizationId: invoice.organizationId } : {};
-  const isVendorProfile =
-    invoice.profile === "Vendor" ||
-    (!invoice.profile && Boolean((invoice.vendorId || newVendorId || oldVendorId) && !invoice.customerId));
-  const isCustomerProfile = !isVendorProfile;
-  
-  if (amountDifference === 0 && !customerChanged && !vendorChanged) {
-    return { customerUpdated: false, vendorUpdated: false };
-  }
+  const isVendor = invoice.profile === "Vendor" || (!invoice.profile && Boolean((invoice.vendorId || newVendorId || oldVendorId) && !invoice.customerId));
 
-  let customerUpdated = false;
-  let vendorUpdated = false;
-
-  if (isCustomerProfile && customerChanged) {
-    if (oldCustomerId) {
-      const oldCustomer = await prisma.customers.findUnique({
-        where: { id: oldCustomerId }
-      });
-      if (oldCustomer) {
-        const previousBalance = Number(oldCustomer.currentBalance) || 0;
-        const newBalance = previousBalance + oldAmountNum; // Unassigning removes the debit, increasing balance
-
-        await prisma.customers.update({
-          where: { id: oldCustomerId },
-          data: { currentBalance: newBalance }
-        });
-
-        const existingOldDebit = await prisma.customerTransaction.findFirst({
-          where: {
-            customerId: oldCustomerId,
-            type: 'DEBIT',
-            OR: [
-              { reference: invoice.invoiceNumber },
-              { invoice: invoice.invoiceNumber },
-              { reference: { startsWith: `Invoice: ${invoice.invoiceNumber}` } }
-            ]
-          }
-        });
-
-        if (existingOldDebit) {
-          await prisma.customerTransaction.delete({
-            where: { id: existingOldDebit.id }
-          });
-        } else {
-          const transactionDate = invoice.shipment?.shipmentDate || new Date();
-          await prisma.customerTransaction.create({
-            data: {
-              ...orgScope,
-              customerId: oldCustomerId,
-              type: 'CREDIT',
-              amount: oldAmountNum,
-              description: `Invoice ${invoice.invoiceNumber} reassigned from customer`,
-              reference: invoice.invoiceNumber,
-              invoice: invoice.invoiceNumber,
-              previousBalance,
-              newBalance,
-              createdAt: transactionDate
-            }
-          });
-        }
-      }
-    }
-
-    if (newCustomerId) {
-      const newCustomer = await prisma.customers.findUnique({
-        where: { id: newCustomerId }
-      });
-      if (newCustomer) {
-        const previousBalance = Number(newCustomer.currentBalance) || 0;
-        const newBalance = previousBalance - newAmountNum; // Assigning adds the debit, decreasing balance
-
-        await prisma.customers.update({
-          where: { id: newCustomerId },
-          data: { currentBalance: newBalance }
-        });
-
-        const transactionDate = invoice.shipment?.shipmentDate || new Date();
-        await prisma.customerTransaction.create({
-          data: {
-            ...orgScope,
-            customerId: newCustomerId,
-            type: 'DEBIT',
-            amount: newAmountNum,
-            description: `Invoice ${invoice.invoiceNumber} assigned to customer`,
-            reference: invoice.invoiceNumber,
-            invoice: invoice.invoiceNumber,
-            previousBalance,
-            newBalance,
-            createdAt: transactionDate
-          }
-        });
-      }
-    }
-    customerUpdated = true;
-  } else if (isCustomerProfile && amountDifference !== 0 && invoice.customerId && invoice.customer) {
-    const updatedCustomer = await prisma.customers.update({
-      where: { id: invoice.customerId },
-      data: { currentBalance: { increment: -amountDifference } },
-      select: { currentBalance: true }
-    });
-    const currentBalanceNum = Number(updatedCustomer.currentBalance);
-
-    const existingTransaction = await prisma.customerTransaction.findFirst({
-      where: {
-        customerId: invoice.customerId,
-        type: 'DEBIT',
-        OR: [
-          { reference: invoice.invoiceNumber },
-          { invoice: invoice.invoiceNumber },
-          { reference: { startsWith: `Invoice: ${invoice.invoiceNumber}` } }
-        ]
-      }
-    });
-
-    const transactionDate = invoice.shipment?.shipmentDate || new Date();
-
-    if (existingTransaction) {
-      const prevBal = Number(existingTransaction.previousBalance) || 0;
-      const nextBal = prevBal - Math.abs(newAmountNum);
-      await prisma.customerTransaction.update({
-        where: { id: existingTransaction.id },
-        data: {
-          type: 'DEBIT',
-          amount: Math.abs(newAmountNum),
-          previousBalance: prevBal,
-          newBalance: nextBal,
-          createdAt: transactionDate
-        }
-      });
-    } else {
-      await prisma.customerTransaction.create({
-        data: {
-          ...orgScope,
-          customerId: invoice.customerId,
-          type: 'DEBIT',
-          amount: Math.abs(newAmountNum),
-          description: `Invoice ${invoice.invoiceNumber} amount updated from ${oldAmountNum.toFixed(2)} to ${newAmountNum.toFixed(2)}`,
-          reference: invoice.invoiceNumber,
-          invoice: invoice.invoiceNumber,
-          previousBalance: currentBalanceNum + amountDifference,
-          newBalance: currentBalanceNum,
-          createdAt: transactionDate
-        }
-      });
-    }
-
-    customerUpdated = true;
-  }
-
-  if (isVendorProfile && vendorChanged) {
-    if (oldVendorId) {
-      const oldVendor = await prisma.vendors.findUnique({
-        where: { id: oldVendorId }
-      });
-      if (oldVendor) {
-        const previousBalance = Number(oldVendor.currentBalance) || 0;
-        const newBalance = previousBalance - oldAmountNum;
-
-        await prisma.vendors.update({
-          where: { id: oldVendorId },
-          data: { currentBalance: newBalance }
-        });
-
-        const existingOldVendorDebit = await prisma.vendorTransaction.findFirst({
-          where: {
-            vendorId: oldVendorId,
-            type: 'DEBIT',
-            OR: [
-              { reference: invoice.invoiceNumber },
-              { invoice: invoice.invoiceNumber },
-              { reference: { startsWith: `Invoice: ${invoice.invoiceNumber}` } }
-            ]
-          }
-        });
-
-        if (existingOldVendorDebit) {
-          await prisma.vendorTransaction.delete({
-            where: { id: existingOldVendorDebit.id }
-          });
-        } else {
-          await prisma.vendorTransaction.create({
-            data: {
-              ...orgScope,
-              vendorId: oldVendorId,
-              type: 'CREDIT',
-              amount: oldAmountNum,
-              description: `Invoice ${invoice.invoiceNumber} reassigned from vendor`,
-              reference: invoice.invoiceNumber,
-              invoice: invoice.invoiceNumber,
-              previousBalance,
-              newBalance
-            }
-          });
-        }
-      }
-    }
-
-    if (newVendorId) {
-      const newVendor = await prisma.vendors.findUnique({
-        where: { id: newVendorId }
-      });
-      if (newVendor) {
-        const previousBalance = Number(newVendor.currentBalance) || 0;
-        const newBalance = previousBalance + newAmountNum;
-
-        await prisma.vendors.update({
-          where: { id: newVendorId },
-          data: { currentBalance: newBalance }
-        });
-
-        await prisma.vendorTransaction.create({
-          data: {
-            ...orgScope,
-            vendorId: newVendorId,
-            type: 'DEBIT',
-            amount: newAmountNum,
-            description: `Invoice ${invoice.invoiceNumber} assigned to vendor`,
-            reference: invoice.invoiceNumber,
-            invoice: invoice.invoiceNumber,
-            previousBalance,
-            newBalance
-          }
-        });
-      }
-    }
-    vendorUpdated = true;
-  } else if (isVendorProfile && amountDifference !== 0 && invoice.vendorId && invoice.vendor) {
-    const updatedVendor = await prisma.vendors.update({
-      where: { id: invoice.vendorId },
-      data: { currentBalance: { increment: amountDifference } },
-      select: { currentBalance: true }
-    });
-    const newBalance = Number(updatedVendor.currentBalance) || 0;
-    const previousBalance = newBalance - amountDifference;
-
-    const existingTransaction = await prisma.vendorTransaction.findFirst({
-      where: {
-        vendorId: invoice.vendorId,
-        type: 'DEBIT',
-        OR: [
-          { reference: invoice.invoiceNumber },
-          { invoice: invoice.invoiceNumber },
-          { reference: { startsWith: `Invoice: ${invoice.invoiceNumber}` } }
-        ]
-      }
-    });
-
-    const transactionDate = invoice.shipment?.shipmentDate || new Date();
-
-    if (existingTransaction) {
-      const prevBal = Number(existingTransaction.previousBalance) || 0;
-      const nextBal = prevBal + Math.abs(newAmountNum);
-      await prisma.vendorTransaction.update({
-        where: { id: existingTransaction.id },
-        data: {
-          type: 'DEBIT',
-          amount: Math.abs(newAmountNum),
-          previousBalance: prevBal,
-          newBalance: nextBal,
-          createdAt: transactionDate
-        }
-      });
-    } else {
-      await prisma.vendorTransaction.create({
-        data: {
-          ...orgScope,
-          vendorId: invoice.vendorId,
-          type: 'DEBIT',
-          amount: Math.abs(newAmountNum),
-          description: `Invoice ${invoice.invoiceNumber} amount updated from ${oldAmountNum.toFixed(2)} to ${newAmountNum.toFixed(2)}`,
-          reference: invoice.invoiceNumber,
-          invoice: invoice.invoiceNumber,
-          previousBalance,
-          newBalance,
-          createdAt: transactionDate
-        }
-      });
-    }
-
-    vendorUpdated = true;
-  }
-
-  return { customerUpdated, vendorUpdated };
+  return {
+    customerUpdated: !isVendor ? await syncPartyInvoiceBalance(prisma, "customer", invoice, oldNum, newNum, oldCustomerId, newCustomerId, orgScope) : false,
+    vendorUpdated: isVendor ? await syncPartyInvoiceBalance(prisma, "vendor", invoice, oldNum, newNum, oldVendorId, newVendorId, orgScope) : false,
+  };
 }
 
 export async function createJournalEntryForTransaction(
-  prisma: any,
-  type: 'CUSTOMER_DEBIT' | 'CUSTOMER_CREDIT' | 'VENDOR_DEBIT' | 'VENDOR_CREDIT' | 'COMPANY_DEBIT' | 'COMPANY_CREDIT',
-  amount: number,
-  description: string,
-  reference?: string,
-  invoice?: string,
-  date?: Date | string,
-  organizationId?: number
+  prisma: any, type: TxType, amount: number, description: string,
+  reference?: string, invoice?: string, date?: Date | string, organizationId?: number
 ) {
   try {
     const orgFilter = organizationId != null ? { organizationId } : {};
-
     if (!Number.isFinite(amount) || amount <= 0) {
       console.warn(`Skipping ${type} journal entry for ${reference || invoice}: non-positive amount ${amount}`);
       return null;
@@ -821,690 +365,200 @@ export async function createJournalEntryForTransaction(
     if (organizationId != null) {
       entryNumber = await nextJournalEntryNumber(prisma, organizationId);
     } else {
-      const lastEntry = await prisma.journalEntry.findFirst({
-        where: orgFilter,
-        orderBy: { entryNumber: "desc" }
-      });
+      const lastEntry = await prisma.journalEntry.findFirst({ where: orgFilter, orderBy: { entryNumber: "desc" } });
       if (lastEntry) {
-        const lastNumber = parseInt(String(lastEntry.entryNumber).split("-")[1], 10);
-        entryNumber = `JE-${String((Number.isFinite(lastNumber) ? lastNumber : 0) + 1).padStart(4, "0")}`;
+        const n = parseInt(String(lastEntry.entryNumber).split("-")[1], 10);
+        entryNumber = `JE-${String((Number.isFinite(n) ? n : 0) + 1).padStart(4, "0")}`;
       }
     }
 
-    const chartWhere = (extra: Record<string, unknown>) =>
-      organizationId != null ? { organizationId, ...extra } : extra;
-
-    let accounts = await prisma.chartOfAccount.findMany({
-      where: chartWhere({
-        accountName: {
-          in: [
-            "Cash",
-            "Accounts Receivable",
-            "Accounts Payable",
-            "Logistics Services Revenue",
-            "Vendor Expense"
-          ]
-        }
-      })
-    });
-
+    const fetchCoreAccounts = () => prisma.chartOfAccount.findMany({ where: { ...orgFilter, accountName: { in: CORE_ACCOUNT_NAMES } } });
+    let accounts = await fetchCoreAccounts();
     if (accounts.length === 0 && organizationId != null) {
       try {
-        await prisma.chartOfAccount.createMany({
-          data: defaultAccounts.map((account) => ({
-            ...account,
-            organizationId,
-            isActive: true,
-          })),
-        });
-        accounts = await prisma.chartOfAccount.findMany({
-          where: chartWhere({
-            accountName: {
-              in: [
-                "Cash",
-                "Accounts Receivable",
-                "Accounts Payable",
-                "Logistics Services Revenue",
-                "Vendor Expense"
-              ]
-            }
-          })
-        });
+        await prisma.chartOfAccount.createMany({ data: defaultAccounts.map((a) => ({ ...a, organizationId, isActive: true })) });
+        accounts = await fetchCoreAccounts();
       } catch (err) {
         console.error(`Failed to initialize default accounts for organization ${organizationId}:`, err);
       }
     }
 
-    const cashAccount = accounts.find((a: any) => a.accountName === "Cash");
-    const accountsReceivable = accounts.find((a: any) => a.accountName === "Accounts Receivable");
-    const accountsPayable = accounts.find((a: any) => a.accountName === "Accounts Payable");
-    const revenueAccount = accounts.find((a: any) => a.accountName === "Logistics Services Revenue") ||
-      accounts.find((a: any) => a.category === "Revenue");
-    const expenseAccount = accounts.find((a: any) => a.accountName === "Vendor Expense") ||
-      accounts.find((a: any) => a.category === "Expense");
+    const byKey: Record<string, any> = {
+      cash: accounts.find((a: any) => a.accountName === "Cash"),
+      ar: accounts.find((a: any) => a.accountName === "Accounts Receivable"),
+      ap: accounts.find((a: any) => a.accountName === "Accounts Payable"),
+      rev: accounts.find((a: any) => a.accountName === "Logistics Services Revenue") || accounts.find((a: any) => a.category === "Revenue"),
+      exp: accounts.find((a: any) => a.accountName === "Vendor Expense") || accounts.find((a: any) => a.category === "Expense"),
+    };
 
     const writeEntry = async (tx: any) => {
       const entryDate = date ? parseDateInputAsLocalDate(date) : new Date();
-
-      const existingEntry = reference && !reference.startsWith("Transaction-")
-        ? await tx.journalEntry.findFirst({
-            where: { ...orgFilter, reference },
-            include: { lines: true }
-          })
+      const existing = reference && !reference.startsWith("Transaction-")
+        ? await tx.journalEntry.findFirst({ where: { ...orgFilter, reference }, include: { lines: true } })
         : null;
 
-      if (existingEntry) {
-        await tx.journalEntry.update({
-          where: { id: existingEntry.id },
-          data: {
-            date: entryDate,
-            description: description,
-            totalDebit: amount,
-            totalCredit: amount,
-            updatedAt: new Date()
-          }
-        });
-
-        for (const line of existingEntry.lines) {
-          if (line.debitAmount > 0) {
-            await tx.journalEntryLine.update({
-              where: { id: line.id },
-              data: { debitAmount: amount }
-            });
-          } else if (line.creditAmount > 0) {
-            await tx.journalEntryLine.update({
-              where: { id: line.id },
-              data: { creditAmount: amount }
-            });
-          }
+      if (existing) {
+        await tx.journalEntry.update({ where: { id: existing.id }, data: { date: entryDate, description, totalDebit: amount, totalCredit: amount, updatedAt: new Date() } });
+        for (const line of existing.lines) {
+          if (line.debitAmount > 0) await tx.journalEntryLine.update({ where: { id: line.id }, data: { debitAmount: amount } });
+          else if (line.creditAmount > 0) await tx.journalEntryLine.update({ where: { id: line.id }, data: { creditAmount: amount } });
         }
-        return existingEntry;
+        return existing;
       }
 
       const entry = await tx.journalEntry.create({
-        data: {
-          ...orgFilter,
-          entryNumber,
-          date: entryDate,
-          description: description,
-          reference: reference || `Transaction-${Date.now()}`,
-          totalDebit: amount,
-          totalCredit: amount,
-          isPosted: true,
-          postedAt: entryDate
-        }
+        data: { ...orgFilter, entryNumber, date: entryDate, description, reference: reference || `Transaction-${Date.now()}`, totalDebit: amount, totalCredit: amount, isPosted: true, postedAt: entryDate },
       });
-
-      switch (type) {
-        case 'CUSTOMER_DEBIT':
-          if (accountsReceivable && revenueAccount) {
-            await Promise.all([
-              tx.journalEntryLine.create({
-                data: {
-                  journalEntryId: entry.id,
-                  accountId: accountsReceivable.id,
-                  debitAmount: amount,
-                  creditAmount: 0,
-                  description: `Debit: Customer owes money`,
-                  reference: reference
-                }
-              }),
-              tx.journalEntryLine.create({
-                data: {
-                  journalEntryId: entry.id,
-                  accountId: revenueAccount.id,
-                  debitAmount: 0,
-                  creditAmount: amount,
-                  description: `Credit: Revenue earned`,
-                  reference: reference
-                }
-              })
-            ]);
-          }
-          break;
-
-        case 'CUSTOMER_CREDIT':
-          if (cashAccount && accountsReceivable) {
-            await Promise.all([
-              tx.journalEntryLine.create({
-                data: {
-                  journalEntryId: entry.id,
-                  accountId: cashAccount.id,
-                  debitAmount: amount,
-                  creditAmount: 0,
-                  description: `Debit: Cash received`,
-                  reference: reference
-                }
-              }),
-              tx.journalEntryLine.create({
-                data: {
-                  journalEntryId: entry.id,
-                  accountId: accountsReceivable.id,
-                  debitAmount: 0,
-                  creditAmount: amount,
-                  description: `Credit: Accounts receivable reduced`,
-                  reference: reference
-                }
-              })
-            ]);
-          }
-          break;
-
-        case 'VENDOR_DEBIT':
-          if (expenseAccount && accountsPayable) {
-            await Promise.all([
-              tx.journalEntryLine.create({
-                data: {
-                  journalEntryId: entry.id,
-                  accountId: expenseAccount.id,
-                  debitAmount: amount,
-                  creditAmount: 0,
-                  description: `Debit: Expense incurred`,
-                  reference: reference
-                }
-              }),
-              tx.journalEntryLine.create({
-                data: {
-                  journalEntryId: entry.id,
-                  accountId: accountsPayable.id,
-                  debitAmount: 0,
-                  creditAmount: amount,
-                  description: `Credit: Accounts payable increased`,
-                  reference: reference
-                }
-              })
-            ]);
-          }
-          break;
-
-        case 'VENDOR_CREDIT':
-          if (accountsPayable && cashAccount) {
-            await Promise.all([
-              tx.journalEntryLine.create({
-                data: {
-                  journalEntryId: entry.id,
-                  accountId: accountsPayable.id,
-                  debitAmount: amount,
-                  creditAmount: 0,
-                  description: `Debit: Accounts payable reduced`,
-                  reference: reference
-                }
-              }),
-              tx.journalEntryLine.create({
-                data: {
-                  journalEntryId: entry.id,
-                  accountId: cashAccount.id,
-                  debitAmount: 0,
-                  creditAmount: amount,
-                  description: `Credit: Cash paid`,
-                  reference: reference
-                }
-              })
-            ]);
-          }
-          break;
-
-        case 'COMPANY_DEBIT':
-          if (cashAccount && revenueAccount) {
-            await Promise.all([
-              tx.journalEntryLine.create({
-                data: {
-                  journalEntryId: entry.id,
-                  accountId: cashAccount.id,
-                  debitAmount: amount,
-                  creditAmount: 0,
-                  description: `Debit: Cash received`,
-                  reference: reference
-                }
-              }),
-              tx.journalEntryLine.create({
-                data: {
-                  journalEntryId: entry.id,
-                  accountId: revenueAccount.id,
-                  debitAmount: 0,
-                  creditAmount: amount,
-                  description: `Credit: Revenue earned`,
-                  reference: reference
-                }
-              })
-            ]);
-          }
-          break;
-
-        case 'COMPANY_CREDIT':
-          if (expenseAccount && cashAccount) {
-            await Promise.all([
-              tx.journalEntryLine.create({
-                data: {
-                  journalEntryId: entry.id,
-                  accountId: expenseAccount.id,
-                  debitAmount: amount,
-                  creditAmount: 0,
-                  description: `Debit: Expense incurred`,
-                  reference: reference
-                }
-              }),
-              tx.journalEntryLine.create({
-                data: {
-                  journalEntryId: entry.id,
-                  accountId: cashAccount.id,
-                  debitAmount: 0,
-                  creditAmount: amount,
-                  description: `Credit: Cash paid`,
-                  reference: reference
-                }
-              })
-            ]);
-          }
-          break;
+      const [debitKey, debitDesc, creditKey, creditDesc] = JOURNAL_RULES[type];
+      if (byKey[debitKey] && byKey[creditKey]) {
+        await Promise.all([
+          tx.journalEntryLine.create({ data: { journalEntryId: entry.id, accountId: byKey[debitKey].id, debitAmount: amount, creditAmount: 0, description: debitDesc, reference } }),
+          tx.journalEntryLine.create({ data: { journalEntryId: entry.id, accountId: byKey[creditKey].id, debitAmount: 0, creditAmount: amount, description: creditDesc, reference } }),
+        ]);
       }
-
       return entry;
     };
 
-    const journalEntry =
-      typeof prisma.$transaction === "function"
-        ? await prisma.$transaction(writeEntry)
-        : await writeEntry(prisma);
-
-    return journalEntry;
+    return typeof prisma.$transaction === "function" ? await prisma.$transaction(writeEntry) : await writeEntry(prisma);
   } catch (error) {
     console.error("Error creating journal entry for transaction:", error);
     throw error;
   }
 }
 
+async function updatePartyJournalEntry(
+  prisma: any, kind: PartyKind, newAmount: number, invoiceNumber: string, description: string, organizationId?: number, newDate?: Date
+) {
+  const isVendor = kind === "vendor";
+  const newAmountNum = Number(newAmount) || 0;
+  const orgFilter = organizationId != null ? { organizationId } : {};
+
+  try {
+    const existing = await prisma.journalEntry.findFirst({
+      where: { ...orgFilter, reference: invoiceNumber },
+      include: { lines: { include: { account: { select: { code: true } } } } },
+    });
+    const wrongCodes = isVendor ? ["1200", "4000"] : ["2000", "5000"];
+    const hasWrongTypes = existing?.lines?.some((l: any) => wrongCodes.includes(l.account?.code));
+
+    if (existing && hasWrongTypes) await prisma.journalEntry.delete({ where: { id: existing.id } });
+
+    if (existing && !hasWrongTypes) {
+      if (newAmountNum <= 0) {
+        await prisma.journalEntry.delete({ where: { id: existing.id } });
+        return;
+      }
+      await prisma.journalEntry.update({
+        where: { id: existing.id },
+        data: { description, totalDebit: newAmountNum, totalCredit: newAmountNum, updatedAt: new Date(), ...(newDate ? { date: newDate, postedAt: newDate } : {}) },
+      });
+      for (const line of existing.lines) {
+        if (Number(line.debitAmount) > 0 || line.description?.includes("Debit")) {
+          await prisma.journalEntryLine.update({ where: { id: line.id }, data: { debitAmount: newAmountNum } });
+        } else if (Number(line.creditAmount) > 0 || line.description?.includes("Credit")) {
+          await prisma.journalEntryLine.update({ where: { id: line.id }, data: { creditAmount: newAmountNum } });
+        }
+      }
+      if (newDate) {
+        const txModel = isVendor ? prisma.vendorTransaction : prisma.customerTransaction;
+        await txModel.updateMany({ where: { ...orgFilter, reference: invoiceNumber, type: "DEBIT" }, data: { createdAt: newDate } });
+      }
+    } else if (newAmountNum > 0) {
+      const inv = await prisma.invoice.findFirst({
+        where: { ...orgFilter, invoiceNumber },
+        include: { shipment: { select: { shipmentDate: true, trackingId: true } } },
+      });
+      const entryDate = newDate || inv?.shipment?.shipmentDate || inv?.invoiceDate || new Date();
+      const tracking = inv?.shipment?.trackingId || inv?.trackingNumber || invoiceNumber;
+      await createJournalEntryForTransaction(
+        prisma,
+        isVendor ? "VENDOR_DEBIT" : "CUSTOMER_DEBIT",
+        newAmountNum,
+        description || `${isVendor ? "Vendor" : "Customer"} invoice for shipment ${tracking}`,
+        invoiceNumber,
+        invoiceNumber,
+        entryDate,
+        organizationId
+      );
+    }
+  } catch (error) {
+    console.error(`Error updating ${kind} journal entry for invoice ${invoiceNumber}:`, error);
+    throw error;
+  }
+}
+
 export async function updateJournalEntriesForInvoice(
-  prisma: any,
-  invoiceId: number,
-  oldAmount: number,
-  newAmount: number,
-  oldCustomerId: number | null,
-  newCustomerId: number | null,
-  oldVendorId: number | null,
-  newVendorId: number | null,
-  invoiceNumber: string,
-  description: string,
-  organizationId?: number,
-  newDate?: Date
+  prisma: any, invoiceId: number, _oldAmount: number, newAmount: number,
+  oldCustomerId: number | null, newCustomerId: number | null, oldVendorId: number | null, newVendorId: number | null,
+  invoiceNumber: string, description: string, organizationId?: number, newDate?: Date
 ) {
   try {
-    const oldAmountNum = Number(oldAmount) || 0;
     const newAmountNum = Number(newAmount) || 0;
-    const invoiceRecord = invoiceId
-      ? await prisma.invoice.findUnique({
-          where: { id: invoiceId },
-          select: { profile: true, customerId: true, vendorId: true },
-        })
-      : null;
+    const rec = invoiceId ? await prisma.invoice.findUnique({ where: { id: invoiceId }, select: { profile: true, customerId: true, vendorId: true } }) : null;
+    const isVendor = rec?.profile === "Vendor" || (!rec?.profile && Boolean((newVendorId || oldVendorId || rec?.vendorId) && !(newCustomerId || oldCustomerId || rec?.customerId)));
+    const effectiveCustId = newCustomerId || oldCustomerId || rec?.customerId || null;
 
-    const isVendorProfile =
-      invoiceRecord?.profile === "Vendor" ||
-      (!invoiceRecord?.profile &&
-        Boolean((newVendorId || oldVendorId || invoiceRecord?.vendorId) && !(newCustomerId || oldCustomerId || invoiceRecord?.customerId)));
-
-    const updates = [];
-    const effectiveCustomerId = newCustomerId || oldCustomerId || invoiceRecord?.customerId || null;
-    const effectiveVendorId = newVendorId || oldVendorId || invoiceRecord?.vendorId || null;
-
-    if (!isVendorProfile && effectiveCustomerId) {
-      updates.push(
-        updateCustomerJournalEntry(
-          prisma,
-          effectiveCustomerId,
-          oldAmountNum,
-          newAmountNum,
-          invoiceNumber,
-          description,
-          organizationId,
-          newDate
-        )
-      );
+    if (!isVendor && effectiveCustId) {
+      await updatePartyJournalEntry(prisma, "customer", newAmountNum, invoiceNumber, description, organizationId, newDate);
+    } else if (isVendor) {
+      await updatePartyJournalEntry(prisma, "vendor", newAmountNum, invoiceNumber, description, organizationId, newDate);
     }
-
-    if (isVendorProfile) {
-      updates.push(
-        updateVendorJournalEntry(
-          prisma,
-          effectiveVendorId ?? 0,
-          oldAmountNum,
-          newAmountNum,
-          invoiceNumber,
-          description,
-          organizationId,
-          newDate
-        )
-      );
-    }
-
-    if (updates.length > 0) {
-      await Promise.all(updates);
-    }
-
-    return { 
-      customerUpdated: !isVendorProfile && !!effectiveCustomerId,
-      vendorUpdated: isVendorProfile
-    };
+    return { customerUpdated: !isVendor && !!effectiveCustId, vendorUpdated: isVendor };
   } catch (error) {
     console.error(`Error updating journal entries for invoice ${invoiceNumber}:`, error);
     throw error;
   }
 }
 
-export async function updateCustomerJournalEntry(
-  prisma: any,
-  customerId: number,
-  oldAmount: number,
-  newAmount: number,
-  invoiceNumber: string,
-  description: string,
-  organizationId?: number,
-  newDate?: Date
-) {
-  try {
-    const newAmountNum = Number(newAmount) || 0;
-    const orgFilter = organizationId != null ? { organizationId } : {};
-    const existingEntry = await prisma.journalEntry.findFirst({
-      where: {
-        ...orgFilter,
-        reference: invoiceNumber,
-      },
-      include: { lines: { include: { account: { select: { code: true } } } } }
-    });
-
-    const hasWrongAccountTypes = existingEntry?.lines?.some(
-      (l: any) => l.account?.code === "2000" || l.account?.code === "5000"
-    );
-
-    if (existingEntry && hasWrongAccountTypes) {
-      await prisma.journalEntry.delete({ where: { id: existingEntry.id } });
-    }
-
-    if (existingEntry && !hasWrongAccountTypes) {
-      if (newAmountNum <= 0) {
-        await prisma.journalEntry.delete({
-          where: { id: existingEntry.id }
-        });
-      } else {
-        const updateData: any = {
-          description: description,
-          totalDebit: newAmountNum,
-          totalCredit: newAmountNum,
-          updatedAt: new Date()
-        };
-        if (newDate) {
-          updateData.date = newDate;
-          updateData.postedAt = newDate;
-        }
-
-        await prisma.journalEntry.update({
-          where: { id: existingEntry.id },
-          data: updateData
-        });
-
-        for (const line of existingEntry.lines) {
-          if (Number(line.debitAmount) > 0 || (line.description && line.description.includes('Debit'))) {
-            await prisma.journalEntryLine.update({
-              where: { id: line.id },
-              data: { debitAmount: newAmountNum }
-            });
-          } else if (Number(line.creditAmount) > 0 || (line.description && line.description.includes('Credit'))) {
-            await prisma.journalEntryLine.update({
-              where: { id: line.id },
-              data: { creditAmount: newAmountNum }
-            });
-          }
-        }
-
-        if (newDate) {
-          await prisma.customerTransaction.updateMany({
-            where: {
-              ...(organizationId != null ? { organizationId } : {}),
-              reference: invoiceNumber,
-              type: "DEBIT"
-            },
-            data: { createdAt: newDate }
-          });
-        }
-      }
-    } else if (newAmountNum > 0) {
-      const invoice = await prisma.invoice.findFirst({
-        where: organizationId != null
-          ? { organizationId, invoiceNumber }
-          : { invoiceNumber },
-        include: { shipment: { select: { shipmentDate: true, trackingId: true } } },
-      });
-      const entryDate =
-        newDate || invoice?.shipment?.shipmentDate || invoice?.invoiceDate || new Date();
-      const tracking =
-        invoice?.shipment?.trackingId || invoice?.trackingNumber || invoiceNumber;
-      await createJournalEntryForTransaction(
-        prisma,
-        "CUSTOMER_DEBIT",
-        newAmountNum,
-        description || `Customer invoice for shipment ${tracking}`,
-        invoiceNumber,
-        invoiceNumber,
-        entryDate,
-        organizationId
-      );
-    }
-  } catch (error) {
-    console.error(`Error updating customer journal entry for invoice ${invoiceNumber}:`, error);
-    throw error;
-  }
-}
-
 export async function updateVendorJournalEntry(
-  prisma: any,
-  vendorId: number,
-  oldAmount: number,
-  newAmount: number,
-  invoiceNumber: string,
-  description: string,
-  organizationId?: number,
-  newDate?: Date
+  prisma: any, _vendorId: number, _oldAmount: number, newAmount: number,
+  invoiceNumber: string, description: string, organizationId?: number, newDate?: Date
 ) {
-  try {
-    const newAmountNum = Number(newAmount) || 0;
-    const orgFilter = organizationId != null ? { organizationId } : {};
-    const existingEntry = await prisma.journalEntry.findFirst({
-      where: {
-        ...orgFilter,
-        reference: invoiceNumber,
-      },
-      include: { lines: { include: { account: { select: { code: true } } } } }
-    });
-
-    const hasWrongAccountTypes = existingEntry?.lines?.some(
-      (l: any) => l.account?.code === "1200" || l.account?.code === "4000"
-    );
-
-    if (existingEntry && hasWrongAccountTypes) {
-      await prisma.journalEntry.delete({ where: { id: existingEntry.id } });
-    }
-
-    if (existingEntry && !hasWrongAccountTypes) {
-      if (newAmountNum <= 0) {
-        await prisma.journalEntry.delete({
-          where: { id: existingEntry.id }
-        });
-      } else {
-        const updateData: any = {
-          description: description,
-          totalDebit: newAmountNum,
-          totalCredit: newAmountNum,
-          updatedAt: new Date()
-        };
-        if (newDate) {
-          updateData.date = newDate;
-          updateData.postedAt = newDate;
-        }
-
-        await prisma.journalEntry.update({
-          where: { id: existingEntry.id },
-          data: updateData
-        });
-
-        for (const line of existingEntry.lines) {
-          if (Number(line.debitAmount) > 0 || (line.description && line.description.includes('Debit'))) {
-            await prisma.journalEntryLine.update({
-              where: { id: line.id },
-              data: { debitAmount: newAmountNum }
-            });
-          } else if (Number(line.creditAmount) > 0 || (line.description && line.description.includes('Credit'))) {
-            await prisma.journalEntryLine.update({
-              where: { id: line.id },
-              data: { creditAmount: newAmountNum }
-            });
-          }
-        }
-
-        if (newDate) {
-          await prisma.vendorTransaction.updateMany({
-            where: {
-              ...(organizationId != null ? { organizationId } : {}),
-              reference: invoiceNumber,
-              type: "DEBIT"
-            },
-            data: { createdAt: newDate }
-          });
-        }
-      }
-    } else if (newAmountNum > 0) {
-      const invoice = await prisma.invoice.findFirst({
-        where: organizationId != null
-          ? { organizationId, invoiceNumber }
-          : { invoiceNumber },
-        include: { shipment: { select: { shipmentDate: true, trackingId: true } } },
-      });
-      const entryDate =
-        newDate || invoice?.shipment?.shipmentDate || invoice?.invoiceDate || new Date();
-      const tracking =
-        invoice?.shipment?.trackingId || invoice?.trackingNumber || invoiceNumber;
-      await createJournalEntryForTransaction(
-        prisma,
-        "VENDOR_DEBIT",
-        newAmountNum,
-        description || `Vendor invoice for shipment ${tracking}`,
-        invoiceNumber,
-        invoiceNumber,
-        entryDate,
-        organizationId
-      );
-    }
-  } catch (error) {
-    console.error(`Error updating vendor journal entry for invoice ${invoiceNumber}:`, error);
-    throw error;
-  }
+  return updatePartyJournalEntry(prisma, "vendor", newAmount, invoiceNumber, description, organizationId, newDate);
 }
 
 export async function checkRemoteArea(
-  prisma: any,
-  country: string,
-  city?: string,
-  zip?: string,
-  organizationId?: number
+  prisma: any, country: string, city?: string, zip?: string, organizationId?: number
 ): Promise<{ isRemote: boolean; companies: string[] }> {
   try {
     if (!country) return { isRemote: false, companies: [] };
-
     const remoteAreas = await prisma.remoteArea.findMany({
       where: organizationId != null ? { organizationId } : undefined,
-      orderBy: {
-        uploadedAt: 'desc',
-      },
+      orderBy: { uploadedAt: "desc" },
     });
+    if (!remoteAreas?.length) return { isRemote: false, companies: [] };
 
-    if (!remoteAreas || remoteAreas.length === 0) return { isRemote: false, companies: [] };
-
-    const selectedCountry = Country.getCountryByCode(country);
-    const searchCountryName = selectedCountry?.name || country;
-    const searchCountryCode = country.toLowerCase();
-
-    let matchingAreas = remoteAreas.filter((area: any) => {
-      const areaCountry = (area.country?.toLowerCase() || '').trim();
-      const areaIataCode = (area.iataCode?.toLowerCase() || '').trim();
-      const searchCountryNameLower = searchCountryName.toLowerCase();
-      
-      return (
-        areaCountry === searchCountryCode ||
-        areaCountry === searchCountryNameLower ||
-        areaIataCode === searchCountryCode ||
-        areaCountry.includes(searchCountryNameLower) ||
-        searchCountryNameLower.includes(areaCountry)
-      );
+    const searchName = (Country.getCountryByCode(country)?.name || country).toLowerCase();
+    const searchCode = country.toLowerCase();
+    let matching = remoteAreas.filter((a: any) => {
+      const ac = (a.country?.toLowerCase() || "").trim();
+      const ai = (a.iataCode?.toLowerCase() || "").trim();
+      return ac === searchCode || ac === searchName || ai === searchCode || ac.includes(searchName) || searchName.includes(ac);
     });
-    
-    if (matchingAreas.length === 0) {
-      matchingAreas = remoteAreas.filter((area: any) => {
-        const areaIataCode = (area.iataCode?.toLowerCase() || '').trim();
-        return areaIataCode === searchCountryCode;
-      });
-    }
+    if (matching.length === 0) matching = remoteAreas.filter((a: any) => (a.iataCode?.toLowerCase() || "").trim() === searchCode);
+    if (matching.length === 0) return { isRemote: false, companies: [] };
 
-    if (matchingAreas.length === 0) return { isRemote: false, companies: [] };
+    const companies = new Set<string>();
+    const zipVal = zip?.trim() || "";
+    const zipNum = zipVal ? parseFloat(zipVal) : NaN;
+    const cityLower = city?.trim().toLowerCase() || "";
 
-    const matchedCompanies = new Set<string>();
-
-    if (zip && zip.trim()) {
-      const zipValue = zip.trim();
-      const zipNumber = parseFloat(zipValue);
-      
-      if (!isNaN(zipNumber)) {
-        const rangeMatches = matchingAreas.filter((area: any) => {
-          const low = parseFloat(String(area.low || '').trim());
-          const high = parseFloat(String(area.high || '').trim());
-          
-          if (!isNaN(low) && !isNaN(high)) {
-            return zipNumber >= low && zipNumber <= high;
-          }
-          return false;
-        });
-        
-        rangeMatches.forEach((area: any) => {
-          if (area.company) matchedCompanies.add(area.company);
-        });
-        
-        const stringMatches = matchingAreas.filter((area: any) => {
-          const lowStr = String(area.low || '').trim();
-          const highStr = String(area.high || '').trim();
-          return lowStr.includes(zipValue) || highStr.includes(zipValue);
-        });
-        
-        stringMatches.forEach((area: any) => {
-          if (area.company) matchedCompanies.add(area.company);
-        });
-      } else {
-        const stringMatches = matchingAreas.filter((area: any) => {
-          const lowStr = String(area.low || '').trim();
-          const highStr = String(area.high || '').trim();
-          return lowStr.includes(zipValue) || highStr.includes(zipValue);
-        });
-        
-        stringMatches.forEach((area: any) => {
-          if (area.company) matchedCompanies.add(area.company);
-        });
+    for (const a of matching) {
+      if (!a.company) continue;
+      if (zipVal) {
+        const lowStr = String(a.low || "").trim();
+        const highStr = String(a.high || "").trim();
+        const low = parseFloat(lowStr);
+        const high = parseFloat(highStr);
+        if ((!isNaN(zipNum) && !isNaN(low) && !isNaN(high) && zipNum >= low && zipNum <= high) || lowStr.includes(zipVal) || highStr.includes(zipVal)) {
+          companies.add(a.company);
+        }
       }
+      if (cityLower && a.city?.toLowerCase() === cityLower) companies.add(a.company);
     }
 
-    if (city && city.trim()) {
-      const cityValue = city.trim().toLowerCase();
-      const cityMatches = matchingAreas.filter((area: any) => {
-        const areaCity = area.city?.toLowerCase();
-        return areaCity === cityValue;
-      });
-      
-      cityMatches.forEach((area: any) => {
-        if (area.company) matchedCompanies.add(area.company);
-      });
-    }
-
-    const companies = Array.from(matchedCompanies);
-    return {
-      isRemote: companies.length > 0,
-      companies: companies
-    };
+    const list = Array.from(companies);
+    return { isRemote: list.length > 0, companies: list };
   } catch (error) {
     console.error("Error checking remote area:", error);
     return { isRemote: false, companies: [] };

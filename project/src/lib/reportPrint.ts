@@ -1,3 +1,5 @@
+import { escapeHtml } from "@/lib/core/format";
+
 /**
  * Shared helpers for report printing and cleaning legacy allocation metadata from descriptions.
  */
@@ -11,14 +13,64 @@ export function cleanAllocationDescription(desc?: string | null): string {
   return cleaned || "-";
 }
 
-function escapeHtml(value: unknown): string {
-  const str = value === null || value === undefined ? "" : String(value);
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+function writeAndPrintViaIframe(html: string): void {
+  const iframe = document.createElement("iframe");
+  iframe.style.position = "fixed";
+  iframe.style.right = "0";
+  iframe.style.bottom = "0";
+  iframe.style.width = "0";
+  iframe.style.height = "0";
+  iframe.style.border = "0";
+  document.body.appendChild(iframe);
+  const iframeDoc = iframe.contentWindow?.document;
+  if (iframeDoc && iframe.contentWindow) {
+    iframeDoc.open();
+    iframeDoc.write(html);
+    iframeDoc.close();
+    setTimeout(() => {
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+      setTimeout(() => {
+        if (iframe.parentNode) document.body.removeChild(iframe);
+      }, 1000);
+    }, 300);
+  } else if (iframe.parentNode) {
+    document.body.removeChild(iframe);
+  }
+}
+
+/**
+ * Print arbitrary HTML + CSS in a popup window, falling back to a hidden iframe
+ * automatically when browsers block popups.
+ */
+export function printDocumentHtml(
+  title: string,
+  css: string,
+  bodyHtml: string
+): void {
+  const fullHtml = `<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>${escapeHtml(title)}</title>
+    <style>${css}</style>
+  </head>
+  <body>${bodyHtml}</body>
+</html>`;
+
+  const printWindow = window.open("", "_blank");
+  if (printWindow) {
+    printWindow.document.open();
+    printWindow.document.write(fullHtml);
+    printWindow.document.close();
+    setTimeout(() => {
+      printWindow.focus();
+      printWindow.print();
+    }, 300);
+    return;
+  }
+
+  writeAndPrintViaIframe(fullHtml);
 }
 
 export type PrintReportOptions = {
@@ -113,21 +165,10 @@ export async function printReport({
         border-bottom: 2px solid #e2e8f0;
         padding-bottom: 14px;
       }
-      .logo-section img {
-        width: 180px;
-        height: auto;
-      }
+      .logo-section img { width: 180px; height: auto; }
       .meta-section { text-align: right; }
-      .report-title {
-        font-size: 20px;
-        font-weight: bold;
-        color: #0f172a;
-        margin-bottom: 4px;
-      }
-      .generated-on {
-        font-size: 11px;
-        color: #64748b;
-      }
+      .report-title { font-size: 20px; font-weight: bold; color: #0f172a; margin-bottom: 4px; }
+      .generated-on { font-size: 11px; color: #64748b; }
       .summary-bar {
         display: flex;
         flex-wrap: wrap;
@@ -141,11 +182,7 @@ export async function printReport({
       }
       .summary-label { color: #64748b; font-weight: 600; }
       .summary-value { color: #0f172a; font-weight: 700; }
-      table {
-        border-collapse: collapse;
-        width: 100%;
-        margin: 10px 0 20px;
-      }
+      table { border-collapse: collapse; width: 100%; margin: 10px 0 20px; }
       th {
         background-color: #334155;
         color: #ffffff;
@@ -163,9 +200,7 @@ export async function printReport({
         font-size: 11px;
         vertical-align: top;
       }
-      tbody tr:nth-child(even) {
-        background-color: #f8fafc;
-      }
+      tbody tr:nth-child(even) { background-color: #f8fafc; }
       tfoot td {
         font-weight: 700;
         background-color: #f1f5f9;
@@ -234,26 +269,5 @@ export async function printReport({
     return;
   }
 
-  // Fallback to hidden iframe if popups are blocked.
-  const iframe = document.createElement("iframe");
-  iframe.style.position = "fixed";
-  iframe.style.right = "0";
-  iframe.style.bottom = "0";
-  iframe.style.width = "0";
-  iframe.style.height = "0";
-  iframe.style.border = "0";
-  document.body.appendChild(iframe);
-  const iframeDoc = iframe.contentWindow?.document;
-  if (iframeDoc && iframe.contentWindow) {
-    iframeDoc.open();
-    iframeDoc.write(tableHTML);
-    iframeDoc.close();
-    setTimeout(() => {
-      iframe.contentWindow?.focus();
-      iframe.contentWindow?.print();
-      setTimeout(() => document.body.removeChild(iframe), 1000);
-    }, 300);
-  } else {
-    document.body.removeChild(iframe);
-  }
+  writeAndPrintViaIframe(tableHTML);
 }

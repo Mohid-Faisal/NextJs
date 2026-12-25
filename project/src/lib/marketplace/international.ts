@@ -1,6 +1,7 @@
-import type { MarketplaceLocale } from "./i18n";
+import { formatDateInTimezone } from "@/lib/currency";
+import { MARKETPLACE_INTL_LOCALE, type MarketplaceLocale } from "./i18n";
 
-export type CountryBusinessProfile = {
+type CountryBusinessProfile = {
   countryCode: string;
   countryName: string;
   dialCode: string;
@@ -12,96 +13,32 @@ export type CountryBusinessProfile = {
   verificationPlaceholder: string;
 };
 
-export const INTERNATIONAL_PROFILES: CountryBusinessProfile[] = [
-  {
-    countryCode: "PK",
-    countryName: "Pakistan",
-    dialCode: "+92",
-    defaultCurrency: "PKR",
-    timeZone: "Asia/Karachi",
-    postalLabel: "Postal Code",
-    regionLabel: "Province",
-    verificationDocLabel: "SECP / NTN Registration #",
-    verificationPlaceholder: "e.g. NTN-1234567-8 / SECP-00912",
-  },
-  {
-    countryCode: "AE",
-    countryName: "United Arab Emirates",
-    dialCode: "+971",
-    defaultCurrency: "AED",
-    timeZone: "Asia/Dubai",
-    postalLabel: "P.O. Box / Postal",
-    regionLabel: "Emirate",
-    verificationDocLabel: "DED Trade License / TRN #",
-    verificationPlaceholder: "e.g. DED-884210 / TRN-100234",
-  },
-  {
-    countryCode: "SA",
-    countryName: "Saudi Arabia",
-    dialCode: "+966",
-    defaultCurrency: "SAR",
-    timeZone: "Asia/Riyadh",
-    postalLabel: "National Postal Code",
-    regionLabel: "Province",
-    verificationDocLabel: "CR Number / ZATCA VAT #",
-    verificationPlaceholder: "e.g. CR-1010456789",
-  },
-  {
-    countryCode: "GB",
-    countryName: "United Kingdom",
-    dialCode: "+44",
-    defaultCurrency: "GBP",
-    timeZone: "Europe/London",
-    postalLabel: "Postcode",
-    regionLabel: "County",
-    verificationDocLabel: "Companies House / EORI / VAT #",
-    verificationPlaceholder: "e.g. CH-09123456 / GB123456789",
-  },
-  {
-    countryCode: "US",
-    countryName: "United States",
-    dialCode: "+1",
-    defaultCurrency: "USD",
-    timeZone: "America/New_York",
-    postalLabel: "ZIP Code",
-    regionLabel: "State",
-    verificationDocLabel: "EIN / USDOT / FMC License #",
-    verificationPlaceholder: "e.g. EIN-12-3456789 / USDOT-99210",
-  },
-  {
-    countryCode: "DE",
-    countryName: "Germany",
-    dialCode: "+49",
-    defaultCurrency: "EUR",
-    timeZone: "Europe/Berlin",
-    postalLabel: "PLZ (Postal Code)",
-    regionLabel: "Bundesland",
-    verificationDocLabel: "Handelsregister / EORI / USt-IdNr",
-    verificationPlaceholder: "e.g. HRB-12345 / DE123456789",
-  },
-  {
-    countryCode: "CN",
-    countryName: "China",
-    dialCode: "+86",
-    defaultCurrency: "CNY",
-    timeZone: "Asia/Shanghai",
-    postalLabel: "Postal Code",
-    regionLabel: "Province",
-    verificationDocLabel: "USCC (Unified Social Credit Code)",
-    verificationPlaceholder: "e.g. 91310000MA1FL1234X",
-  },
-  {
-    countryCode: "SG",
-    countryName: "Singapore",
-    dialCode: "+65",
-    defaultCurrency: "SGD",
-    timeZone: "Asia/Singapore",
-    postalLabel: "Postal Code",
-    regionLabel: "District",
-    verificationDocLabel: "ACRA UEN / GST #",
-    verificationPlaceholder: "e.g. UEN-201912345K",
-  },
+type ProfileRow = [string, string, string, string, string, string, string, string, string];
+
+const PROFILE_ROWS: readonly ProfileRow[] = [
+  ["PK", "Pakistan", "+92", "PKR", "Asia/Karachi", "Postal Code", "Province", "SECP / NTN Registration #", "e.g. NTN-1234567-8 / SECP-00912"],
+  ["AE", "United Arab Emirates", "+971", "AED", "Asia/Dubai", "P.O. Box / Postal", "Emirate", "DED Trade License / TRN #", "e.g. DED-884210 / TRN-100234"],
+  ["SA", "Saudi Arabia", "+966", "SAR", "Asia/Riyadh", "National Postal Code", "Province", "CR Number / ZATCA VAT #", "e.g. CR-1010456789"],
+  ["GB", "United Kingdom", "+44", "GBP", "Europe/London", "Postcode", "County", "Companies House / EORI / VAT #", "e.g. CH-09123456 / GB123456789"],
+  ["US", "United States", "+1", "USD", "America/New_York", "ZIP Code", "State", "EIN / USDOT / FMC License #", "e.g. EIN-12-3456789 / USDOT-99210"],
+  ["DE", "Germany", "+49", "EUR", "Europe/Berlin", "PLZ (Postal Code)", "Bundesland", "Handelsregister / EORI / USt-IdNr", "e.g. HRB-12345 / DE123456789"],
+  ["CN", "China", "+86", "CNY", "Asia/Shanghai", "Postal Code", "Province", "USCC (Unified Social Credit Code)", "e.g. 91310000MA1FL1234X"],
+  ["SG", "Singapore", "+65", "SGD", "Asia/Singapore", "Postal Code", "District", "ACRA UEN / GST #", "e.g. UEN-201912345K"],
 ];
+
+const INTERNATIONAL_PROFILES: CountryBusinessProfile[] = PROFILE_ROWS.map(
+  ([countryCode, countryName, dialCode, defaultCurrency, timeZone, postalLabel, regionLabel, verificationDocLabel, verificationPlaceholder]) => ({
+    countryCode,
+    countryName,
+    dialCode,
+    defaultCurrency,
+    timeZone,
+    postalLabel,
+    regionLabel,
+    verificationDocLabel,
+    verificationPlaceholder,
+  })
+);
 
 export const GLOBAL_TIMEZONES = [
   { value: "UTC", label: "UTC (Coordinated Universal Time)" },
@@ -115,9 +52,7 @@ export const GLOBAL_TIMEZONES = [
   { value: "Asia/Singapore", label: "SGT · Asia/Singapore (UTC+8)" },
 ] as const;
 
-export function getCountryBusinessProfile(
-  countryName?: string | null
-): CountryBusinessProfile {
+export function getCountryBusinessProfile(countryName?: string | null): CountryBusinessProfile {
   const q = (countryName || "").trim().toLowerCase();
   const matched = INTERNATIONAL_PROFILES.find(
     (p) => p.countryName.toLowerCase() === q || p.countryCode.toLowerCase() === q
@@ -137,46 +72,10 @@ export function getCountryBusinessProfile(
   );
 }
 
-function toIntlLocale(locale: MarketplaceLocale): string {
-  switch (locale) {
-    case "ar":
-      return "ar-AE";
-    case "ur":
-      return "ur-PK";
-    case "es":
-      return "es-ES";
-    case "zh":
-      return "zh-CN";
-    case "de":
-      return "de-DE";
-    default:
-      return "en-US";
-  }
-}
-
 export function formatIntlDateTime(
   isoDate: string,
   locale: MarketplaceLocale = "en",
   timeZone = "UTC"
 ): string {
-  try {
-    return new Intl.DateTimeFormat(toIntlLocale(locale), {
-      dateStyle: "medium",
-      timeStyle: "short",
-      timeZone,
-    }).format(new Date(isoDate));
-  } catch {
-    return new Date(isoDate).toLocaleString();
-  }
-}
-
-export function formatIntlNumber(
-  value: number,
-  locale: MarketplaceLocale = "en"
-): string {
-  try {
-    return new Intl.NumberFormat(toIntlLocale(locale)).format(value);
-  } catch {
-    return value.toLocaleString();
-  }
+  return formatDateInTimezone(isoDate, timeZone, MARKETPLACE_INTL_LOCALE[locale] ?? "en-US");
 }

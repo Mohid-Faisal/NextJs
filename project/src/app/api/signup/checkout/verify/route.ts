@@ -1,62 +1,27 @@
-import { NextRequest, NextResponse } from "next/server";
-import { clearPlanSelectionCookie } from "@/lib/auth/planSelectionToken";
+import { createHandler, fail, ok } from "@/lib/api/handler";
+import { clearPlanSelectionCookie } from "@/lib/core/auth";
 import {
   activateOrganizationFromSafepay,
   getSafepayConfig,
   verifySafepayRedirectSignature,
 } from "@/lib/billing/safepay";
 
-/**
- * GET /api/signup/checkout/verify?tracker=...&sig=...
- * Verifies Safepay's HMAC-SHA256 redirect signature after payment completion
- * and idempotently activates the workspace immediately.
- */
-export async function GET(request: NextRequest) {
-  const config = getSafepayConfig();
-  if (!config || !config.v1Secret) {
-    return NextResponse.json(
-      { success: false, message: "Safepay is not configured." },
-      { status: 503 }
-    );
-  }
+const msgFail = (message: string, status: number) => fail(message, status, { message });
 
-  const sp = request.nextUrl.searchParams;
-  const tracker = (sp.get("tracker") || sp.get("beacon") || "").trim();
-  const sig = (sp.get("sig") || sp.get("signature") || "").trim();
+export const GET = createHandler(
+  { auth: "none", errorMessage: "Failed to verify payment session" },
+  async ({ searchParams }) => {
+    const config = getSafepayConfig();
+    if (!config?.v1Secret) return msgFail("Safepay is not configured.", 503);
 
-  if (!tracker || !sig) {
-    return NextResponse.json(
-      { success: false, message: "Missing tracker or signature" },
-      { status: 400 }
-    );
-  }
+    const tracker = (searchParams.get("tracker") || searchParams.get("beacon") || "").trim();
+    const sig = (searchParams.get("sig") || searchParams.get("signature") || "").trim();
+    if (!tracker || !sig) return msgFail("Missing tracker or signature", 400);
+    if (!verifySafepayRedirectSignature(tracker, sig)) return msgFail("Invalid payment signature", 400);
 
-  if (!verifySafepayRedirectSignature(tracker, sig)) {
-    return NextResponse.json(
-      { success: false, message: "Invalid payment signature" },
-      { status: 400 }
-    );
-  }
-
-  try {
     const result = await activateOrganizationFromSafepay(tracker);
-    if (!result.activated) {
-      return NextResponse.json(
-        { success: false, message: "Payment record not found." },
-        { status: 404 }
-      );
-    }
+    if (!result.activated) return msgFail("Payment record not found.", 404);
 
-    const res = NextResponse.json({
-      success: true,
-      message: "Payment verified and workspace activated.",
-    });
-    return clearPlanSelectionCookie(res);
-  } catch (error) {
-    console.error("Error verifying Safepay checkout:", error);
-    return NextResponse.json(
-      { success: false, message: "Failed to verify payment session" },
-      { status: 500 }
-    );
+    return clearPlanSelectionCookie(ok({ success: true, message: "Payment verified and workspace activated." }));
   }
-}
+);

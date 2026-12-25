@@ -1,262 +1,115 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
-import { Users, UserPlus, Trash2 } from "lucide-react";
-
+import { Trash2, UserPlus, Users } from "lucide-react";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { DataTable, PageHeader, type DataTableColumn } from "@/components/dashboard";
+import { Field, SelectField } from "@/components/dashboard/settings";
+import { useApiMutation, useApiQuery } from "@/hooks";
 
-type Member = {
-  id: number;
-  role: string;
-  userId: number;
-  name: string;
-  email: string;
-  userStatus: string;
-  isSelf: boolean;
-};
+interface Member { id: number; role: string; userId: number; name: string; email: string; userStatus: string; isSelf: boolean }
+interface MembersRes { members?: Member[]; role?: string }
 
 const ROLES = ["OWNER", "ADMIN", "STAFF", "ACCOUNTANT"];
 const MANAGE_ROLES = ["OWNER", "ADMIN"];
 
 export default function TeamSettingsPage() {
-  const [members, setMembers] = useState<Member[]>([]);
-  const [role, setRole] = useState<string>("");
-  const [loading, setLoading] = useState(true);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("STAFF");
-  const [adding, setAdding] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
 
-  const canManage = MANAGE_ROLES.includes(role);
+  const { data, loading, setData } = useApiQuery<MembersRes>("/api/org/members", undefined, { toastError: "Failed to load team" });
+  const { mutate: postMember, loading: adding } = useApiMutation<{ email: string; role: string }, { member: Member }>("/api/org/members", {
+    method: "POST", errorMessage: "Failed to add member",
+  });
+  const { mutate: mutateMember } = useApiMutation<{ role?: string }>("/api/org/members", { toastError: true });
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/org/members");
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to load team");
-      setMembers(data.members ?? []);
-      setRole(data.role || "");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to load team");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  const members = data?.members ?? [];
+  const canManage = MANAGE_ROLES.includes(data?.role || "");
 
   const addMember = async () => {
-    if (!inviteEmail.trim()) {
-      toast.error("Enter an email address");
-      return;
-    }
-    setAdding(true);
-    try {
-      const res = await fetch("/api/org/members", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to add member");
-      setMembers((prev) => [...prev, data.member]);
+    if (!inviteEmail.trim()) return void toast.error("Enter an email address");
+    const res = await postMember({ email: inviteEmail.trim(), role: inviteRole });
+    if (res?.member) {
+      setData((prev) => ({ ...prev, members: [...(prev?.members ?? []), res.member] }));
       setInviteEmail("");
       setInviteRole("STAFF");
-      toast.success(`${data.member.email} added as ${data.member.role}`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to add member");
-    } finally {
-      setAdding(false);
+      toast.success(`${res.member.email} added as ${res.member.role}`);
     }
   };
 
-  const changeRole = async (member: Member, newRole: string) => {
-    if (newRole === member.role) return;
-    setBusyId(member.id);
-    try {
-      const res = await fetch(`/api/org/members/${member.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role: newRole }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to update role");
-      setMembers((prev) => prev.map((m) => (m.id === member.id ? { ...m, role: newRole } : m)));
-      toast.success(`${member.name || member.email} is now ${newRole}`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update role");
-    } finally {
-      setBusyId(null);
+  const changeRole = async (m: Member, newRole: string) => {
+    if (newRole === m.role) return;
+    setBusyId(m.id);
+    if (await mutateMember({ role: newRole }, { url: `/api/org/members/${m.id}`, method: "PATCH" })) {
+      setData((prev) => ({ ...prev, members: (prev?.members ?? []).map((x) => (x.id === m.id ? { ...x, role: newRole } : x)) }));
+      toast.success(`${m.name || m.email} is now ${newRole}`);
     }
+    setBusyId(null);
   };
 
-  const removeMember = async (member: Member) => {
-    if (!window.confirm(`Remove ${member.name || member.email} from the organization?`)) return;
-    setBusyId(member.id);
-    try {
-      const res = await fetch(`/api/org/members/${member.id}`, { method: "DELETE" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to remove member");
-      setMembers((prev) => prev.filter((m) => m.id !== member.id));
+  const removeMember = async (m: Member) => {
+    if (!window.confirm(`Remove ${m.name || m.email} from the organization?`)) return;
+    setBusyId(m.id);
+    if (await mutateMember(undefined, { url: `/api/org/members/${m.id}`, method: "DELETE" })) {
+      setData((prev) => ({ ...prev, members: (prev?.members ?? []).filter((x) => x.id !== m.id) }));
       toast.success("Member removed");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to remove member");
-    } finally {
-      setBusyId(null);
     }
+    setBusyId(null);
   };
+
+  const columns: DataTableColumn<Member>[] = [
+    { id: "name", header: "Name", className: "font-medium", cell: (m) => <>{m.name || "—"} {m.isSelf && <span className="text-xs text-muted-foreground">(you)</span>}</> },
+    { id: "email", header: "Email", className: "text-muted-foreground", cell: (m) => m.email },
+    {
+      id: "role", header: "Role",
+      cell: (m) => canManage ? (
+        <SelectField value={m.role} onValueChange={(v) => void changeRole(m, v)} options={ROLES} disabled={busyId === m.id} triggerClassName="w-36 h-8" />
+      ) : <Badge variant="secondary">{m.role}</Badge>,
+    },
+    { id: "status", header: "Account", cell: (m) => <Badge variant={m.userStatus === "ACTIVE" ? "default" : "outline"}>{m.userStatus === "ACTIVE" ? "Active" : "Pending"}</Badge> },
+  ];
 
   return (
-    <div className="p-6 space-y-4 max-w-4xl">
-      <div className="flex items-center gap-2">
-        <Users className="h-6 w-6" />
-        <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white">Team</h1>
-      </div>
+    <div className="p-6 space-y-5 max-w-4xl">
+      <PageHeader title="Team" description={loading ? "Loading members…" : `${members.length} member(s) in your organization`} icon={<Users className="h-6 w-6 text-indigo-600" />} />
 
       {canManage && (
         <Card>
           <CardHeader>
             <p className="font-semibold">Add a member</p>
-            <p className="text-sm text-muted-foreground">
-              The person must already have an account. They&apos;ll get access on their next login.
-            </p>
+            <p className="text-sm text-muted-foreground">The person must already have an account. They&apos;ll get access on their next login.</p>
           </CardHeader>
-          <CardContent>
-            <div className="flex flex-col sm:flex-row gap-3 sm:items-end">
-              <div className="flex-1 space-y-2">
-                <Label htmlFor="inviteEmail">Email</Label>
-                <Input
-                  id="inviteEmail"
-                  type="email"
-                  value={inviteEmail}
-                  onChange={(e) => setInviteEmail(e.target.value)}
-                  placeholder="teammate@company.com"
-                />
-              </div>
-              <div className="space-y-2 sm:w-44">
-                <Label htmlFor="inviteRole">Role</Label>
-                <Select value={inviteRole} onValueChange={setInviteRole}>
-                  <SelectTrigger id="inviteRole">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {ROLES.map((r) => (
-                      <SelectItem key={r} value={r}>
-                        {r}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <Button onClick={addMember} disabled={adding}>
-                <UserPlus className="h-4 w-4" />
-                {adding ? "Adding…" : "Add"}
-              </Button>
+          <CardContent className="flex flex-col sm:flex-row gap-3 sm:items-end">
+            <Field label="Email" htmlFor="inviteEmail" className="flex-1">
+              <Input id="inviteEmail" type="email" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} placeholder="teammate@company.com" />
+            </Field>
+            <div className="sm:w-44">
+              <SelectField id="inviteRole" label="Role" value={inviteRole} onValueChange={setInviteRole} options={ROLES} />
             </div>
+            <Button onClick={() => void addMember()} disabled={adding} className="gap-1.5">
+              <UserPlus className="h-4 w-4" />{adding ? "Adding…" : "Add"}
+            </Button>
           </CardContent>
         </Card>
       )}
 
-      <Card>
-        <CardHeader>
-          <p className="text-sm text-muted-foreground">
-            {loading ? "Loading…" : `${members.length} member(s)`}
-          </p>
-        </CardHeader>
-        <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Email</TableHead>
-                <TableHead>Role</TableHead>
-                <TableHead>Account</TableHead>
-                {canManage && <TableHead className="text-right">Actions</TableHead>}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {!loading && members.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={canManage ? 5 : 4} className="text-center text-muted-foreground py-8">
-                    No members yet.
-                  </TableCell>
-                </TableRow>
-              )}
-              {members.map((m) => (
-                <TableRow key={m.id}>
-                  <TableCell className="font-medium">
-                    {m.name || "—"} {m.isSelf && <span className="text-xs text-muted-foreground">(you)</span>}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">{m.email}</TableCell>
-                  <TableCell>
-                    {canManage ? (
-                      <Select
-                        value={m.role}
-                        onValueChange={(v) => changeRole(m, v)}
-                        disabled={busyId === m.id}
-                      >
-                        <SelectTrigger className="w-36">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {ROLES.map((r) => (
-                            <SelectItem key={r} value={r}>
-                              {r}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    ) : (
-                      <Badge variant="secondary">{m.role}</Badge>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant={m.userStatus === "ACTIVE" ? "default" : "outline"}>
-                      {m.userStatus === "ACTIVE" ? "Active" : "Pending"}
-                    </Badge>
-                  </TableCell>
-                  {canManage && (
-                    <TableCell className="text-right">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="text-destructive hover:text-destructive"
-                        disabled={busyId === m.id}
-                        onClick={() => removeMember(m)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </TableCell>
-                  )}
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+      <DataTable
+        data={members}
+        columns={columns}
+        getRowId={(m) => m.id}
+        loading={loading}
+        emptyTitle="No members yet."
+        rowActions={canManage ? (m) => (
+          <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" disabled={busyId === m.id} onClick={() => void removeMember(m)}>
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        ) : undefined}
+      />
     </div>
   );
 }

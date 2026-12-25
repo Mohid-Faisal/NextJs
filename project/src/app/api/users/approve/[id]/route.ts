@@ -1,83 +1,27 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { PrismaClient } from '@prisma/client';
-import { sendUserApprovedEmail } from '@/lib/email';
-import { requireSuperAdmin } from '@/lib/auth/requireSuperAdmin';
-import { audit } from '@/lib/audit';
+import { prisma } from "@/lib/prisma";
+import { createHandler, fail, ok } from "@/lib/api/handler";
+import { sendUserApprovedEmail } from "@/lib/email";
+import { audit } from "@/lib/audit";
 
-const prisma = new PrismaClient();
+export const POST = createHandler(
+  { auth: "superAdmin", parseIdParam: "id", errorMessage: "Failed to approve user" },
+  async ({ req, session, id }) => {
+    const existingUser = await prisma.user.findUnique({ where: { id } });
+    if (!existingUser) return fail("User not found", 404);
+    if (existingUser.isApproved) return fail("User is already approved", 400);
 
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  // Only platform super admins may approve new accounts across orgs.
-  const auth = await requireSuperAdmin(request);
-  if (auth.error) return auth.error;
-  const approver = auth.session;
-
-  try {
-    const { id } = await params;
-    const userId = parseInt(id);
-
-    // Validate user exists
-    const existingUser = await prisma.user.findUnique({
-      where: { id: userId }
-    });
-
-    if (!existingUser) {
-      return NextResponse.json(
-        { error: 'User not found' },
-        { status: 404 }
-      );
-    }
-
-    if (existingUser.isApproved) {
-      return NextResponse.json(
-        { error: 'User is already approved' },
-        { status: 400 }
-      );
-    }
-
-    // Approve user
     const updatedUser = await prisma.user.update({
-      where: { id: userId },
-      data: {
-        isApproved: true,
-        status: 'ACTIVE',
-        approvedAt: new Date(),
-        approvedBy: approver.userId,
-      },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        status: true,
-        isApproved: true,
-        createdAt: true,
-      }
+      where: { id },
+      data: { isApproved: true, status: "ACTIVE", approvedAt: new Date(), approvedBy: session.userId },
+      select: { id: true, name: true, email: true, role: true, status: true, isApproved: true, createdAt: true },
     });
 
-    await audit(approver, request, "user.approved", "User", updatedUser.id, {
-      email: updatedUser.email,
-    });
-
-    // Send approval confirmation email to user
+    await audit(session, req, "user.approved", "User", updatedUser.id, { email: updatedUser.email });
     try {
       await sendUserApprovedEmail(updatedUser.email, updatedUser.name);
     } catch (emailError) {
-      console.error('Failed to send approval confirmation email:', emailError);
-      // Don't fail approval if email fails
+      console.error("Failed to send approval confirmation email:", emailError);
     }
-
-    return NextResponse.json(updatedUser);
-  } catch (error) {
-    console.error('Error approving user:', error);
-    return NextResponse.json(
-      { error: 'Failed to approve user' },
-      { status: 500 }
-    );
-  } finally {
-    await prisma.$disconnect();
+    return ok(updatedUser);
   }
-}
+);

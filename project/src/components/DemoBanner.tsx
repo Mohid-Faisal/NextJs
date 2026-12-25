@@ -89,7 +89,7 @@ export default function DemoBanner() {
                 2. Demo Safeguards & Watermark
               </div>
               <p className="text-[11px] text-indigo-200 leading-relaxed">
-                Branding settings are locked and waybill receipts carry a <strong className="text-white font-semibold">"DEMO MODE" watermark</strong> to prevent commercial misuse.
+                Branding settings are locked and waybill receipts carry a <strong className="text-white font-semibold">&quot;DEMO MODE&quot; watermark</strong> to prevent commercial misuse.
               </p>
             </div>
 

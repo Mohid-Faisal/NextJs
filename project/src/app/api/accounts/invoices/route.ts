@@ -1,24 +1,15 @@
-import { prisma } from "@/lib/prisma";
-import { NextRequest, NextResponse } from "next/server";
 import { Country } from "country-state-city";
-import { requirePermission } from "@/lib/auth/requirePermission";
-import { orgData, orgWhere } from "@/lib/tenant/prismaScope";
-import { parseListPaging, money } from "@/lib/money";
-import { calculateInvoicePaymentStatus } from "@/lib/accounts/invoicePayments";
+import { prisma } from "@/lib/prisma";
+import { createHandler, HttpError, ok } from "@/lib/api/handler";
+import { orgData, orgWhere } from "@/lib/core/tenant";
+import { money, parseListPaging } from "@/lib/core/format";
 import { parseDateInputAsLocalDate } from "@/lib/noteFormats";
-import {
-  createJournalEntryForTransaction,
-  addCustomerTransaction,
-  addVendorTransaction,
-} from "@/lib/server/ledger";
+import { calculateInvoicePaymentStatus } from "@/lib/accounts/invoicePayments";
+import { addCustomerTransaction, addVendorTransaction, createJournalEntryForTransaction } from "@/lib/server/ledger";
 
-export async function GET(req: NextRequest) {
-  try {
-    const auth = await requirePermission(req, "view_revenue");
-    if (auth.error) return auth.error;
-    const session = auth.session;
-
-    const { searchParams } = new URL(req.url);
+export const GET = createHandler(
+  { permission: "view_revenue", errorMessage: "Failed to fetch invoices" },
+  async ({ session, searchParams }) => {
     const { page, take: pageSize, skip } = parseListPaging(searchParams, 10);
     const search = searchParams.get("search") || "";
     const status = searchParams.get("status") || "";
@@ -27,219 +18,91 @@ export async function GET(req: NextRequest) {
     const toDate = searchParams.get("toDate");
     const sortField = searchParams.get("sortField") || "createdAt";
     const sortOrder = searchParams.get("sortOrder") || "desc";
-
     const shipmentId = searchParams.get("shipmentId");
-    
-    // Build where clause
-    const where: any = { ...orgWhere(session) };
-    
-    if (shipmentId) {
-      where.shipmentId = parseInt(shipmentId);
-    }
-    
-    // Add profile filter - this must come first and not be overridden
-    if (profile) {
-      where.profile = profile;
-    }
-
     const agency = searchParams.get("agency");
-    if (agency && agency !== "All") {
-      where.shipment = {
-        agency: agency
-      };
-    }
-    
+
+    const where: any = { ...orgWhere(session) };
+    if (shipmentId) where.shipmentId = parseInt(shipmentId, 10);
+    if (profile) where.profile = profile;
+    if (agency && agency !== "All") where.shipment = { agency };
+
     if (search) {
-      // Try to parse as number for price search
-      const searchAsNumber = parseFloat(search);
-      const isNumericSearch = !isNaN(searchAsNumber);
-      
-      // Get all country codes that match the search term (by name or code)
-      const matchingCountryCodes: string[] = [];
-      if (search.trim()) {
-        const allCountries = Country.getAllCountries();
-        const searchLower = search.toLowerCase().trim();
-        allCountries.forEach(country => {
-          if (
-            country.name.toLowerCase().includes(searchLower) ||
-            country.isoCode.toLowerCase().includes(searchLower) ||
-            country.name.toLowerCase() === searchLower
-          ) {
-            matchingCountryCodes.push(country.isoCode);
-          }
-        });
-      }
-      
-      // Create search conditions that don't override the profile filter
+      const searchLower = search.toLowerCase().trim();
+      const matchingCountryCodes = searchLower
+        ? Country.getAllCountries()
+            .filter((c) => c.name.toLowerCase().includes(searchLower) || c.isoCode.toLowerCase().includes(searchLower))
+            .map((c) => c.isoCode)
+        : [];
+      const searchNum = parseFloat(search);
       const searchConditions: any[] = [
-        { invoiceNumber: { contains: search} },
-        { trackingNumber: { contains: search} },
-        { destination: { contains: search} },
-        { customer: { 
-          OR: [
-            { CompanyName: { contains: search} },
-            { PersonName: { contains: search} }
-          ]
-        } },
-        { vendor: { 
-          OR: [
-            { CompanyName: { contains: search} },
-            { PersonName: { contains: search} }
-          ]
-        } },
+        { invoiceNumber: { contains: search } },
+        { trackingNumber: { contains: search } },
+        { destination: { contains: search } },
+        { customer: { OR: [{ CompanyName: { contains: search } }, { PersonName: { contains: search } }] } },
+        { vendor: { OR: [{ CompanyName: { contains: search } }, { PersonName: { contains: search } }] } },
+        ...(matchingCountryCodes.length > 0 ? [{ destination: { in: matchingCountryCodes } }] : []),
+        ...(!isNaN(searchNum) ? [{ totalAmount: { gte: searchNum * 0.99, lte: searchNum * 1.01 } }] : []),
       ];
-      
-      // Add country code search if we found matching countries
-      if (matchingCountryCodes.length > 0) {
-        searchConditions.push({
-          destination: { in: matchingCountryCodes }
-        });
-      }
-      
-      // Add price search if search term is numeric
-      if (isNumericSearch) {
-        // Search for amounts that match (with small tolerance for rounding)
-        searchConditions.push({
-          totalAmount: {
-            gte: searchAsNumber * 0.99, // Allow small rounding differences
-            lte: searchAsNumber * 1.01
-          }
-        });
-      }
-      
-      // Only add search conditions if they don't conflict with profile filter
-      if (profile) {
-        // If we have a profile filter, only search within that profile
-        where.AND = [
-          { profile: profile },
-          { OR: searchConditions }
-        ];
-      } else {
-        // If no profile filter, use regular OR search
-        where.OR = searchConditions;
-      }
-    }
-    
-    if (status && status !== "All") {
-      where.status = status;
+      if (profile) where.AND = [{ profile }, { OR: searchConditions }];
+      else where.OR = searchConditions;
     }
 
-    // Add date range filtering
+    if (status && status !== "All") where.status = status;
+
     if (fromDate || toDate) {
-      where.invoiceDate = {};
-      if (fromDate) {
-        where.invoiceDate.gte =
-          typeof fromDate === "string" && fromDate.length === 10
-            ? new Date(fromDate + "T00:00:00.000Z")
-            : new Date(fromDate);
-      }
-      if (toDate) {
-        where.invoiceDate.lte =
-          typeof toDate === "string" && toDate.length === 10
-            ? new Date(toDate + "T23:59:59.999Z")
-            : new Date(toDate);
-      }
-    }
-
-    // Build order by clause
-    const orderBy: any = {};
-    if (sortField === "shipmentDate") {
-      // For shipment date, we need nested sorting
-      orderBy.shipment = {
-        shipmentDate: sortOrder
+      where.invoiceDate = {
+        ...(fromDate ? { gte: new Date(fromDate.length === 10 ? `${fromDate}T00:00:00.000Z` : fromDate) } : {}),
+        ...(toDate ? { lte: new Date(toDate.length === 10 ? `${toDate}T23:59:59.999Z` : toDate) } : {}),
       };
-    } else {
-      orderBy[sortField] = sortOrder;
     }
 
-    // Debug logging
-    console.log('Invoice API - Profile filter:', profile);
-    console.log('Invoice API - Where clause:', JSON.stringify(where, null, 2));
-
-    // Same filters as `where`, but without the status filter — used to compute the
-    // per-status counts that drive the tab badges (so they show full counts even
-    // when a tab is currently active).
+    const orderBy: any = sortField === "shipmentDate" ? { shipment: { shipmentDate: sortOrder } } : { [sortField]: sortOrder };
     const whereForCounts: any = { ...where };
     delete whereForCounts.status;
 
-    // Fetch invoices with relations
     const [invoices, total, totalAmountResult, statusCountsRows] = await Promise.all([
       prisma.invoice.findMany({
         where,
-        include: {
-          customer: true,
-          vendor: true,
-          shipment: true,
-        },
+        include: { customer: true, vendor: true, shipment: true },
         orderBy,
         skip,
         take: pageSize,
       }),
       prisma.invoice.count({ where }),
-      prisma.invoice.aggregate({
-        where,
-        _sum: {
-          totalAmount: true,
-        },
-      }),
-      prisma.invoice.groupBy({
-        by: ["status"],
-        where: whereForCounts,
-        _count: { _all: true },
-      }),
+      prisma.invoice.aggregate({ where, _sum: { totalAmount: true } }),
+      prisma.invoice.groupBy({ by: ["status"], where: whereForCounts, _count: { _all: true } }),
     ]);
-
-    const totalAmount = money(totalAmountResult._sum.totalAmount);
 
     const statusCounts: Record<string, number> = {};
     let allStatusCount = 0;
     for (const row of statusCountsRows) {
-      const key = row.status || "Unknown";
       const count = row._count._all;
-      statusCounts[key] = count;
+      statusCounts[row.status || "Unknown"] = count;
       allStatusCount += count;
     }
 
     const invoicesWithRemainingAmount = await Promise.all(
-      invoices.map(async (invoice) => {
-        const paymentStatus = await calculateInvoicePaymentStatus(
-          prisma,
-          invoice.invoiceNumber,
-          money(invoice.totalAmount),
-          session.organizationId,
-          invoice.id
-        );
-        return {
-          ...invoice,
-          remainingAmount: paymentStatus.remainingAmount,
-        };
+      invoices.map(async (inv) => {
+        const st = await calculateInvoicePaymentStatus(prisma, inv.invoiceNumber, money(inv.totalAmount), session.organizationId, inv.id);
+        return { ...inv, remainingAmount: st.remainingAmount };
       })
     );
 
-    return NextResponse.json({
+    return ok({
       invoices: invoicesWithRemainingAmount,
       total,
-      totalAmount,
+      totalAmount: money(totalAmountResult._sum.totalAmount),
       statusCounts,
       allStatusCount,
       page,
       totalPages: pageSize ? Math.ceil(total / pageSize) : 1,
     });
-  } catch (error) {
-    console.error("Error fetching invoices:", error);
-    return NextResponse.json(
-      { error: "Failed to fetch invoices" },
-      { status: 500 }
-    );
   }
-}
+);
 
-export async function POST(req: NextRequest) {
-  try {
-    const auth = await requirePermission(req, "manage_billing");
-    if (auth.error) return auth.error;
-    const session = auth.session;
-
+export const POST = createHandler(
+  { permission: "manage_billing", errorMessage: "Failed to create invoice" },
+  async ({ req, session }) => {
     const body = await req.json();
     const {
       invoiceNumber,
@@ -262,34 +125,18 @@ export async function POST(req: NextRequest) {
       status,
     } = body;
 
-    const parsedCustomerId = customerId ? parseInt(customerId) : null;
-    const parsedVendorId = vendorId ? parseInt(vendorId) : null;
-    const parsedShipmentId = shipmentId ? parseInt(shipmentId) : null;
+    const parsedCustomerId = customerId ? parseInt(customerId, 10) : null;
+    const parsedVendorId = vendorId ? parseInt(vendorId, 10) : null;
+    const parsedShipmentId = shipmentId ? parseInt(shipmentId, 10) : null;
 
-    if (parsedCustomerId) {
-      const customer = await prisma.customers.findFirst({
-        where: orgWhere(session, { id: parsedCustomerId }),
-      });
-      if (!customer) {
-        return NextResponse.json({ error: "Customer not found" }, { status: 400 });
-      }
-    }
-    if (parsedVendorId) {
-      const vendor = await prisma.vendors.findFirst({
-        where: orgWhere(session, { id: parsedVendorId }),
-      });
-      if (!vendor) {
-        return NextResponse.json({ error: "Vendor not found" }, { status: 400 });
-      }
-    }
-    if (parsedShipmentId) {
-      const shipment = await prisma.shipment.findFirst({
-        where: orgWhere(session, { id: parsedShipmentId }),
-      });
-      if (!shipment) {
-        return NextResponse.json({ error: "Shipment not found" }, { status: 400 });
-      }
-    }
+    const [cust, ven, ship] = await Promise.all([
+      parsedCustomerId ? prisma.customers.findFirst({ where: orgWhere(session, { id: parsedCustomerId }), select: { id: true } }) : true,
+      parsedVendorId ? prisma.vendors.findFirst({ where: orgWhere(session, { id: parsedVendorId }), select: { id: true } }) : true,
+      parsedShipmentId ? prisma.shipment.findFirst({ where: orgWhere(session, { id: parsedShipmentId }), select: { id: true } }) : true,
+    ]);
+    if (!cust) throw new HttpError(400, "Customer not found");
+    if (!ven) throw new HttpError(400, "Vendor not found");
+    if (!ship) throw new HttpError(400, "Shipment not found");
 
     const invAmount = parseFloat(totalAmount) || 0;
     const invDate = parseDateInputAsLocalDate(invoiceDate);
@@ -317,16 +164,14 @@ export async function POST(req: NextRequest) {
             currency,
             status: status || "Unpaid",
           }),
-          include: {
-            customer: true,
-            vendor: true,
-            shipment: true,
-          },
+          include: { customer: true, vendor: true, shipment: true },
         });
 
         if (invAmount > 0) {
-          if (parsedCustomerId || profile === "Customer") {
-            if (!parsedShipmentId && parsedCustomerId) {
+          const isCust = Boolean(parsedCustomerId || profile === "Customer");
+          const isVen = !isCust && Boolean(parsedVendorId || profile === "Vendor");
+          if (isCust || isVen) {
+            if (!parsedShipmentId && isCust && parsedCustomerId) {
               await addCustomerTransaction(
                 tx,
                 parsedCustomerId,
@@ -338,24 +183,7 @@ export async function POST(req: NextRequest) {
                 invDate,
                 session.organizationId
               );
-            }
-            const existingRevenueJE = await tx.journalEntry.findFirst({
-              where: orgWhere(session, { reference: invoiceNumber }),
-            });
-            if (!existingRevenueJE) {
-              await createJournalEntryForTransaction(
-                tx,
-                "CUSTOMER_DEBIT",
-                invAmount,
-                `Customer invoice ${invoiceNumber}${trackingNumber ? ` for shipment ${trackingNumber}` : ""}`,
-                invoiceNumber,
-                invoiceNumber,
-                invDate,
-                session.organizationId
-              );
-            }
-          } else if (parsedVendorId || profile === "Vendor") {
-            if (!parsedShipmentId && parsedVendorId) {
+            } else if (!parsedShipmentId && isVen && parsedVendorId) {
               await addVendorTransaction(
                 tx,
                 parsedVendorId,
@@ -368,15 +196,17 @@ export async function POST(req: NextRequest) {
                 session.organizationId
               );
             }
-            const existingExpenseJE = await tx.journalEntry.findFirst({
+            const existingJE = await tx.journalEntry.findFirst({
               where: orgWhere(session, { reference: invoiceNumber }),
+              select: { id: true },
             });
-            if (!existingExpenseJE) {
+            if (!existingJE) {
+              const prefix = isCust ? "Customer invoice" : "Vendor bill";
               await createJournalEntryForTransaction(
                 tx,
-                "VENDOR_DEBIT",
+                isCust ? "CUSTOMER_DEBIT" : "VENDOR_DEBIT",
                 invAmount,
-                `Vendor bill ${invoiceNumber}${trackingNumber ? ` for shipment ${trackingNumber}` : ""}`,
+                `${prefix} ${invoiceNumber}${trackingNumber ? ` for shipment ${trackingNumber}` : ""}`,
                 invoiceNumber,
                 invoiceNumber,
                 invDate,
@@ -391,12 +221,6 @@ export async function POST(req: NextRequest) {
       { timeout: 30000 }
     );
 
-    return NextResponse.json(invoice);
-  } catch (error) {
-    console.error("Error creating invoice:", error);
-    return NextResponse.json(
-      { error: "Failed to create invoice" },
-      { status: 500 }
-    );
+    return ok(invoice);
   }
-}
+);

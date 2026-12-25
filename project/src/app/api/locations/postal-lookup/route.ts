@@ -1,10 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
 import { City, State } from "country-state-city";
-import {
-  findCuratedByPostal,
-  searchCuratedByCity,
-  type CityPostalEntry,
-} from "@/lib/postalCodes";
+import { createHandler, ok } from "@/lib/api/handler";
+import { findCuratedByPostal, searchCuratedByCity, type CityPostalEntry } from "@/lib/postalCodes";
 
 function dedupeEntries(entries: CityPostalEntry[]): CityPostalEntry[] {
   const seen = new Set<string>();
@@ -22,162 +18,71 @@ function dedupeEntries(entries: CityPostalEntry[]): CityPostalEntry[] {
   return out;
 }
 
-/**
- * GET /api/locations/postal-lookup?country=PK&city=Lahore
- * GET /api/locations/postal-lookup?country=US&postalCode=70065
- *
- * Returns matching `{ city, postalCode }` suggestions for city dropdowns
- * and postal-code-to-city reverse lookup.
- */
-export async function GET(req: NextRequest) {
-  const sp = req.nextUrl.searchParams;
-  const iso = (sp.get("country") || "").toUpperCase().trim();
-  const cityQuery = (sp.get("city") || "").trim();
-  const postalQuery = (sp.get("postalCode") || "").trim();
+async function queryNominatim(param: "postalcode" | "city", value: string, iso: string, limit: number) {
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/search?${param}=${encodeURIComponent(value)}&countrycodes=${encodeURIComponent(iso.toLowerCase())}&format=json&addressdetails=1&limit=${limit}`,
+      { headers: { "User-Agent": "PSS-Courier-Platform/1.0" }, next: { revalidate: 86400 } }
+    );
+    const data = res.ok ? await res.json() : [];
+    return Array.isArray(data) ? (data as Array<{ address?: Record<string, string> }>) : [];
+  } catch { return []; }
+}
 
-  if (!iso) {
-    return NextResponse.json({ results: [] });
-  }
+export const GET = createHandler({ auth: "none" }, async ({ searchParams }) => {
+  const iso = (searchParams.get("country") || "").toUpperCase().trim();
+  const cityQuery = (searchParams.get("city") || "").trim();
+  const postalQuery = (searchParams.get("postalCode") || "").trim();
+  if (!iso) return ok({ results: [] });
 
   try {
-    // 1. Reverse lookup: Postal Code -> City
     if (postalQuery) {
       const curated = findCuratedByPostal(iso, postalQuery);
-      if (curated.length > 0 && curated[0].postalCode.toLowerCase() === postalQuery.toLowerCase()) {
-        return NextResponse.json({ results: curated });
-      }
+      if (curated.length > 0 && curated[0].postalCode.toLowerCase() === postalQuery.toLowerCase()) return ok({ results: curated });
+      const live: CityPostalEntry[] = [...curated];
 
-      const liveResults: CityPostalEntry[] = [...curated];
-
-      // Try Zippopotam.us (fast, free, supports 60+ countries)
       try {
-        const zRes = await fetch(
-          `https://api.zippopotam.us/${encodeURIComponent(iso.toLowerCase())}/${encodeURIComponent(postalQuery)}`,
-          { next: { revalidate: 86400 } }
-        );
+        const zRes = await fetch(`https://api.zippopotam.us/${encodeURIComponent(iso.toLowerCase())}/${encodeURIComponent(postalQuery)}`, { next: { revalidate: 86400 } });
         if (zRes.ok) {
           const zData = await zRes.json();
-          const places = Array.isArray(zData?.places) ? zData.places : [];
-          for (const p of places) {
+          for (const p of Array.isArray(zData?.places) ? zData.places : []) {
             const placeName = String(p["place name"] || "").trim();
-            if (placeName) {
-              liveResults.push({
-                city: placeName,
-                postalCode: String(zData["post code"] || postalQuery),
-                state: String(p.state || p["state abbreviation"] || "").trim() || undefined,
-              });
-            }
+            if (placeName) live.push({ city: placeName, postalCode: String(zData["post code"] || postalQuery), state: String(p.state || p["state abbreviation"] || "").trim() || undefined });
           }
         }
-      } catch {
-        // Ignore and fallback to Nominatim
-      }
+      } catch { /* fallback to Nominatim */ }
 
-      // Fallback to Nominatim if Zippopotam returned nothing
-      if (liveResults.length === 0 && postalQuery.length >= 3) {
-        try {
-          const nUrl = `https://nominatim.openstreetmap.org/search?postalcode=${encodeURIComponent(
-            postalQuery
-          )}&countrycodes=${encodeURIComponent(
-            iso.toLowerCase()
-          )}&format=json&addressdetails=1&limit=5`;
-          const nRes = await fetch(nUrl, {
-            headers: { "User-Agent": "PSS-Courier-Platform/1.0" },
-            next: { revalidate: 86400 },
-          });
-          if (nRes.ok) {
-            const nData = await nRes.json();
-            if (Array.isArray(nData)) {
-              for (const item of nData) {
-                const addr = item?.address || {};
-                const resolvedCity =
-                  addr.city ||
-                  addr.town ||
-                  addr.village ||
-                  addr.county ||
-                  addr.state_district ||
-                  "";
-                if (resolvedCity) {
-                  liveResults.push({
-                    city: String(resolvedCity),
-                    postalCode: String(addr.postcode || postalQuery),
-                    state: String(addr.state || addr.province || addr.region || "").trim() || undefined,
-                  });
-                }
-              }
-            }
-          }
-        } catch {
-          // Non-fatal
+      if (live.length === 0 && postalQuery.length >= 3) {
+        for (const item of await queryNominatim("postalcode", postalQuery, iso, 5)) {
+          const a = item.address || {};
+          const city = a.city || a.town || a.village || a.county || a.state_district || "";
+          if (city) live.push({ city: String(city), postalCode: String(a.postcode || postalQuery), state: String(a.state || a.province || a.region || "").trim() || undefined });
         }
       }
-
-      return NextResponse.json({ results: dedupeEntries(liveResults).slice(0, 10) });
+      return ok({ results: dedupeEntries(live).slice(0, 10) });
     }
 
-    // 2. Forward lookup: City -> City + Postal Code options
-    const curated = searchCuratedByCity(iso, cityQuery);
-    const results: CityPostalEntry[] = [...curated];
-
+    const results: CityPostalEntry[] = [...searchCuratedByCity(iso, cityQuery)];
     if (cityQuery.length >= 2) {
-      // Query Nominatim for postal codes in this city + country
-      try {
-        const nUrl = `https://nominatim.openstreetmap.org/search?city=${encodeURIComponent(
-          cityQuery
-        )}&countrycodes=${encodeURIComponent(
-          iso.toLowerCase()
-        )}&format=json&addressdetails=1&limit=10`;
-        const nRes = await fetch(nUrl, {
-          headers: { "User-Agent": "PSS-Courier-Platform/1.0" },
-          next: { revalidate: 86400 },
-        });
-        if (nRes.ok) {
-          const nData = await nRes.json();
-          if (Array.isArray(nData)) {
-            for (const item of nData) {
-              const addr = item?.address || {};
-              const resolvedCity =
-                addr.city ||
-                addr.town ||
-                addr.village ||
-                addr.municipality ||
-                cityQuery;
-              const postcode = addr.postcode ? String(addr.postcode).split(";")[0].trim() : "";
-              if (resolvedCity && postcode) {
-                results.push({
-                  city: String(resolvedCity),
-                  postalCode: postcode,
-                  state: String(addr.state || addr.province || addr.region || "").trim() || undefined,
-                });
-              }
-            }
-          }
-        }
-      } catch {
-        // Non-fatal
+      for (const item of await queryNominatim("city", cityQuery, iso, 10)) {
+        const a = item.address || {};
+        const city = a.city || a.town || a.village || a.municipality || cityQuery;
+        const postcode = a.postcode ? String(a.postcode).split(";")[0].trim() : "";
+        if (city && postcode) results.push({ city: String(city), postalCode: postcode, state: String(a.state || a.province || a.region || "").trim() || undefined });
       }
     }
-
-    // Also include matching cities from country-state-city if we still have few results
     if (results.length < 8) {
-      const allCities = City.getCitiesOfCountry(iso) ?? [];
+      const all = City.getCitiesOfCountry(iso) ?? [];
       const q = cityQuery.toLowerCase();
-      const matchedCities = q
-        ? allCities.filter((c) => c.name.toLowerCase().includes(q))
-        : allCities;
-      for (const c of matchedCities.slice(0, 12)) {
+      for (const c of (q ? all.filter((x) => x.name.toLowerCase().includes(q)) : all).slice(0, 12)) {
         if (!results.some((r) => r.city.toLowerCase() === c.name.toLowerCase())) {
-          const stateObj = c.stateCode
-            ? State.getStateByCodeAndCountry(c.stateCode, iso)
-            : undefined;
-          results.push({ city: c.name, postalCode: "", state: stateObj?.name });
+          results.push({ city: c.name, postalCode: "", state: c.stateCode ? State.getStateByCodeAndCountry(c.stateCode, iso)?.name : undefined });
         }
       }
     }
-
-    return NextResponse.json({ results: dedupeEntries(results).slice(0, 15) });
+    return ok({ results: dedupeEntries(results).slice(0, 15) });
   } catch (error) {
     console.error("Postal lookup error:", error);
-    return NextResponse.json({ results: [] });
+    return ok({ results: [] });
   }
-}
+});

@@ -1,197 +1,22 @@
 import { prisma } from "@/lib/prisma";
-import { NextResponse } from "next/server";
-import bcrypt from "bcrypt";
-import { requirePermission } from "@/lib/auth/requirePermission";
-import { orgWhere } from "@/lib/tenant/prismaScope";
+import { createHandler, fail, ok } from "@/lib/api/handler";
+import { orgWhere } from "@/lib/core/tenant";
+import { mapPartyFields, requirePasswordConfirmed, type PartyBaseBody } from "@/lib/rates/parser";
 
-// Define proper types for the request body
-interface VendorUpdateData {
-  companyname?: string;
-  personname?: string;
-  email?: string;
-  phone?: string;
-  country?: string;
-  state?: string;
-  city?: string;
-  zip?: string;
-  address?: string;
-}
+export const GET = createHandler({ permission: "view_vendors", parseIdParam: "id" }, async ({ session, id }) => {
+  const vendor = await prisma.vendors.findFirst({ where: orgWhere(session, { id }) });
+  return vendor ? ok({ vendor }) : fail("Vendor not found", 404);
+});
 
-export async function GET(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const { id } = await params;
-    const vendorId = parseInt(id);
-    
-    if (isNaN(vendorId)) {
-      return NextResponse.json(
-        { error: "Invalid vendor ID" },
-        { status: 400 }
-      );
-    }
+export const PUT = createHandler({ permission: "manage_vendors", parseIdParam: "id" }, async ({ req, session, id }) => {
+  if (!(await prisma.vendors.findFirst({ where: orgWhere(session, { id }) }))) return fail("Vendor not found", 404);
+  const vendor = await prisma.vendors.update({ where: { id }, data: mapPartyFields((await req.json()) as PartyBaseBody) });
+  return ok({ success: true, message: "Vendor updated successfully", vendor });
+});
 
-    const auth = await requirePermission(req, "view_vendors");
-    if (auth.error) return auth.error;
-    const session = auth.session;
-
-    const vendor = await prisma.vendors.findFirst({
-      where: orgWhere(session, { id: vendorId }),
-    });
-
-    if (!vendor) {
-      return NextResponse.json(
-        { error: "Vendor not found" },
-        { status: 404 }
-      );
-    }
-
-    return NextResponse.json({ vendor });
-  } catch (error) {
-    console.error("Error fetching vendor:", error);
-    return NextResponse.json(
-      { error: "Internal server error" },
-      { status: 500 }
-    );
-  }
-}
-
-export async function PUT(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const { id } = await params;
-    const vendorId = parseInt(id);
-    
-    if (isNaN(vendorId)) {
-      return NextResponse.json(
-        { error: "Invalid vendor ID" },
-        { status: 400 }
-      );
-    }
-
-    const auth = await requirePermission(req, "manage_vendors");
-    if (auth.error) return auth.error;
-    const session = auth.session;
-
-    const existingVendor = await prisma.vendors.findFirst({
-      where: orgWhere(session, { id: vendorId }),
-    });
-    if (!existingVendor) {
-      return NextResponse.json({ error: "Vendor not found" }, { status: 404 });
-    }
-
-    const body: VendorUpdateData = await req.json();
-    
-    const updatedVendor = await prisma.vendors.update({
-      where: { id: vendorId },
-      data: {
-        CompanyName: body.companyname,
-        PersonName: body.personname,
-        Email: body.email,
-        Phone: body.phone,
-        Country: body.country,
-        State: body.state,
-        City: body.city,
-        Zip: body.zip,
-        Address: body.address,
-      },
-    });
-
-    return NextResponse.json({ 
-      success: true, 
-      message: "Vendor updated successfully",
-      vendor: updatedVendor 
-    });
-  } catch (error) {
-    console.error("Error updating vendor:", error);
-    return NextResponse.json(
-      { error: "Internal server error" },
-      { status: 500 }
-    );
-  }
-} 
-
-export async function DELETE(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const { id } = await params;
-    const vendorId = parseInt(id);
-    
-    if (isNaN(vendorId)) {
-      return NextResponse.json(
-        { error: "Invalid vendor ID" },
-        { status: 400 }
-      );
-    }
-
-    const auth = await requirePermission(req, "manage_vendors");
-    if (auth.error) return auth.error;
-    const session = auth.session;
-
-    // Get the request body for password verification
-    const body: { password: string } = await req.json();
-    const { password } = body;
-
-    if (!password) {
-      return NextResponse.json(
-        { error: "Password is required for deletion" },
-        { status: 400 }
-      );
-    }
-
-    // Get the current user from authenticated session
-    const user = await prisma.user.findUnique({
-      where: { id: session.userId },
-    });
-
-    if (!user) {
-      return NextResponse.json(
-        { error: "User not found" },
-        { status: 404 }
-      );
-    }
-
-    // Verify the password
-    const passwordMatch = await bcrypt.compare(password, user.password);
-    
-    if (!passwordMatch) {
-      return NextResponse.json(
-        { error: "Incorrect password" },
-        { status: 401 }
-      );
-    }
-
-    // Check if vendor exists within this org
-    const vendor = await prisma.vendors.findFirst({
-      where: orgWhere(session, { id: vendorId }),
-    });
-
-    if (!vendor) {
-      return NextResponse.json(
-        { error: "Vendor not found" },
-        { status: 404 }
-      );
-    }
-
-    // Delete the vendor
-    await prisma.vendors.delete({
-      where: { id: vendorId },
-    });
-
-    return NextResponse.json({ 
-      success: true, 
-      message: "Vendor deleted successfully" 
-    });
-  } catch (error) {
-    console.error("Error deleting vendor:", error);
-    return NextResponse.json(
-      { error: "Internal server error" },
-      { status: 500 }
-    );
-  }
-} 
+export const DELETE = createHandler({ permission: "manage_vendors", parseIdParam: "id" }, async ({ req, session, id }) => {
+  await requirePasswordConfirmed(req, session);
+  if (!(await prisma.vendors.findFirst({ where: orgWhere(session, { id }) }))) return fail("Vendor not found", 404);
+  await prisma.vendors.delete({ where: { id } });
+  return ok({ success: true, message: "Vendor deleted successfully" });
+});

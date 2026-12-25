@@ -1,20 +1,25 @@
 import { prisma } from "@/lib/prisma";
-import { NextRequest, NextResponse } from "next/server";
-import { requireApiSession } from "@/lib/auth/requireApiSession";
-import { requirePermission } from "@/lib/auth/requirePermission";
-import { orgData, orgWhere } from "@/lib/tenant/prismaScope";
+import { createHandler, fail, ok } from "@/lib/api/handler";
+import { checkPermissionForSession } from "@/lib/core/auth";
+import { orgData, orgWhere } from "@/lib/core/tenant";
 
-const modelMap: Record<string, any> = {
-  deliveryTime: prisma.deliveryTime,
-  deliveryStatus: prisma.deliveryStatus,
-  shippingMode: prisma.shippingMode,
-  packagingType: prisma.packagingType,
-  serviceMode: prisma.serviceMode,
-  hscodes: prisma.hsCode,
+interface SettingsDelegate {
+  findMany: (args: Record<string, unknown>) => Promise<unknown[]>;
+  findFirst: (args: Record<string, unknown>) => Promise<{ id: number; name?: string } | null>;
+  create: (args: Record<string, unknown>) => Promise<unknown>;
+  update: (args: Record<string, unknown>) => Promise<unknown>;
+  delete: (args: Record<string, unknown>) => Promise<unknown>;
+}
+
+const modelMap: Record<string, SettingsDelegate> = {
+  deliveryTime: prisma.deliveryTime as unknown as SettingsDelegate,
+  deliveryStatus: prisma.deliveryStatus as unknown as SettingsDelegate,
+  shippingMode: prisma.shippingMode as unknown as SettingsDelegate,
+  packagingType: prisma.packagingType as unknown as SettingsDelegate,
+  serviceMode: prisma.serviceMode as unknown as SettingsDelegate,
+  hscodes: prisma.hsCode as unknown as SettingsDelegate,
 };
 
-// SECURITY: mutating operational config requires the matching permission —
-// previously any authenticated role (incl. Customer/Vendor) could write.
 const writePermissionMap: Record<string, string> = {
   deliveryTime: "manage_statuses",
   deliveryStatus: "manage_statuses",
@@ -24,159 +29,85 @@ const writePermissionMap: Record<string, string> = {
   hscodes: "manage_hscodes",
 };
 
-const orderByMap: Record<string, any> = {
+const orderByMap: Record<string, Record<string, "asc">> = {
   deliveryStatus: { order: "asc" },
   hscodes: { code: "asc" },
 };
 
-export async function GET(req: NextRequest, { params }: { params: Promise<{ type: string }> }) {
-  const auth = await requireApiSession(req);
-  if (auth.error) return auth.error;
-  const session = auth.session;
-
-  const {type} = await params
-  const model = modelMap[type];
-  if (!model) return NextResponse.json([], { status: 400 });
-
-  const data = await model.findMany({
-    where: orgWhere(session),
-    orderBy: orderByMap[type] ?? { name: "asc" },
-  });
-  return NextResponse.json(data);
+function stripProtectedFields(body: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...body };
+  delete out.id;
+  delete out.createdAt;
+  delete out.organizationId;
+  return out;
 }
 
-export async function POST(req: NextRequest, { params }: { params: Promise<{ type: string }> }) {
-  const { type } = await params;
-  const auth = await requirePermission(req, writePermissionMap[type] ?? "manage_statuses");
-  if (auth.error) return auth.error;
-  const session = auth.session;
+export const GET = createHandler<{ type: string }>(async ({ session, params }) => {
+  const model = modelMap[params.type];
+  if (!model) return ok([], 400);
+  return ok(await model.findMany({ where: orgWhere(session), orderBy: orderByMap[params.type] ?? { name: "asc" } }));
+});
 
-  const model = modelMap[type];
-  if (!model) return NextResponse.json({ error: "Invalid type" }, { status: 400 });
+export const POST = createHandler<undefined, undefined, { type: string }>(
+  { errorMessage: "Failed to create" },
+  async ({ req, session, params }) => {
+    const denied = await checkPermissionForSession(session, writePermissionMap[params.type] ?? "manage_statuses");
+    if (denied) return denied;
+    const model = modelMap[params.type];
+    if (!model) return fail("Invalid type", 400);
 
-  try {
-    const body = await req.json();
-    const { id, createdAt, organizationId, ...dataFields } = body;
-    const created = await model.create({ data: orgData(session, dataFields) });
-    return NextResponse.json(created);
-  } catch (error: any) {
-    console.error(`Error creating ${type}:`, error);
-    if (error?.code === "P2002") {
-      return NextResponse.json({ error: "Record already exists" }, { status: 409 });
-    }
-    return NextResponse.json({ error: "Failed to create" }, { status: 500 });
+    const body = (await req.json()) as Record<string, unknown>;
+    return ok(await model.create({ data: orgData(session, stripProtectedFields(body)) }));
   }
-}
+);
 
-export async function PUT(req: NextRequest, { params }: { params: Promise<{ type: string }> }) {
-  const { type } = await params;
-  const auth = await requirePermission(req, writePermissionMap[type] ?? "manage_statuses");
-  if (auth.error) return auth.error;
-  const session = auth.session;
+export const PUT = createHandler<undefined, undefined, { type: string }>(
+  { errorMessage: "Failed to update" },
+  async ({ req, session, params }) => {
+    const denied = await checkPermissionForSession(session, writePermissionMap[params.type] ?? "manage_statuses");
+    if (denied) return denied;
+    const model = modelMap[params.type];
+    if (!model) return fail("Invalid type", 400);
 
-  const model = modelMap[type];
-  if (!model) return NextResponse.json({ error: "Invalid type" }, { status: 400 });
+    const body = (await req.json()) as Record<string, unknown>;
+    if (!body.id) return fail("Missing ID", 400);
 
-  try {
-    const body = await req.json();
-    const { id, createdAt, organizationId, ...dataFields } = body;
-    
-    if (!id) {
-      return NextResponse.json({ error: "Missing ID" }, { status: 400 });
-    }
+    const recordId = typeof body.id === "string" ? parseInt(body.id, 10) : Number(body.id);
+    const existing = await model.findFirst({ where: orgWhere(session, { id: recordId }) });
+    if (!existing) return fail("Not found", 404);
 
-    const existing = await model.findFirst({
-      where: orgWhere(session, { id: typeof id === 'string' ? parseInt(id) : id }),
-    });
-    if (!existing) {
-      return NextResponse.json({ error: "Not found" }, { status: 404 });
-    }
-
-    const updated = await model.update({
-      where: { id: existing.id },
-      data: dataFields
-    });
-    
-    return NextResponse.json(updated);
-  } catch (error) {
-    console.error(`Error updating ${type}:`, error);
-    if ((error as any)?.code === "P2002") {
-      return NextResponse.json({ error: "Record already exists" }, { status: 409 });
-    }
-    return NextResponse.json({ error: "Failed to update" }, { status: 500 });
+    return ok(await model.update({ where: { id: existing.id }, data: stripProtectedFields(body) }));
   }
-}
+);
 
-export async function DELETE(req: NextRequest, { params }: { params: Promise<{ type: string }> }) {
-  const { type } = await params;
-  const auth = await requirePermission(req, writePermissionMap[type] ?? "manage_statuses");
-  if (auth.error) return auth.error;
-  const session = auth.session;
+export const DELETE = createHandler<undefined, undefined, { type: string }>(
+  { errorMessage: "Failed to delete" },
+  async ({ session, params, searchParams }) => {
+    const denied = await checkPermissionForSession(session, writePermissionMap[params.type] ?? "manage_statuses");
+    if (denied) return denied;
+    const model = modelMap[params.type];
+    if (!model) return fail("Invalid type", 400);
 
-  const model = modelMap[type];
-  if (!model) return NextResponse.json({ error: "Invalid type" }, { status: 400 });
+    const id = searchParams.get("id");
+    if (!id) return fail("Missing ID", 400);
 
-  const id = req.nextUrl.searchParams.get("id");
-  if (!id) return NextResponse.json({ error: "Missing ID" }, { status: 400 });
+    const recordId = parseInt(id, 10);
+    const existing = await model.findFirst({ where: orgWhere(session, { id: recordId }) });
+    if (!existing) return fail("Not found", 404);
 
-  try {
-    const recordId = parseInt(id);
-    const existing = await model.findFirst({
-      where: orgWhere(session, { id: recordId }),
-    });
-    if (!existing) {
-      return NextResponse.json({ error: "Not found" }, { status: 404 });
-    }
-
-    // For serviceMode, cascade-delete zones, rates, and related records
-    if (type === "serviceMode") {
+    if (params.type === "serviceMode" && existing.name) {
       const svc = existing.name.toLowerCase();
       const orgId = session.organizationId;
-      const [deletedZones, deletedRates] = await Promise.all([
-        prisma.zone.deleteMany({
-          where: {
-            organizationId: orgId,
-            service: { equals: svc },
-          },
-        }),
-        prisma.rate.deleteMany({
-          where: {
-            organizationId: orgId,
-            service: { equals: svc },
-          },
-        }),
-      ]);
-
       await Promise.all([
-        prisma.zoneUpload.deleteMany({
-          where: {
-            organizationId: orgId,
-            service: { equals: svc },
-          },
-        }).catch(() => {}),
-        prisma.filename.deleteMany({
-          where: {
-            organizationId: orgId,
-            service: { equals: svc },
-          },
-        }).catch(() => {}),
-        prisma.vendorservice.deleteMany({
-          where: {
-            organizationId: orgId,
-            service: { equals: svc },
-          },
-        }),
+        prisma.zone.deleteMany({ where: { organizationId: orgId, service: { equals: svc } } }),
+        prisma.rate.deleteMany({ where: { organizationId: orgId, service: { equals: svc } } }),
+        prisma.zoneUpload.deleteMany({ where: { organizationId: orgId, service: { equals: svc } } }).catch(() => {}),
+        prisma.filename.deleteMany({ where: { organizationId: orgId, service: { equals: svc } } }).catch(() => {}),
+        prisma.vendorservice.deleteMany({ where: { organizationId: orgId, service: { equals: svc } } }),
       ]);
-
-      console.log(
-        `Cascade delete for serviceMode "${existing.name}": ${deletedZones.count} zones, ${deletedRates.count} rates removed`
-      );
     }
 
     await model.delete({ where: { id: recordId } });
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    console.error(`Error deleting ${type} with id ${id}:`, error);
-    return NextResponse.json({ error: "Failed to delete" }, { status: 500 });
+    return ok({ success: true });
   }
-}
+);

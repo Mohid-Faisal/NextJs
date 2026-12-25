@@ -1,854 +1,286 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ComponentType } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
-  Users,
-  Package,
-  Settings,
-  BarChart2,
-  ShoppingCart,
-  LayoutGrid,
-  Globe,
-  Truck,
-  Plus,
-  DollarSign,
-  ChevronDown,
-  ChevronUp,
-  User,
-  Building2,
-  Search,
-  FileText,
-  FileCode,
-  CreditCard,
-  Book,
-  BookOpen,
-  ClipboardList,
-  TrendingUp,
-  Mail,
-  Wallet,
-  ArrowDownCircle,
-  ArrowUpCircle,
-  UserCheck,
-  Crown,
-  Palette,
-  PieChart,
+  Users, Package, Settings, BarChart2, ShoppingCart, LayoutGrid, Globe, Truck, Plus,
+  DollarSign, ChevronDown, ChevronUp, User, Building2, Search, FileText, FileCode,
+  CreditCard, Book, BookOpen, ClipboardList, TrendingUp, Mail, Wallet,
+  ArrowDownCircle, ArrowUpCircle, UserCheck, Crown, Palette, PieChart,
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { usePermissions } from "@/components/PermissionContext";
 import { getClientSession } from "@/lib/clientSession";
 
-const links = [
-  { href: "/dashboard/customers", label: "Customers", icon: User },
-  { href: "/dashboard/recipients", label: "Recipients", icon: Users },
-  { href: "/dashboard/vendors", label: "Vendors", icon: Building2 },
-];
+type IconComp = ComponentType<{ className?: string }>;
+type SubLink = { href: string; label: string; icon: IconComp; visible?: boolean };
+type GroupKey = "shipments" | "income" | "expense" | "accounts" | "reports" | "settings";
 
-const Sidebar = ({ isOpen }: { isOpen: boolean }) => {
+const ACTIVE_TOP = "bg-sidebar-primary text-sidebar-primary-foreground";
+const IDLE_TOP = "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground";
+
+export default function Sidebar({ isOpen }: { isOpen: boolean }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const { hasPermission, hasFeature } = usePermissions();
+
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
   const [expiredTrialsCount, setExpiredTrialsCount] = useState(0);
-  const { hasPermission, hasFeature } = usePermissions();
   const [isHovered, setIsHovered] = useState(false);
-  const [shipmentOpen, setShipmentOpen] = useState(
-    pathname.startsWith("/dashboard/shipments") ||
-      pathname.startsWith("/dashboard/add-shipment") ||
-      pathname.startsWith("/dashboard/rate-calculator")
-  );
-  const [accountsOpen, setAccountsOpen] = useState(
-    pathname.startsWith("/dashboard/accounts")
-  );
 
-  const [incomeOpen, setIncomeOpen] = useState(
-    pathname.startsWith("/dashboard/income")
-  );
-  const [expenseOpen, setExpenseOpen] = useState(
-    pathname.startsWith("/dashboard/expense")
-  );
-  const [settingsOpen, setSettingsOpen] = useState(
-    pathname.startsWith("/dashboard/shipment-settings") ||
-      pathname === "/dashboard/settings" ||
-      pathname.startsWith("/dashboard/settings/branding") ||
-      pathname.startsWith("/dashboard/settings/manage-") ||
-      pathname.startsWith("/dashboard/settings/remote-area-lookup") ||
-      pathname.startsWith("/dashboard/settings/hscodes")
-  );
-  const [reportsOpen, setReportsOpen] = useState(
-    pathname.startsWith("/dashboard/reports") ||
-      pathname.startsWith("/dashboard/accounts/ledger") ||
-      pathname.startsWith("/dashboard/accounts/expenses")
-  );
+  const [openGroups, setOpenGroups] = useState<Record<GroupKey, boolean>>({
+    shipments: pathname.startsWith("/dashboard/shipments") || pathname.startsWith("/dashboard/add-shipment") || pathname.startsWith("/dashboard/rate-calculator"),
+    income: pathname.startsWith("/dashboard/income"),
+    expense: pathname.startsWith("/dashboard/expense"),
+    accounts: pathname.startsWith("/dashboard/accounts"),
+    reports: pathname.startsWith("/dashboard/reports") || pathname.startsWith("/dashboard/accounts/ledger") || pathname.startsWith("/dashboard/accounts/expenses"),
+    settings:
+      pathname.startsWith("/dashboard/shipment-settings") || pathname === "/dashboard/settings" ||
+      pathname.startsWith("/dashboard/settings/branding") || pathname.startsWith("/dashboard/settings/manage-") ||
+      pathname.startsWith("/dashboard/settings/remote-area-lookup") || pathname.startsWith("/dashboard/settings/hscodes"),
+  });
+
+  const toggleGroup = (k: GroupKey) => setOpenGroups((prev) => ({ ...prev, [k]: !prev[k] }));
+  const shouldExpand = isOpen || isHovered;
+  const labelCls = `whitespace-nowrap transition-all duration-200 ${shouldExpand ? "opacity-100" : "opacity-0 w-0 overflow-hidden"}`;
 
   const isLinkActive = (href: string) => {
     if (href.includes("?")) {
       const [path, queryStr] = href.split("?");
       if (pathname !== path) return false;
-      const linkParams = new URLSearchParams(queryStr);
-      for (const [key, value] of linkParams.entries()) {
+      for (const [key, value] of new URLSearchParams(queryStr).entries()) {
         if (searchParams.get(key) !== value) return false;
       }
       return true;
     }
     if (pathname === href) {
-      if (href === "/dashboard/shipments" && searchParams.get("type")) {
-        return false;
-      }
+      if (href === "/dashboard/shipments" && searchParams.get("type")) return false;
       return true;
     }
-    return false;
+    return href === "/dashboard/settings/manage-zones" && pathname.startsWith("/dashboard/settings/manage-rate-list");
   };
 
   useEffect(() => {
     let cancelled = false;
     getClientSession().then((user) => {
-      if (cancelled || !user) return;
-      setIsSuperAdmin(user.platformRole === "SUPER_ADMIN");
+      if (!cancelled && user) setIsSuperAdmin(user.platformRole === "SUPER_ADMIN");
     });
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
     if (!isSuperAdmin) return;
     let cancelled = false;
-    const loadCount = async () => {
+    const loadApprovals = async () => {
       try {
         const res = await fetch("/api/saas/pending-approvals");
         if (!res.ok) return;
         const data = await res.json();
-        if (!cancelled) {
-          setPendingApprovalsCount(Array.isArray(data.users) ? data.users.length : 0);
-        }
-      } catch {
-        // ignore sidebar badge fetch errors
-      }
+        if (!cancelled) setPendingApprovalsCount(Array.isArray(data.users) ? data.users.length : 0);
+      } catch { /* ignore */ }
     };
-    loadCount();
-    const onUpdated = () => loadCount();
-    window.addEventListener("pending-approvals-updated", onUpdated);
-    return () => {
-      cancelled = true;
-      window.removeEventListener("pending-approvals-updated", onUpdated);
-    };
-  }, [isSuperAdmin, pathname]);
-
-  useEffect(() => {
-    if (!isSuperAdmin) return;
-    let cancelled = false;
     const loadAlerts = async () => {
       try {
         const res = await fetch("/api/saas/alerts");
         if (!res.ok) return;
         const data = await res.json();
-        if (!cancelled) {
-          setExpiredTrialsCount(Number(data.expiredTrialsCount) || 0);
-        }
-      } catch {
-        // ignore sidebar badge fetch errors
-      }
+        if (!cancelled) setExpiredTrialsCount(Number(data.expiredTrialsCount) || 0);
+      } catch { /* ignore */ }
     };
-    loadAlerts();
-    const onUpdated = () => loadAlerts();
-    window.addEventListener("saas-alerts-updated", onUpdated);
+    void loadApprovals();
+    void loadAlerts();
+    window.addEventListener("pending-approvals-updated", loadApprovals);
+    window.addEventListener("saas-alerts-updated", loadAlerts);
     return () => {
       cancelled = true;
-      window.removeEventListener("saas-alerts-updated", onUpdated);
+      window.removeEventListener("pending-approvals-updated", loadApprovals);
+      window.removeEventListener("saas-alerts-updated", loadAlerts);
     };
   }, [isSuperAdmin, pathname]);
 
-  const handleMouseEnter = () => {
-    if (!isOpen) {
-      setIsHovered(true);
-    }
+  const canBillingOrRev = hasPermission("manage_billing") || hasPermission("view_revenue");
+  const hasAccountsFeature = hasFeature("accounts");
+
+  const renderTopLink = (
+    href: string,
+    label: string,
+    Icon: IconComp,
+    active: boolean,
+    badge?: { count: number; color: string; pulse?: boolean; title?: string }
+  ) => (
+    <Link
+      key={href}
+      href={href}
+      className={`relative flex items-center ${badge ? "justify-between" : "gap-4"} transition-all duration-200 text-sm font-medium rounded-lg px-3 py-2 group ${active ? ACTIVE_TOP : IDLE_TOP}`}
+    >
+      {badge ? (
+        <>
+          <div className="flex items-center gap-4 min-w-0">
+            <Icon className="w-5 h-5 shrink-0" />
+            <span className={labelCls}>{label}</span>
+          </div>
+          {badge.count > 0 && shouldExpand && (
+            <span title={badge.title} className={`ml-2 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 text-[11px] font-bold rounded-full ${badge.color} text-white shrink-0 ${badge.pulse ? "animate-pulse" : ""}`}>
+              {badge.count > 99 ? "99+" : badge.count}
+            </span>
+          )}
+          {badge.count > 0 && !shouldExpand && (
+            <span className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ${badge.color} ${badge.pulse ? "animate-pulse" : ""}`} />
+          )}
+        </>
+      ) : (
+        <>
+          <Icon className="w-5 h-5 shrink-0" />
+          <span className={labelCls}>{label}</span>
+        </>
+      )}
+    </Link>
+  );
+
+  const renderGroup = (key: GroupKey, label: string, Icon: IconComp, active: boolean, items: SubLink[]) => {
+    const expanded = openGroups[key];
+    return (
+      <div key={key}>
+        <button
+          onClick={() => toggleGroup(key)}
+          className={`flex items-center justify-between w-full text-left transition-all duration-200 text-sm font-medium rounded-lg px-3 py-2 ${active ? ACTIVE_TOP : IDLE_TOP}`}
+        >
+          <div className="flex items-center gap-4">
+            <Icon className="w-5 h-5 shrink-0" />
+            <span className={labelCls}>{label}</span>
+          </div>
+          {shouldExpand && (expanded ? <ChevronUp className="w-4 h-4 ml-auto" /> : <ChevronDown className="w-4 h-4 ml-auto" />)}
+        </button>
+        <AnimatePresence>
+          {expanded && shouldExpand && (
+            <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="pl-10 mt-2 space-y-1">
+              {items.filter((i) => i.visible !== false).map(({ href, label: subLabel, icon: SubIcon }) => (
+                <Link
+                  key={href}
+                  href={href}
+                  className={`flex items-center gap-3 text-sm rounded-md px-3 py-2 transition-all ${
+                    isLinkActive(href) ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent/50"
+                  }`}
+                >
+                  <SubIcon className="w-4 h-4 shrink-0" />
+                  {subLabel}
+                </Link>
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    );
   };
 
-  const handleMouseLeave = () => {
-    if (!isOpen) {
-      setIsHovered(false);
-    }
-  };
-
-  // Determine if sidebar should be expanded (either permanently open or hovered)
-  const shouldExpand = isOpen || isHovered;
-
-  const subLinksShipment = [
-    { href: "/dashboard/shipments", label: "All Shipments", icon: Package },
-    { href: "/dashboard/shipments?type=domestic", label: "Domestic", icon: Truck },
-    { href: "/dashboard/shipments?type=international", label: "International", icon: Globe },
-    { href: "/dashboard/add-shipment", label: "Add Shipment", icon: Plus },
-    {
-      href: "/dashboard/rate-calculator",
-      label: "Rate Calculator",
-      icon: DollarSign,
-    },
-  ];
-  const subLinksSettings = [
-    {
-      href: "/dashboard/settings",
-      label: "Settings",
-      icon: Settings,
-    },
-    {
-      href: "/dashboard/settings/branding",
-      label: "Branding & Interface",
-      icon: Palette,
-    },
-    {
-      href: "/dashboard/settings/manage-zones",
-      label: "Zones & Rate Lists",
-      icon: Globe,
-    },
-    {
-      href: "/dashboard/settings/remote-area-lookup",
-      label: "Remote Area",
-      icon: Search,
-    },
-    {
-      href: "/dashboard/settings/hscodes",
-      label: "HS Codes",
-      icon: FileCode,
-    },
-    ...(isSuperAdmin ? [{
-      href: "/dashboard/email",
-      label: "Email",
-      icon: Mail,
-    }] : []),
-  ];
-
-  const subLinksAccounts = [
-    {
-      href: "/dashboard/accounts/financial-summary",
-      label: "Financial Summary",
-      icon: PieChart,
-    },
-    {
-      href: "/dashboard/chart-of-accounts",
-      label: "Chart of Accounts",
-      icon: ClipboardList,
-    },
-    {
-      href: "/dashboard/accounts/account-books",
-      label: "Account Books",
-      icon: BookOpen,
-    },
-    {
-      href: "/dashboard/journal-entries",
-      label: "Journal Entries",
-      icon: Book,
-    },
-    {
-      href: "/dashboard/accounts/balance-sheet",
-      label: "Balance Sheet",
-      icon: BarChart2,
-    },
-    {
-      href: "/dashboard/accounts/income-statement",
-      label: "Income Statement",
-      icon: TrendingUp,
-    },
-  ];
-
-  const subLinksIncome = [
-    { href: "/dashboard/income/invoices", label: "Invoices", icon: FileText },
-    { href: "/dashboard/income/revenue", label: "Revenue", icon: TrendingUp },
-    {
-      href: "/dashboard/income/credit-notes",
-      label: "Adjustments",
-      icon: FileText,
-    },
-  ];
-
-  const subLinksExpense = [
-    { href: "/dashboard/expense/bills", label: "Bills", icon: FileText },
-    {
-      href: "/dashboard/expense/payments",
-      label: "Payments",
-      icon: CreditCard,
-    },
-    {
-      href: "/dashboard/expense/debit-notes",
-      label: "Adjustments",
-      icon: FileText,
-    },
-  ];
-
-  const subLinksReports = [
-    { href: "/dashboard/accounts/customer-balances", label: "Customer Balances", icon: Wallet },
-    { href: "/dashboard/accounts/vendor-balances", label: "Vendor Balances", icon: Wallet },
-    { href: "/dashboard/accounts/payments-received", label: "Payments Received", icon: ArrowDownCircle },
-    { href: "/dashboard/accounts/vendor-payments", label: "Vendor Payments", icon: ArrowUpCircle },
-    { href: "/dashboard/accounts/expenses", label: "Expenses Detail", icon: PieChart },
+  const staticPartyLinks = [
+    { href: "/dashboard/customers", label: "Customers", icon: User, visible: hasPermission("view_customers") },
+    { href: "/dashboard/recipients", label: "Recipients", icon: Users, visible: hasPermission("view_customers") },
+    { href: "/dashboard/vendors", label: "Vendors", icon: Building2, visible: hasPermission("view_vendors") },
   ];
 
   return (
     <aside
-      className={`h-full bg-sidebar border-r border-sidebar-border transition-all duration-300 ease-in-out ${
-        shouldExpand ? "w-64" : "w-20"
-      }`}
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
+      className={`h-full bg-sidebar border-r border-sidebar-border transition-all duration-300 ease-in-out ${shouldExpand ? "w-64" : "w-20"}`}
+      onMouseEnter={() => { if (!isOpen) setIsHovered(true); }}
+      onMouseLeave={() => { if (!isOpen) setIsHovered(false); }}
     >
       <div className="flex flex-col h-full">
         <nav className="flex-1 px-2 py-6 space-y-2 overflow-y-auto scrollbar-hide">
-          {/* Add Shipment */}
-          {/* <Link
-            href="/dashboard/add-shipment"
-            className={`flex items-center gap-4 transition-all duration-200 text-sm font-medium rounded-lg px-3 py-2 group 
-    bg-rose-700 hover:bg-rose-900 text-white`}
-          >
-            <Plus className="w-5 h-5 flex-shrink-0" />
-            <span
-              className={`whitespace-nowrap transition-all duration-200 ${
-                isOpen ? "opacity-100" : "opacity-0 w-0 overflow-hidden"
-              }`}
-            >
-              Add Shipment
-            </span>
-          </Link> */}
+          {renderTopLink("/dashboard", "Dashboard", LayoutGrid, pathname === "/dashboard")}
 
-          {/* Dashboard */}
-          <Link
-            href="/dashboard"
-            className={`flex items-center gap-4 transition-all duration-200 text-sm font-medium rounded-lg px-3 py-2 group ${
-              pathname === "/dashboard"
-                ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-            }`}
-          >
-            <LayoutGrid className="w-5 h-5 shrink-0" />
-            <span
-              className={`whitespace-nowrap transition-all duration-200 ${
-                shouldExpand ? "opacity-100" : "opacity-0 w-0 overflow-hidden"
-              }`}
-            >
-              Dashboard
-            </span>
-          </Link>
-
-          {/* SaaS Admin Link */}
-          {isSuperAdmin && (
-            <Link
-              href="/dashboard/saas/organizations"
-              className={`relative flex items-center justify-between transition-all duration-200 text-sm font-medium rounded-lg px-3 py-2 ${
-                pathname.startsWith("/dashboard/saas") &&
-                !pathname.startsWith("/dashboard/saas/pending-approvals")
-                  ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                  : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-              }`}
-            >
-              <div className="flex items-center gap-4 min-w-0">
-                <Crown className="w-5 h-5 shrink-0" />
-                <span
-                  className={`whitespace-nowrap transition-all duration-200 ${
-                    shouldExpand ? "opacity-100" : "opacity-0 w-0 overflow-hidden"
-                  }`}
-                >
-                  SaaS Admin
-                </span>
-              </div>
-              {expiredTrialsCount > 0 && shouldExpand && (
-                <span
-                  title={`${expiredTrialsCount} expired trial${expiredTrialsCount === 1 ? "" : "s"}`}
-                  className="ml-2 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 text-[11px] font-bold rounded-full bg-rose-500 text-white shrink-0 animate-pulse"
-                >
-                  {expiredTrialsCount > 99 ? "99+" : expiredTrialsCount}
-                </span>
-              )}
-              {expiredTrialsCount > 0 && !shouldExpand && (
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-              )}
-            </Link>
+          {isSuperAdmin && renderTopLink(
+            "/dashboard/saas/organizations", "SaaS Admin", Crown,
+            pathname.startsWith("/dashboard/saas") && !pathname.startsWith("/dashboard/saas/pending-approvals"),
+            { count: expiredTrialsCount, color: "bg-rose-500", pulse: true, title: `${expiredTrialsCount} expired trial${expiredTrialsCount === 1 ? "" : "s"}` }
           )}
 
-          {/* Pending Approvals (super admin only) */}
-          {isSuperAdmin && (
-            <Link
-              href="/dashboard/saas/pending-approvals"
-              className={`relative flex items-center justify-between transition-all duration-200 text-sm font-medium rounded-lg px-3 py-2 group ${
-                pathname.startsWith("/dashboard/saas/pending-approvals")
-                  ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                  : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-              }`}
-            >
-              <div className="flex items-center gap-4 min-w-0">
-                <UserCheck className="w-5 h-5 shrink-0" />
-                <span
-                  className={`whitespace-nowrap transition-all duration-200 ${
-                    shouldExpand ? "opacity-100" : "opacity-0 w-0 overflow-hidden"
-                  }`}
-                >
-                  Approvals
-                </span>
-              </div>
-              {pendingApprovalsCount > 0 && shouldExpand && (
-                <span className="ml-2 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 text-[11px] font-bold rounded-full bg-amber-500 text-white shrink-0">
-                  {pendingApprovalsCount > 99 ? "99+" : pendingApprovalsCount}
-                </span>
-              )}
-              {pendingApprovalsCount > 0 && !shouldExpand && (
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-500" />
-              )}
-            </Link>
+          {isSuperAdmin && renderTopLink(
+            "/dashboard/saas/pending-approvals", "Approvals", UserCheck,
+            pathname.startsWith("/dashboard/saas/pending-approvals"),
+            { count: pendingApprovalsCount, color: "bg-amber-500" }
           )}
 
-
-          {/* Shipments Collapsible */}
-          {hasPermission("view_shipments") && (
-            <div>
-              <button
-                onClick={() => setShipmentOpen(!shipmentOpen)}
-                className={`flex items-center justify-between w-full text-left transition-all duration-200 text-sm font-medium rounded-lg px-3 py-2 ${
-                  pathname.startsWith("/dashboard/shipments") ||
-                  pathname.startsWith("/dashboard/add-shipment") ||
-                  pathname.startsWith("/dashboard/rate-calculator")
-                    ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                    : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                }`}
-              >
-                <div className="flex items-center gap-4">
-                  <Package className="w-5 h-5 shrink-0" />
-                  <span
-                    className={`whitespace-nowrap transition-all duration-200 ${
-                      shouldExpand
-                        ? "opacity-100"
-                        : "opacity-0 w-0 overflow-hidden"
-                    }`}
-                  >
-                    Shipments
-                  </span>
-                </div>
-                {shouldExpand &&
-                  (shipmentOpen ? (
-                    <ChevronUp className="w-4 h-4 ml-auto" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 ml-auto" />
-                  ))}
-              </button>
-
-              <AnimatePresence>
-                {shipmentOpen && shouldExpand && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: "auto", opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    className="pl-10 mt-2 space-y-1"
-                  >
-                    {subLinksShipment
-                      .filter((sub) => sub.label !== "Add Shipment" || hasPermission("create_shipment"))
-                      .map(({ href, label, icon: Icon }) => (
-                        <Link
-                          key={href}
-                          href={href}
-                          className={`flex items-center gap-3 text-sm rounded-md px-3 py-2 transition-all ${
-                            isLinkActive(href)
-                              ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                              : "text-sidebar-foreground hover:bg-sidebar-accent/50"
-                          }`}
-                        >
-                          <Icon className="w-4 h-4 shrink-0" />
-                          {label}
-                        </Link>
-                      ))}
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
+          {hasPermission("view_shipments") && renderGroup(
+            "shipments", "Shipments", Package,
+            pathname.startsWith("/dashboard/shipments") || pathname.startsWith("/dashboard/add-shipment") || pathname.startsWith("/dashboard/rate-calculator"),
+            [
+              { href: "/dashboard/shipments", label: "All Shipments", icon: Package },
+              { href: "/dashboard/shipments?type=domestic", label: "Domestic", icon: Truck },
+              { href: "/dashboard/shipments?type=international", label: "International", icon: Globe },
+              { href: "/dashboard/add-shipment", label: "Add Shipment", icon: Plus, visible: hasPermission("create_shipment") },
+              { href: "/dashboard/rate-calculator", label: "Rate Calculator", icon: DollarSign },
+            ]
           )}
 
-          {/* Other Static Links */}
-          {links
-            .filter((link) => {
-              if (link.href === "/dashboard/customers") return hasPermission("view_customers");
-              if (link.href === "/dashboard/recipients") return hasPermission("view_customers");
-              if (link.href === "/dashboard/vendors") return hasPermission("view_vendors");
-              return true;
-            })
-            .map(({ href, label, icon: Icon }) => {
-              const isActive = pathname === href;
-              return (
-                <Link
-                  key={href}
-                  href={href}
-                  className={`flex items-center gap-4 transition-all duration-200 text-sm font-medium rounded-lg px-3 py-2 group ${
-                    isActive
-                      ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                      : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                  }`}
-                >
-                  <Icon className="w-5 h-5 shrink-0" />
-                  <span
-                    className={`whitespace-nowrap transition-all duration-200 ${
-                      shouldExpand
-                        ? "opacity-100"
-                        : "opacity-0 w-0 overflow-hidden"
-                    }`}
-                  >
-                    {label}
-                  </span>
-                </Link>
-              );
-            })}
+          {staticPartyLinks.filter((l) => l.visible).map((l) => renderTopLink(l.href, l.label, l.icon, pathname === l.href))}
 
-          {/* Income Collapsible */}
-          {(hasPermission("view_revenue") || hasPermission("manage_billing")) && (
-            <div>
-              <button
-                onClick={() => setIncomeOpen(!incomeOpen)}
-                className={`flex items-center justify-between w-full text-left transition-all duration-200 text-sm font-medium rounded-lg px-3 py-2 ${
-                  pathname.startsWith("/dashboard/income") ||
-                  pathname.startsWith("/dashboard/accounts/revenue")
-                    ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                    : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                }`}
-              >
-                <div className="flex items-center gap-4">
-                  <TrendingUp className="w-5 h-5 shrink-0" />
-                  <span
-                    className={`whitespace-nowrap transition-all duration-200 ${
-                      shouldExpand
-                        ? "opacity-100"
-                        : "opacity-0 w-0 overflow-hidden"
-                    }`}
-                  >
-                    Income
-                  </span>
-                </div>
-                {shouldExpand &&
-                  (incomeOpen ? (
-                    <ChevronUp className="w-4 h-4 ml-auto" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 ml-auto" />
-                  ))}
-              </button>
-
-              <AnimatePresence>
-                {incomeOpen && shouldExpand && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: "auto", opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    className="pl-10 mt-2 space-y-1"
-                  >
-                    {subLinksIncome
-                      .filter((sub) => {
-                        if (sub.label === "Revenue") return hasPermission("view_revenue");
-                        if (sub.label === "Invoices") return hasPermission("manage_billing") || hasPermission("view_revenue");
-                        if (sub.label === "Adjustments") return hasPermission("manage_billing");
-                        return true;
-                      })
-                      .map(({ href, label, icon: Icon }) => (
-                        <Link
-                          key={href}
-                          href={href}
-                          className={`flex items-center gap-3 text-sm rounded-md px-3 py-2 transition-all ${
-                            isLinkActive(href)
-                              ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                              : "text-sidebar-foreground hover:bg-sidebar-accent/50"
-                          }`}
-                        >
-                          <Icon className="w-4 h-4 shrink-0" />
-                          {label}
-                        </Link>
-                      ))}
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
+          {canBillingOrRev && renderGroup(
+            "income", "Income", TrendingUp,
+            pathname.startsWith("/dashboard/income") || pathname.startsWith("/dashboard/accounts/revenue"),
+            [
+              { href: "/dashboard/income/invoices", label: "Invoices", icon: FileText, visible: canBillingOrRev },
+              { href: "/dashboard/income/revenue", label: "Revenue", icon: TrendingUp, visible: hasPermission("view_revenue") },
+              { href: "/dashboard/income/credit-notes", label: "Adjustments", icon: FileText, visible: hasPermission("manage_billing") },
+            ]
           )}
 
-          {/* Expense Collapsible */}
-          {(hasPermission("manage_billing") || hasPermission("view_revenue")) && (
-            <div>
-              <button
-                onClick={() => setExpenseOpen(!expenseOpen)}
-                className={`flex items-center justify-between w-full text-left transition-all duration-200 text-sm font-medium rounded-lg px-3 py-2 ${
-                  pathname.startsWith("/dashboard/expense") &&
-                  !pathname.startsWith("/dashboard/accounts/payments")
-                    ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                    : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                }`}
-              >
-                <div className="flex items-center gap-4">
-                  <ShoppingCart className="w-5 h-5 shrink-0" />
-                  <span
-                    className={`whitespace-nowrap transition-all duration-200 ${
-                      shouldExpand
-                        ? "opacity-100"
-                        : "opacity-0 w-0 overflow-hidden"
-                    }`}
-                  >
-                    Expense
-                  </span>
-                </div>
-                {shouldExpand &&
-                  (expenseOpen ? (
-                    <ChevronUp className="w-4 h-4 ml-auto" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 ml-auto" />
-                  ))}
-              </button>
-
-              <AnimatePresence>
-                {expenseOpen && shouldExpand && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: "auto", opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    className="pl-10 mt-2 space-y-1"
-                  >
-                    {subLinksExpense
-                      .filter((sub) => {
-                        if (sub.label === "Payments") return hasPermission("manage_billing") || hasPermission("view_revenue");
-                        if (sub.label === "Bills" || sub.label === "Adjustments") return hasPermission("manage_billing");
-                        return true;
-                      })
-                      .map(({ href, label, icon: Icon }) => (
-                        <Link
-                          key={href}
-                          href={href}
-                          className={`flex items-center gap-3 text-sm rounded-md px-3 py-2 transition-all ${
-                            isLinkActive(href)
-                              ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                              : "text-sidebar-foreground hover:bg-sidebar-accent/50"
-                          }`}
-                        >
-                          <Icon className="w-4 h-4 shrink-0" />
-                          {label}
-                        </Link>
-                      ))}
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-          )}
-          {/* Transactions */}
-          {(hasPermission("view_revenue") || hasPermission("manage_billing")) && (
-            <Link
-              href="/dashboard/accounts/payments"
-              className={`flex items-center gap-4 transition-all duration-200 text-sm font-medium rounded-lg px-3 py-2 group ${
-                pathname.startsWith("/dashboard/transactions") ||
-                pathname.startsWith("/dashboard/accounts/payments")
-                  ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                  : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-              }`}
-            >
-              <CreditCard className="w-5 h-5 shrink-0" />
-              <span
-                className={`whitespace-nowrap transition-all duration-200 ${
-                  shouldExpand ? "opacity-100" : "opacity-0 w-0 overflow-hidden"
-                }`}
-              >
-                Transactions
-              </span>
-            </Link>
+          {canBillingOrRev && renderGroup(
+            "expense", "Expense", ShoppingCart,
+            pathname.startsWith("/dashboard/expense") && !pathname.startsWith("/dashboard/accounts/payments"),
+            [
+              { href: "/dashboard/expense/bills", label: "Bills", icon: FileText, visible: hasPermission("manage_billing") },
+              { href: "/dashboard/expense/payments", label: "Payments", icon: CreditCard, visible: canBillingOrRev },
+              { href: "/dashboard/expense/debit-notes", label: "Adjustments", icon: FileText, visible: hasPermission("manage_billing") },
+            ]
           )}
 
-          {/* Accounts Collapsible */}
-          {(hasPermission("manage_billing") || hasPermission("view_revenue")) && hasFeature("accounts") && (
-            <div>
-              <button
-                onClick={() => setAccountsOpen(!accountsOpen)}
-                className={`flex items-center justify-between w-full text-left transition-all duration-200 text-sm font-medium rounded-lg px-3 py-2 ${
-                  pathname.startsWith("/dashboard/accounts") &&
-                  !pathname.startsWith("/dashboard/accounts/payments") &&
-                  !pathname.startsWith("/dashboard/accounts/ledger")
-                    ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                    : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                }`}
-              >
-                <div className="flex items-center gap-4">
-                  <DollarSign className="w-5 h-5 shrink-0" />
-                  <span
-                    className={`whitespace-nowrap transition-all duration-200 ${
-                      shouldExpand ? "opacity-100" : "opacity-0 w-0 overflow-hidden"
-                    }`}
-                  >
-                    Accounting &amp; Finance
-                  </span>
-                </div>
-                {shouldExpand &&
-                  (accountsOpen ? (
-                    <ChevronUp className="w-4 h-4 ml-auto" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 ml-auto" />
-                  ))}
-              </button>
-
-              <AnimatePresence>
-                {accountsOpen && shouldExpand && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: "auto", opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    className="pl-10 mt-2 space-y-1"
-                  >
-                    {subLinksAccounts
-                      .filter(() => hasPermission("manage_billing"))
-                      .map(({ href, label, icon: Icon }) => (
-                        <Link
-                          key={href}
-                          href={href}
-                          className={`flex items-center gap-3 text-sm rounded-md px-3 py-2 transition-all ${
-                            isLinkActive(href)
-                              ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                              : "text-sidebar-foreground hover:bg-sidebar-accent/50"
-                          }`}
-                        >
-                          <Icon className="w-4 h-4 shrink-0" />
-                          {label}
-                        </Link>
-                      ))}
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
+          {canBillingOrRev && renderTopLink(
+            "/dashboard/accounts/payments", "Transactions", CreditCard,
+            pathname.startsWith("/dashboard/transactions") || pathname.startsWith("/dashboard/accounts/payments")
           )}
 
-          {/* Reports Collapsible */}
-          {(hasPermission("view_analytics") || hasPermission("view_revenue")) && hasFeature("accounts") && (
-            <div>
-              <button
-                onClick={() => setReportsOpen(!reportsOpen)}
-                className={`flex items-center justify-between w-full text-left transition-all duration-200 text-sm font-medium rounded-lg px-3 py-2 ${
-                  pathname.startsWith("/dashboard/reports") ||
-                  pathname.startsWith("/dashboard/accounts/ledger") ||
-                  pathname.startsWith("/dashboard/accounts/expenses")
-                    ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                    : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                }`}
-              >
-                <div className="flex items-center gap-4">
-                  <ClipboardList className="w-5 h-5 shrink-0" />
-                  <span
-                    className={`whitespace-nowrap transition-all duration-200 ${
-                      shouldExpand
-                        ? "opacity-100"
-                        : "opacity-0 w-0 overflow-hidden"
-                    }`}
-                  >
-                    Reports
-                  </span>
-                </div>
-                {shouldExpand &&
-                  (reportsOpen ? (
-                    <ChevronUp className="w-4 h-4 ml-auto" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 ml-auto" />
-                  ))}
-              </button>
-
-              <AnimatePresence>
-                {reportsOpen && shouldExpand && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: "auto", opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    className="pl-10 mt-2 space-y-1"
-                  >
-                    {subLinksReports
-                      .filter((sub) => {
-                        if (sub.label.includes("Payments")) return hasPermission("view_revenue");
-                        return hasPermission("view_analytics") || hasPermission("view_revenue");
-                      })
-                      .map(({ href, label, icon: Icon }) => (
-                        <Link
-                          key={href}
-                          href={href}
-                          className={`flex items-center gap-3 text-sm rounded-md px-3 py-2 transition-all ${
-                            isLinkActive(href)
-                              ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                              : "text-sidebar-foreground hover:bg-sidebar-accent/50"
-                          }`}
-                        >
-                          <Icon className="w-4 h-4 shrink-0" />
-                          {label}
-                        </Link>
-                      ))}
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
+          {canBillingOrRev && hasAccountsFeature && renderGroup(
+            "accounts", "Accounting & Finance", DollarSign,
+            pathname.startsWith("/dashboard/accounts") && !pathname.startsWith("/dashboard/accounts/payments") && !pathname.startsWith("/dashboard/accounts/ledger"),
+            [
+              { href: "/dashboard/accounts/financial-summary", label: "Financial Summary", icon: PieChart },
+              { href: "/dashboard/chart-of-accounts", label: "Chart of Accounts", icon: ClipboardList },
+              { href: "/dashboard/accounts/account-books", label: "Account Books", icon: BookOpen },
+              { href: "/dashboard/journal-entries", label: "Journal Entries", icon: Book },
+              { href: "/dashboard/accounts/balance-sheet", label: "Balance Sheet", icon: BarChart2 },
+              { href: "/dashboard/accounts/income-statement", label: "Income Statement", icon: TrendingUp },
+            ].map((item) => ({ ...item, visible: hasPermission("manage_billing") }))
           )}
 
-          {/* Settings Collapsible */}
-          {(hasPermission("view_config") || hasPermission("manage_statuses") || hasPermission("manage_billing") || hasPermission("view_map") || hasPermission("manage_hscodes")) && (
-            <div>
-              <button
-                onClick={() => setSettingsOpen(!settingsOpen)}
-                className={`flex items-center justify-between w-full text-left transition-all duration-200 text-sm font-medium rounded-lg px-3 py-2 ${
-                  pathname.startsWith("/dashboard/shipment-settings") ||
-                  pathname === "/dashboard/settings"
-                    ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                    : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                }`}
-              >
-                <div className="flex items-center gap-4">
-                  <Settings className="w-5 h-5 shrink-0" />
-                  <span
-                    className={`whitespace-nowrap transition-all duration-200 ${
-                      shouldExpand ? "opacity-100" : "opacity-0 w-0 overflow-hidden"
-                    }`}
-                  >
-                    Configuration
-                  </span>
-                </div>
-                {shouldExpand &&
-                  (settingsOpen ? (
-                    <ChevronUp className="w-4 h-4 ml-auto" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 ml-auto" />
-                  ))}
-              </button>
+          {(hasPermission("view_analytics") || hasPermission("view_revenue")) && hasAccountsFeature && renderGroup(
+            "reports", "Reports", ClipboardList,
+            pathname.startsWith("/dashboard/reports") || pathname.startsWith("/dashboard/accounts/ledger") || pathname.startsWith("/dashboard/accounts/expenses"),
+            [
+              { href: "/dashboard/accounts/customer-balances", label: "Customer Balances", icon: Wallet },
+              { href: "/dashboard/accounts/vendor-balances", label: "Vendor Balances", icon: Wallet },
+              { href: "/dashboard/accounts/payments-received", label: "Payments Received", icon: ArrowDownCircle, visible: hasPermission("view_revenue") },
+              { href: "/dashboard/accounts/vendor-payments", label: "Vendor Payments", icon: ArrowUpCircle, visible: hasPermission("view_revenue") },
+              { href: "/dashboard/accounts/expenses", label: "Expenses Detail", icon: PieChart },
+            ]
+          )}
 
-              <AnimatePresence>
-                {settingsOpen && shouldExpand && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: "auto", opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    className="pl-10 mt-2 space-y-1"
-                  >
-                    {subLinksSettings
-                      .filter((sub) => {
-                        if (sub.label === "Branding & Interface") return hasPermission("view_config");
-                        if (sub.label === "Zones & Rate Lists") return hasPermission("manage_statuses") || hasPermission("manage_billing");
-                        if (sub.label === "Remote Area") return hasPermission("view_map") && hasFeature("map");
-                        if (sub.label === "HS Codes") return hasPermission("manage_hscodes");
-                        return true;
-                      })
-                      .map(({ href, label, icon: Icon }) => {
-                        const active =
-                          isLinkActive(href) ||
-                          (href === "/dashboard/settings/manage-zones" &&
-                            pathname.startsWith("/dashboard/settings/manage-rate-list"));
-                        return (
-                        <Link
-                          key={href}
-                          href={href}
-                          className={`flex items-center gap-3 text-sm rounded-md px-3 py-2 transition-all ${
-                            active
-                              ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                              : "text-sidebar-foreground hover:bg-sidebar-accent/50"
-                          }`}
-                        >
-                          <Icon className="w-4 h-4 shrink-0" />
-                          {label}
-                        </Link>
-                        );
-                      })}
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
+          {(hasPermission("view_config") || hasPermission("manage_statuses") || hasPermission("manage_billing") || hasPermission("view_map") || hasPermission("manage_hscodes")) && renderGroup(
+            "settings", "Configuration", Settings,
+            pathname.startsWith("/dashboard/shipment-settings") || pathname === "/dashboard/settings",
+            [
+              { href: "/dashboard/settings", label: "Settings", icon: Settings },
+              { href: "/dashboard/settings/branding", label: "Branding & Interface", icon: Palette, visible: hasPermission("view_config") },
+              { href: "/dashboard/settings/manage-zones", label: "Zones & Rate Lists", icon: Globe, visible: hasPermission("manage_statuses") || hasPermission("manage_billing") },
+              { href: "/dashboard/settings/remote-area-lookup", label: "Remote Area", icon: Search, visible: hasPermission("view_map") && hasFeature("map") },
+              { href: "/dashboard/settings/hscodes", label: "HS Codes", icon: FileCode, visible: hasPermission("manage_hscodes") },
+              ...(isSuperAdmin ? [{ href: "/dashboard/email", label: "Email", icon: Mail }] : []),
+            ]
           )}
         </nav>
       </div>
     </aside>
   );
-};
-
-export default Sidebar;
+}

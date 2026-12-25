@@ -1,17 +1,23 @@
 "use client";
 
-import * as React from "react";
-import { ThemeProvider as NextThemesProvider, type ThemeProviderProps as NextThemeProviderProps } from "next-themes";
+import { useEffect, useState, type ReactNode } from "react";
+import { ThemeProvider as NextThemesProvider, useTheme, type ThemeProviderProps } from "next-themes";
 
-type ThemeProviderProps = NextThemeProviderProps;
+export function ThemeProvider({ children, ...props }: ThemeProviderProps & { children: ReactNode }) {
+  return <NextThemesProvider {...props}>{children}</NextThemesProvider>;
+}
 
-export function ThemeProvider({
-  children,
-  ...props
-}: ThemeProviderProps & { children: React.ReactNode }) {
-  return (
-    <NextThemesProvider {...props}>
-      {children}
-    </NextThemesProvider>
-  );
+export function ThemeInitializer({ children }: { children: ReactNode }) {
+  const { theme, setTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => { setMounted(true); }, []);
+  useEffect(() => {
+    if (!mounted) return;
+    const savedTheme = localStorage.getItem("theme");
+    if (savedTheme && savedTheme !== theme) setTheme(savedTheme as "light" | "dark" | "system");
+  }, [mounted, theme, setTheme]);
+
+  if (!mounted) return <div className="min-h-screen bg-background" />;
+  return <>{children}</>;
 }

@@ -1,447 +1,200 @@
 import { prisma } from "@/lib/prisma";
-import type { SessionPayload } from "@/lib/auth/session";
+import type { SessionPayload } from "@/lib/core/auth";
+import { nextJournalEntryNumber } from "@/lib/core/tenant";
+import { money } from "@/lib/core/format";
 import { defaultAccounts } from "@/lib/accounts/defaultAccounts";
-import { nextJournalEntryNumber } from "@/lib/tenant/orgJournalChart";
+
+type CoreAccounts = { arId: number; apId: number; revId: number; expId: number };
+
+function buildDateFilter(dateFrom?: string | Date, dateTo?: string | Date) {
+  if (!dateFrom && !dateTo) return undefined;
+  return {
+    ...(dateFrom ? { gte: new Date(dateFrom) } : {}),
+    ...(dateTo ? { lte: new Date(dateTo) } : {}),
+  };
+}
+
+function buildJeLines(isCustomer: boolean, accs: CoreAccounts, amount: number, invNum: string) {
+  return isCustomer
+    ? [
+        { accountId: accs.arId, debitAmount: amount, creditAmount: 0, description: "Debit: Customer owes money", reference: invNum },
+        { accountId: accs.revId, debitAmount: 0, creditAmount: amount, description: "Credit: Revenue earned", reference: invNum },
+      ]
+    : [
+        { accountId: accs.expId, debitAmount: amount, creditAmount: 0, description: "Debit: Expense incurred", reference: invNum },
+        { accountId: accs.apId, debitAmount: 0, creditAmount: amount, description: "Credit: Accounts payable increased", reference: invNum },
+      ];
+}
 
 /**
- * Reconciles General Ledger Journal Entries with active Invoices.
- *
- * Ensures that:
- * 1. Every non-cancelled customer invoice has a corresponding CUSTOMER_DEBIT
- *    Revenue journal entry (5101 Logistics Services Revenue).
- * 2. Every non-cancelled vendor invoice has a corresponding VENDOR_DEBIT
- *    Vendor Expense journal entry.
- * 3. Any journal entry whose amount or date drifted from the invoice is updated.
- * 4. Any journal entry for a cancelled invoice is cleaned up.
- *
- * This function is idempotent. It must be triggered explicitly (admin
- * reconcile job), never as a side effect of opening account books.
+ * Reconciles General Ledger Journal Entries with active Invoices (idempotent).
+ * Ensures every non-cancelled customer/vendor invoice has a matching JE, repairs
+ * drifted amounts/dates/accounts, heals vendor invoices with bogus customerId,
+ * and cleans up orphaned invoice JEs.
  */
 export async function reconcileInvoiceJournalEntries(
   session: SessionPayload,
   dateFrom?: string | Date,
   dateTo?: string | Date
 ): Promise<{ created: number; updated: number; removed: number }> {
-  try {
-    const orgId = session.organizationId;
-    if (!orgId) return { created: 0, updated: 0, removed: 0 };
+  const orgId = session.organizationId;
+  if (!orgId) return { created: 0, updated: 0, removed: 0 };
 
-    // Ensure default Chart of Accounts exist for this organization
-    const accountCount = await prisma.chartOfAccount.count({
-      where: { organizationId: orgId },
+  if ((await prisma.chartOfAccount.count({ where: { organizationId: orgId } })) === 0) {
+    await prisma.chartOfAccount.createMany({
+      data: defaultAccounts.map((acc) => ({ ...acc, organizationId: orgId, isActive: true })),
     });
-    if (accountCount === 0) {
-      await prisma.chartOfAccount.createMany({
-        data: defaultAccounts.map((acc) => ({
-          ...acc,
-          organizationId: orgId,
-          isActive: true,
-        })),
-      });
-    }
+  }
 
-    const arAccount = await prisma.chartOfAccount.findFirst({
-      where: { organizationId: orgId, accountName: "Accounts Receivable" },
-    });
-    const apAccount = await prisma.chartOfAccount.findFirst({
-      where: { organizationId: orgId, accountName: "Accounts Payable" },
-    });
-    const revenueAccount = await prisma.chartOfAccount.findFirst({
-      where: {
-        organizationId: orgId,
-        category: "Revenue",
-        accountName: "Logistics Services Revenue",
-      },
-    });
-    const expenseAccount = await prisma.chartOfAccount.findFirst({
-      where: {
-        organizationId: orgId,
-        category: "Expense",
-        accountName: "Vendor Expense",
-      },
-    });
-
-    if (!arAccount || !revenueAccount || !apAccount || !expenseAccount) {
-      console.warn("Reconcile invoices: missing essential chart of accounts for org", orgId);
-      return { created: 0, updated: 0, removed: 0 };
-    }
-
-    // Build date filter for invoices if provided
-    const invoiceWhere: any = {
+  const coa = await prisma.chartOfAccount.findMany({
+    where: {
       organizationId: orgId,
-    };
+      accountName: { in: ["Accounts Receivable", "Accounts Payable", "Logistics Services Revenue", "Vendor Expense"] },
+    },
+    select: { id: true, accountName: true, category: true },
+  });
 
-    if (dateFrom || dateTo) {
-      const fromD = dateFrom ? new Date(dateFrom) : undefined;
-      const toD = dateTo ? new Date(dateTo) : undefined;
+  const ar = coa.find((a) => a.accountName === "Accounts Receivable");
+  const ap = coa.find((a) => a.accountName === "Accounts Payable");
+  const rev = coa.find((a) => a.accountName === "Logistics Services Revenue" && a.category === "Revenue");
+  const exp = coa.find((a) => a.accountName === "Vendor Expense" && a.category === "Expense");
+  if (!ar || !rev || !ap || !exp) {
+    console.warn("Reconcile invoices: missing essential chart of accounts for org", orgId);
+    return { created: 0, updated: 0, removed: 0 };
+  }
+  const accs: CoreAccounts = { arId: ar.id, apId: ap.id, revId: rev.id, expId: exp.id };
 
-      const dateConditions: any[] = [];
-      if (fromD && toD) {
-        dateConditions.push(
-          { shipment: { shipmentDate: { gte: fromD, lte: toD } } },
-          {
-            shipment: null,
-            invoiceDate: { gte: fromD, lte: toD },
-          }
-        );
-      } else if (fromD) {
-        dateConditions.push(
-          { shipment: { shipmentDate: { gte: fromD } } },
-          {
-            shipment: null,
-            invoiceDate: { gte: fromD },
-          }
-        );
-      } else if (toD) {
-        dateConditions.push(
-          { shipment: { shipmentDate: { lte: toD } } },
-          {
-            shipment: null,
-            invoiceDate: { lte: toD },
-          }
-        );
-      }
-      if (dateConditions.length > 0) {
-        invoiceWhere.OR = dateConditions;
-      }
-    }
+  const dateCond = buildDateFilter(dateFrom, dateTo);
+  const invoices = await prisma.invoice.findMany({
+    where: {
+      organizationId: orgId,
+      ...(dateCond ? { OR: [{ shipment: { shipmentDate: dateCond } }, { shipment: null, invoiceDate: dateCond }] } : {}),
+    },
+    include: { shipment: { select: { id: true, shipmentDate: true, trackingId: true } } },
+  });
+  if (invoices.length === 0) return { created: 0, updated: 0, removed: 0 };
 
-    const invoices = await prisma.invoice.findMany({
-      where: invoiceWhere,
-      include: {
-        shipment: {
-          select: {
-            id: true,
-            shipmentDate: true,
-            trackingId: true,
-          },
-        },
-      },
-    });
+  const invoiceNumbers = invoices.map((i) => (i.invoiceNumber ?? "").trim()).filter(Boolean);
+  const existingJEs = await prisma.journalEntry.findMany({
+    where: { organizationId: orgId, reference: { in: invoiceNumbers } },
+    include: { lines: true },
+  });
+  const jeByRef = new Map(existingJEs.filter((j) => j.reference).map((j) => [j.reference!, j]));
 
-    if (invoices.length === 0) {
-      return { created: 0, updated: 0, removed: 0 };
-    }
+  let created = 0;
+  let updated = 0;
+  let removed = 0;
 
-    const invoiceNumbers = invoices
-      .map((i) => (i.invoiceNumber ?? "").trim())
-      .filter((n) => n.length > 0);
+  for (const inv of invoices) {
+    const invNum = (inv.invoiceNumber ?? "").trim();
+    const amount = money(inv.totalAmount);
+    if (!invNum || inv.status === "Cancelled" || amount <= 0) continue;
 
-    const existingJEs = await prisma.journalEntry.findMany({
-      where: {
-        organizationId: orgId,
-        reference: { in: invoiceNumbers },
-      },
-      include: {
-        lines: true,
-      },
-    });
+    // Check `inv.profile === "Vendor"` FIRST so a vendor invoice with bogus customerId is never treated as customer revenue.
+    const isVendor = inv.profile === "Vendor" || (inv.profile !== "Customer" && inv.vendorId != null && inv.customerId == null);
+    const isCustomer = !isVendor && (inv.profile === "Customer" || inv.customerId != null);
+    if (!isVendor && !isCustomer) continue;
 
-    const jeByRef = new Map<string, (typeof existingJEs)[0]>();
-    for (const je of existingJEs) {
-      if (je.reference) {
-        jeByRef.set(je.reference, je);
+    if (isVendor && inv.customerId != null) {
+      const hijackedId = inv.customerId;
+      await prisma.invoice.update({ where: { id: inv.id }, data: { customerId: null } });
+      const bogus = await prisma.customerTransaction.findMany({
+        where: { organizationId: orgId, customerId: hijackedId, type: "DEBIT", OR: [{ reference: invNum }, { invoice: invNum }] },
+      });
+      if (bogus.length > 0) {
+        const bogusSum = bogus.reduce((s, t) => s + money(t.amount), 0);
+        await prisma.customerTransaction.deleteMany({ where: { id: { in: bogus.map((t) => t.id) } } });
+        await prisma.customers.update({ where: { id: hijackedId }, data: { currentBalance: { increment: bogusSum } } });
       }
     }
 
-    let createdCount = 0;
-    let updatedCount = 0;
-    let removedCount = 0;
+    const entryDate = inv.shipment?.shipmentDate || inv.invoiceDate || inv.createdAt || new Date();
+    const tracking = inv.shipment?.trackingId || inv.trackingNumber || invNum;
+    const desc = `${isCustomer ? "Customer" : "Vendor"} invoice for shipment ${tracking}`;
+    const linesData = buildJeLines(isCustomer, accs, amount, invNum);
+    const existingJE = jeByRef.get(invNum);
 
-    for (const inv of invoices) {
-      const invNum = (inv.invoiceNumber ?? "").trim();
-      if (!invNum) continue;
-
-      const existingJE = jeByRef.get(invNum);
-      const isCancelled = inv.status === "Cancelled";
-      const amount = Number(inv.totalAmount) || 0;
-
-      // Cancelled invoices: leave historical JEs in place (do not hard-delete
-      // posted ledger rows from a page-load or background reconcile).
-      if (isCancelled) {
-        continue;
-      }
-
-      if (amount <= 0) continue;
-
-      // CRITICAL: Check `inv.profile === "Vendor"` FIRST so a vendor invoice that was
-      // mistakenly assigned `customerId` is never treated as a customer revenue invoice!
-      const isVendor =
-        inv.profile === "Vendor" ||
-        (inv.profile !== "Customer" && inv.vendorId != null && inv.customerId == null);
-      const isCustomer =
-        !isVendor && (inv.profile === "Customer" || inv.customerId != null);
-
-      // Self-heal if a Vendor invoice has customerId set
-      if (isVendor && inv.customerId != null) {
-        const hijackedCustomerId = inv.customerId;
-        await prisma.invoice.update({
-          where: { id: inv.id },
-          data: { customerId: null },
-        });
-        const bogusCustomerDebits = await prisma.customerTransaction.findMany({
-          where: {
-            organizationId: orgId,
-            customerId: hijackedCustomerId,
-            type: "DEBIT",
-            OR: [{ reference: invNum }, { invoice: invNum }],
-          },
-        });
-        if (bogusCustomerDebits.length > 0) {
-          const bogusSum = bogusCustomerDebits.reduce(
-            (s, t) => s + (Number(t.amount) || 0),
-            0
-          );
-          await prisma.customerTransaction.deleteMany({
-            where: { id: { in: bogusCustomerDebits.map((t) => t.id) } },
-          });
-          await prisma.customers.update({
-            where: { id: hijackedCustomerId },
-            data: { currentBalance: { increment: bogusSum } },
-          });
-        }
-      }
-
-      const entryDate =
-        inv.shipment?.shipmentDate || inv.invoiceDate || inv.createdAt || new Date();
-      const tracking =
-        inv.shipment?.trackingId || inv.trackingNumber || invNum;
-
-      // 2. If no JE exists, create it
-      if (!existingJE) {
-        await prisma.$transaction(async (tx) => {
+    if (!existingJE) {
+      await prisma.$transaction(
+        async (tx) => {
           const entryNumber = await nextJournalEntryNumber(tx, orgId);
+          await tx.journalEntry.create({
+            data: {
+              organizationId: orgId,
+              entryNumber,
+              date: entryDate,
+              description: desc,
+              reference: invNum,
+              totalDebit: amount,
+              totalCredit: amount,
+              isPosted: true,
+              postedAt: entryDate,
+              lines: { create: linesData },
+            },
+          });
+        },
+        { timeout: 20000, maxWait: 10000 }
+      );
+      created++;
+    } else {
+      const amountDiff = Math.abs(money(existingJE.totalDebit) - amount) > 0.009;
+      const dateDiff = new Date(existingJE.date).toISOString().slice(0, 10) !== new Date(entryDate).toISOString().slice(0, 10);
+      const expectedRevExp = isCustomer ? accs.revId : accs.expId;
+      const expectedParty = isCustomer ? accs.arId : accs.apId;
+      const missingLine =
+        !existingJE.lines.some((l) => l.accountId === expectedRevExp) ||
+        !existingJE.lines.some((l) => l.accountId === expectedParty);
 
-          if (isCustomer) {
-            await tx.journalEntry.create({
-              data: {
-                organizationId: orgId,
-                entryNumber,
-                date: entryDate,
-                description: `Customer invoice for shipment ${tracking}`,
-                reference: invNum,
-                totalDebit: amount,
-                totalCredit: amount,
-                isPosted: true,
-                postedAt: entryDate,
-                lines: {
-                  create: [
-                    {
-                      accountId: arAccount.id,
-                      debitAmount: amount,
-                      creditAmount: 0,
-                      description: "Debit: Customer owes money",
-                      reference: invNum,
-                    },
-                    {
-                      accountId: revenueAccount.id,
-                      debitAmount: 0,
-                      creditAmount: amount,
-                      description: "Credit: Revenue earned",
-                      reference: invNum,
-                    },
-                  ],
-                },
-              },
-            });
-          } else if (isVendor) {
-            await tx.journalEntry.create({
-              data: {
-                organizationId: orgId,
-                entryNumber,
-                date: entryDate,
-                description: `Vendor invoice for shipment ${tracking}`,
-                reference: invNum,
-                totalDebit: amount,
-                totalCredit: amount,
-                isPosted: true,
-                postedAt: entryDate,
-                lines: {
-                  create: [
-                    {
-                      accountId: expenseAccount.id,
-                      debitAmount: amount,
-                      creditAmount: 0,
-                      description: "Debit: Expense incurred",
-                      reference: invNum,
-                    },
-                    {
-                      accountId: apAccount.id,
-                      debitAmount: 0,
-                      creditAmount: amount,
-                      description: "Credit: Accounts payable increased",
-                      reference: invNum,
-                    },
-                  ],
-                },
-              },
-            });
-          }
-        }, { timeout: 20000, maxWait: 10000 });
-        createdCount++;
-      } else {
-        // 3. If JE exists, check for amount, date, or line account discrepancies
-        const amountDiff = Math.abs(Number(existingJE.totalDebit) - amount) > 0.009;
-        const existingDate = new Date(existingJE.date).toISOString().slice(0, 10);
-        const targetDate = new Date(entryDate).toISOString().slice(0, 10);
-        const dateDiff = existingDate !== targetDate;
-
-        const expectedAccountId = isCustomer ? revenueAccount.id : expenseAccount.id;
-        const expectedPartyAccountId = isCustomer ? arAccount.id : apAccount.id;
-        const hasExpectedRevOrExpLine = existingJE.lines.some(
-          (l) => l.accountId === expectedAccountId
-        );
-        const hasExpectedPartyLine = existingJE.lines.some(
-          (l) => l.accountId === expectedPartyAccountId
-        );
-        const missingExpectedLine = !hasExpectedRevOrExpLine || !hasExpectedPartyLine;
-
-        if (amountDiff || dateDiff || missingExpectedLine) {
-          await prisma.$transaction(async (tx) => {
+      if (amountDiff || dateDiff || missingLine) {
+        await prisma.$transaction(
+          async (tx) => {
             await tx.journalEntry.update({
               where: { id: existingJE.id },
-              data: {
-                date: entryDate,
-                postedAt: entryDate,
-                totalDebit: amount,
-                totalCredit: amount,
-                description: isCustomer
-                  ? `Customer invoice for shipment ${tracking}`
-                  : `Vendor invoice for shipment ${tracking}`,
-              },
+              data: { date: entryDate, postedAt: entryDate, totalDebit: amount, totalCredit: amount, description: desc },
             });
-
-            await tx.journalEntryLine.deleteMany({
-              where: { journalEntryId: existingJE.id },
+            await tx.journalEntryLine.deleteMany({ where: { journalEntryId: existingJE.id } });
+            await tx.journalEntryLine.createMany({
+              data: linesData.map((l) => ({ ...l, journalEntryId: existingJE.id })),
             });
-
-            if (isCustomer) {
-              await tx.journalEntryLine.createMany({
-                data: [
-                  {
-                    journalEntryId: existingJE.id,
-                    accountId: arAccount.id,
-                    debitAmount: amount,
-                    creditAmount: 0,
-                    description: "Debit: Customer owes money",
-                    reference: invNum,
-                  },
-                  {
-                    journalEntryId: existingJE.id,
-                    accountId: revenueAccount.id,
-                    debitAmount: 0,
-                    creditAmount: amount,
-                    description: "Credit: Revenue earned",
-                    reference: invNum,
-                  },
-                ],
-              });
-            } else if (isVendor) {
-              await tx.journalEntryLine.createMany({
-                data: [
-                  {
-                    journalEntryId: existingJE.id,
-                    accountId: expenseAccount.id,
-                    debitAmount: amount,
-                    creditAmount: 0,
-                    description: "Debit: Expense incurred",
-                    reference: invNum,
-                  },
-                  {
-                    journalEntryId: existingJE.id,
-                    accountId: apAccount.id,
-                    debitAmount: 0,
-                    creditAmount: amount,
-                    description: "Credit: Accounts payable increased",
-                    reference: invNum,
-                  },
-                ],
-              });
-            }
-          }, { timeout: 20000, maxWait: 10000 });
-          updatedCount++;
-        }
+          },
+          { timeout: 20000, maxWait: 10000 }
+        );
+        updated++;
       }
     }
+  }
 
-    // 4. Two-way reconciliation: Clean up orphaned Revenue / Vendor Expense JEs whose invoices were deleted
-    const jeWhere: any = {
-      organizationId: orgId,
-      lines: {
-        some: {
-          accountId: { in: [revenueAccount.id, expenseAccount.id] },
-        },
-      },
-    };
-
-    if (dateFrom || dateTo) {
-      const fromD = dateFrom ? new Date(dateFrom) : undefined;
-      const toD = dateTo ? new Date(dateTo) : undefined;
-      if (fromD && toD) {
-        jeWhere.date = { gte: fromD, lte: toD };
-      } else if (fromD) {
-        jeWhere.date = { gte: fromD };
-      } else if (toD) {
-        jeWhere.date = { lte: toD };
-      }
-    }
-
-    const candidateJEs = await prisma.journalEntry.findMany({
-      where: jeWhere,
-      select: {
-        id: true,
-        reference: true,
-      },
-    });
-
-    const existingInvoices = await prisma.invoice.findMany({
+  // Two-way cleanup: remove orphaned Revenue / Vendor Expense JEs whose invoices were deleted
+  const [candidateJEs, existingInvoices] = await Promise.all([
+    prisma.journalEntry.findMany({
       where: {
         organizationId: orgId,
+        lines: { some: { accountId: { in: [accs.revId, accs.expId] } } },
+        ...(dateCond ? { date: dateCond } : {}),
       },
-      select: { invoiceNumber: true },
-    });
+      select: { id: true, reference: true },
+    }),
+    prisma.invoice.findMany({ where: { organizationId: orgId }, select: { invoiceNumber: true } }),
+  ]);
 
-    const existingInvoiceSet = new Set(
-      existingInvoices
-        .map((i) => i.invoiceNumber?.trim())
-        .filter((n): n is string => Boolean(n))
+  const existingSet = new Set(existingInvoices.map((i) => i.invoiceNumber?.trim()).filter((n): n is string => Boolean(n)));
+  const orphanedJEIds = candidateJEs
+    .filter((je) => {
+      const ref = (je.reference ?? "").trim();
+      return /^(V-)?\d{4,8}$/.test(ref) && !existingSet.has(ref) && !existingSet.has(ref.replace(/^V-/, ""));
+    })
+    .map((je) => je.id);
+
+  if (orphanedJEIds.length > 0) {
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.journalEntryLine.deleteMany({ where: { journalEntryId: { in: orphanedJEIds } } });
+        await tx.journalEntry.deleteMany({ where: { id: { in: orphanedJEIds } } });
+      },
+      { timeout: 20000, maxWait: 10000 }
     );
-
-    const orphanedJEIds: number[] = [];
-    for (const cje of candidateJEs) {
-      const ref = (cje.reference ?? "").trim();
-      if (!ref) continue;
-      const baseRef = ref.replace(/^V-/, "");
-
-      // Only clean up references matching invoice patterns (e.g. 618420 or V-618420)
-      if (/^(V-)?\d{4,8}$/.test(ref)) {
-        if (!existingInvoiceSet.has(ref) && !existingInvoiceSet.has(baseRef)) {
-          orphanedJEIds.push(cje.id);
-        }
-      }
-    }
-
-    if (orphanedJEIds.length > 0) {
-      await prisma.$transaction(async (tx) => {
-        await tx.journalEntryLine.deleteMany({
-          where: { journalEntryId: { in: orphanedJEIds } },
-        });
-        await tx.journalEntry.deleteMany({
-          where: { id: { in: orphanedJEIds } },
-        });
-      }, { timeout: 20000, maxWait: 10000 });
-      removedCount += orphanedJEIds.length;
-    }
-
-    if (createdCount > 0 || updatedCount > 0 || removedCount > 0) {
-      console.log(
-        `[reconcileInvoiceJournalEntries] Auto-reconciled invoices: created=${createdCount}, updated=${updatedCount}, removed=${removedCount}`
-      );
-    }
-
-    return { created: createdCount, updated: updatedCount, removed: removedCount };
-  } catch (err) {
-    console.error("Failed to reconcile invoice journal entries:", err);
-    throw err;
+    removed += orphanedJEIds.length;
   }
+
+  return { created, updated, removed };
 }

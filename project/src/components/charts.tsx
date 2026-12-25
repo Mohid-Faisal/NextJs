@@ -14,8 +14,6 @@
 import dynamic from "next/dynamic";
 import type { ComponentType } from "react";
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 const load = (name: string): ComponentType<any> =>
   dynamic(
     () =>

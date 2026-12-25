@@ -1,158 +1,89 @@
-import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requirePermission } from "@/lib/auth/requirePermission";
-import { orgData, orgWhere } from "@/lib/tenant/prismaScope";
-import { findOrgChartAccount } from "@/lib/tenant/findOrgChartAccount";
-import { findOrgJournalEntry } from "@/lib/tenant/findOrgJournalEntry";
-import { nextJournalEntryNumber } from "@/lib/tenant/orgJournalChart";
-import { parseListPaging } from "@/lib/money";
+import { createHandler, HttpError, ok } from "@/lib/api/handler";
+import { findOrgJournalEntry, nextJournalEntryNumber, orgData, orgWhere } from "@/lib/core/tenant";
+import { parseListPaging } from "@/lib/core/format";
 import { parseDateInputAsLocalDate } from "@/lib/noteFormats";
 
-export async function GET(request: NextRequest) {
-  try {
-    const auth = await requirePermission(request, "view_revenue");
-    if (auth.error) return auth.error;
-    const session = auth.session;
-
-    const { searchParams } = new URL(request.url);
+export const GET = createHandler(
+  { permission: "view_revenue", errorMessage: "Failed to fetch journal entries" },
+  async ({ session, searchParams }) => {
     const { page, take: limit, skip } = parseListPaging(searchParams, 50);
     const search = searchParams.get("search");
     const fromDate = searchParams.get("fromDate");
     const toDate = searchParams.get("toDate");
     const isPosted = searchParams.get("isPosted");
 
-    const whereClause: any = { ...orgWhere(session) };
+    const where: any = {
+      ...orgWhere(session),
+      ...(search ? { OR: [{ description: { contains: search } }, { entryNumber: { contains: search } }, { reference: { contains: search } }] } : {}),
+      ...(fromDate || toDate
+        ? {
+            date: {
+              ...(fromDate ? { gte: new Date(fromDate) } : {}),
+              ...(toDate ? { lte: new Date(`${toDate}T23:59:59.999Z`) } : {}),
+            },
+          }
+        : {}),
+      ...(isPosted && isPosted !== "all" ? { isPosted: isPosted === "true" } : {}),
+    };
 
-    if (search) {
-      whereClause.OR = [
-        { description: { contains: search} },
-        { entryNumber: { contains: search} },
-        { reference: { contains: search} },
-      ];
-    }
-
-    if (fromDate || toDate) {
-      whereClause.date = {};
-      if (fromDate) {
-        whereClause.date.gte = new Date(fromDate);
-      }
-      if (toDate) {
-        whereClause.date.lte = new Date(toDate + "T23:59:59.999Z");
-      }
-    }
-
-    if (isPosted && isPosted !== "all") {
-      whereClause.isPosted = isPosted === "true";
-    }
-
-    const total = await prisma.journalEntry.count({ where: whereClause });
-
-    const entries = await prisma.journalEntry.findMany({
-      where: whereClause,
-      include: {
-        lines: {
-          include: {
-            account: {
-              select: {
-                id: true,
-                code: true,
-                accountName: true,
-                category: true,
-                type: true,
-              },
+    const [total, entries] = await Promise.all([
+      prisma.journalEntry.count({ where }),
+      prisma.journalEntry.findMany({
+        where,
+        include: {
+          lines: {
+            include: {
+              account: { select: { id: true, code: true, accountName: true, category: true, type: true } },
             },
           },
         },
-      },
-      orderBy: {
-        date: "desc",
-      },
-      skip,
-      take: limit,
-    });
+        orderBy: { date: "desc" },
+        skip,
+        take: limit,
+      }),
+    ]);
 
-    return NextResponse.json({
-      success: true,
-      data: entries,
-      total,
-      page,
-      limit,
-    });
-  } catch (error) {
-    console.error("Error fetching journal entries:", error);
-    return NextResponse.json(
-      { success: false, error: "Failed to fetch journal entries" },
-      { status: 500 }
-    );
+    return ok({ success: true, data: entries, total, page, limit });
   }
-}
+);
 
-export async function POST(req: NextRequest) {
-  try {
-    const auth = await requirePermission(req, "manage_billing");
-    if (auth.error) return auth.error;
-    const session = auth.session;
-
-    const body = await req.json();
-    const { date, description, reference, lines } = body;
-
-    if (!date || !description || !lines || !Array.isArray(lines) || lines.length < 2) {
-      return NextResponse.json(
-        { success: false, error: "Date, description, and at least 2 lines are required" },
-        { status: 400 }
-      );
+export const POST = createHandler(
+  { permission: "manage_billing", errorMessage: "Failed to create journal entry" },
+  async ({ req, session }) => {
+    const { date, description, reference, lines } = await req.json();
+    if (!date || !description || !Array.isArray(lines) || lines.length < 2) {
+      throw new HttpError(400, "Date, description, and at least 2 lines are required");
     }
 
-    const totalDebit = lines.reduce(
-      (sum: number, line: any) => sum + Number(line.debitAmount || 0),
-      0
-    );
-    const totalCredit = lines.reduce(
-      (sum: number, line: any) => sum + Number(line.creditAmount || 0),
-      0
-    );
-
+    const totalDebit = lines.reduce((sum: number, l: any) => sum + Number(l.debitAmount || 0), 0);
+    const totalCredit = lines.reduce((sum: number, l: any) => sum + Number(l.creditAmount || 0), 0);
     if (Math.abs(totalDebit - totalCredit) > 0.01) {
-      return NextResponse.json(
-        { success: false, error: "Total debits must equal total credits" },
-        { status: 400 }
-      );
+      throw new HttpError(400, "Total debits must equal total credits");
     }
 
     for (const line of lines) {
-      if (!line.accountId) {
-        return NextResponse.json(
-          { success: false, error: "Each line must have an account" },
-          { status: 400 }
-        );
-      }
+      if (!line.accountId) throw new HttpError(400, "Each line must have an account");
+      const d = Number(line.debitAmount || 0);
+      const c = Number(line.creditAmount || 0);
+      if (d === 0 && c === 0) throw new HttpError(400, "Each line must have either debit or credit amount");
+      if (d > 0 && c > 0) throw new HttpError(400, "Each line cannot have both debit and credit amounts");
+    }
 
-      const account = await findOrgChartAccount(session, parseInt(String(line.accountId), 10));
-      if (!account) {
-        return NextResponse.json(
-          { success: false, error: `Account ${line.accountId} not found` },
-          { status: 404 }
-        );
-      }
-
-      if ((line.debitAmount || 0) === 0 && (line.creditAmount || 0) === 0) {
-        return NextResponse.json(
-          { success: false, error: "Each line must have either debit or credit amount" },
-          { status: 400 }
-        );
-      }
-
-      if ((line.debitAmount || 0) > 0 && (line.creditAmount || 0) > 0) {
-        return NextResponse.json(
-          { success: false, error: "Each line cannot have both debit and credit amounts" },
-          { status: 400 }
-        );
+    const accountIds = [...new Set(lines.map((l: any) => parseInt(String(l.accountId), 10)))];
+    const ownedAccounts = await prisma.chartOfAccount.findMany({
+      where: orgWhere(session, { id: { in: accountIds } }),
+      select: { id: true },
+    });
+    const ownedSet = new Set(ownedAccounts.map((a) => a.id));
+    for (const line of lines) {
+      if (!ownedSet.has(parseInt(String(line.accountId), 10))) {
+        throw new HttpError(404, `Account ${line.accountId} not found`);
       }
     }
 
     const journalEntry = await prisma.$transaction(async (tx) => {
       const entryNumber = await nextJournalEntryNumber(tx, session.organizationId);
-
       const entry = await tx.journalEntry.create({
         data: orgData(session, {
           entryNumber,
@@ -164,97 +95,39 @@ export async function POST(req: NextRequest) {
           isPosted: false,
         }),
       });
-
       const entryLines = await Promise.all(
-        lines.map((line: any) =>
+        lines.map((l: any) =>
           tx.journalEntryLine.create({
             data: {
               organizationId: session.organizationId,
               journalEntryId: entry.id,
-              accountId: line.accountId,
-              debitAmount: line.debitAmount || 0,
-              creditAmount: line.creditAmount || 0,
-              description: line.description,
-              reference: line.reference,
+              accountId: l.accountId,
+              debitAmount: l.debitAmount || 0,
+              creditAmount: l.creditAmount || 0,
+              description: l.description,
+              reference: l.reference,
             },
           })
         )
       );
-
-      return {
-        ...entry,
-        lines: entryLines,
-      };
+      return { ...entry, lines: entryLines };
     });
 
-    return NextResponse.json({
-      success: true,
-      data: journalEntry,
-      message: "Journal entry created successfully",
-    });
-  } catch (error) {
-    console.error("Error creating journal entry:", error);
-    return NextResponse.json(
-      { success: false, error: "Failed to create journal entry" },
-      { status: 500 }
-    );
+    return ok({ success: true, data: journalEntry, message: "Journal entry created successfully" });
   }
-}
+);
 
-export async function PUT(req: NextRequest) {
-  try {
-    const auth = await requirePermission(req, "manage_billing");
-    if (auth.error) return auth.error;
-    const session = auth.session;
+export const PUT = createHandler(
+  { permission: "manage_billing", errorMessage: "Failed to post journal entry" },
+  async ({ req, session }) => {
+    const { action, entryId } = await req.json();
+    if (action !== "post" || !entryId) throw new HttpError(400, "Invalid action");
 
-    const body = await req.json();
-    const { action, entryId } = body;
+    const entry = await findOrgJournalEntry(session, parseInt(String(entryId), 10), { lines: true });
+    if (!entry) throw new HttpError(404, "Journal entry not found");
+    if (entry.isPosted) throw new HttpError(400, "Journal entry is already posted");
 
-    if (action === "post" && entryId) {
-      const entry = await findOrgJournalEntry(session, parseInt(String(entryId), 10), {
-        lines: true,
-      });
-
-      if (!entry) {
-        return NextResponse.json(
-          { success: false, error: "Journal entry not found" },
-          { status: 404 }
-        );
-      }
-
-      if (entry.isPosted) {
-        return NextResponse.json(
-          { success: false, error: "Journal entry is already posted" },
-          { status: 400 }
-        );
-      }
-
-      await prisma.journalEntry.update({
-        where: { id: entry.id },
-        data: {
-          isPosted: true,
-          postedAt: new Date(),
-        },
-      });
-
-      return NextResponse.json({
-        success: true,
-        message: "Journal entry posted successfully",
-      });
-    }
-
-    return NextResponse.json(
-      {
-        success: false,
-        error: "Invalid action",
-      },
-      { status: 400 }
-    );
-  } catch (error) {
-    console.error("Error posting journal entry:", error);
-    return NextResponse.json(
-      { success: false, error: "Failed to post journal entry" },
-      { status: 500 }
-    );
+    await prisma.journalEntry.update({ where: { id: entry.id }, data: { isPosted: true, postedAt: new Date() } });
+    return ok({ success: true, message: "Journal entry posted successfully" });
   }
-}
+);

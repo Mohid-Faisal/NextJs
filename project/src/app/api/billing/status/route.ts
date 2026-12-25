@@ -1,18 +1,9 @@
-import { NextResponse } from "next/server";
+import { createHandler, ok } from "@/lib/api/handler";
 import { checkSafepayAvailability } from "@/lib/billing/safepay";
 
 export const dynamic = "force-dynamic";
 
-/**
- * GET /api/billing/status
- * Public lightweight check returning whether online card checkout (Safepay)
- * is currently active so signup and billing UIs can show Card as unavailable
- * when merchant onboarding is still pending.
- */
-export async function GET() {
+export const GET = createHandler({ auth: "none" }, async () => {
   const status = await checkSafepayAvailability();
-  return NextResponse.json({
-    cardAvailable: status.available,
-    reason: status.reason,
-  });
-}
+  return ok({ cardAvailable: status.available, reason: status.reason });
+});

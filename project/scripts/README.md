@@ -1,19 +1,18 @@
 # Operational Scripts Guide
 
-This directory contains maintenance, migration, diagnostic, and data-repair scripts.
+This directory contains essential build, seeding, and maintenance scripts for the application.
 
 ## Safety Guidelines
 
-- **Dry-Run by Default**: Data mutation scripts default to a read-only dry-run. Pass `--apply` to actually execute database writes.
-- **Production Execution**: Always run dry-run first in staging/development and verify log output before executing `--apply` on production databases.
+- **Dry-Run by Default**: Reconciliation scripts default to a read-only dry-run. Pass `--apply` to persist database writes.
+- **Production Execution**: Always preview dry-run output against staging or development before running mutations in production.
 
 ## Script Catalog
 
-| Script | Purpose | Safety / Flags |
+| Script | Purpose | Usage / Flags |
 |---|---|---|
-| `backfill-payment-allocations.ts` | Parses historical multi-invoice payment descriptions into `PaymentAllocation` records | Defaults to dry-run. Pass `--apply` to persist. |
-| `migrate-to-default-org.ts` | Multi-tenant migration helper for assigning legacy rows to default organization | Run once during initial tenant migration. |
-| `repair-isolation.ts` | Audits and associates orphaned rows to their matching organization | Safe verification tool. |
-| `diagnose-faree.ts` | Diagnostic script for verifying ledger and balance calculations | Read-only. |
-| `seed-pricing-plans.ts` | Seeds tier pricing plans (Free, Starter, Pro, Enterprise) | Idempotent upsert. |
-| `seed-demo-account.ts` | Creates sandboxed demo account data | Safe demo seeder. |
+| `patch-prisma-decimal-types.js` | Rewrites generated Prisma `Decimal` type aliases to `number` to match runtime hydration in `src/lib/prisma.ts` | Runs automatically via `postinstall`, `db:generate`, and `build`. |
+| `seed-pricing-plans.ts` | Idempotently upserts SaaS subscription tiers (`free`, `starter`, `growth`, `pro`, etc.) | `npx tsx scripts/seed-pricing-plans.ts` |
+| `seed-demo-account.ts` | Creates or refreshes sandboxed demo workspace data | `npx tsx scripts/seed-demo-account.ts` |
+| `recalculate-all-party-balances.ts` | Recomputes chronological running balances across all customer and vendor transactions | `npx tsx scripts/recalculate-all-party-balances.ts` |
+| `reconcile-overpayments.ts` | Detects unallocated overpayment remainders and syncs invoice payment statuses | Dry-run by default; pass `--apply` to persist. |

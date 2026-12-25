@@ -1,118 +1,38 @@
-import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requirePermission } from "@/lib/auth/requirePermission";
-import { orgData, orgWhere } from "@/lib/tenant/prismaScope";
+import { createHandler, ok } from "@/lib/api/handler";
+import { orgData, orgWhere } from "@/lib/core/tenant";
 
-export async function POST(req: NextRequest) {
-  try {
-    // SECURITY: rate-file records are configuration — previously writable by
-    // any authenticated role (incl. Customer/Vendor).
-    const auth = await requirePermission(req, "view_config");
-    if (auth.error) return auth.error;
-    const session = auth.session;
-
-    const body = await req.json();
-    const { filename, vendor, service } = body;
-
+export const POST = createHandler(
+  { permission: "view_config", errorMessage: "Error storing filename" },
+  async ({ req, session }) => {
+    const { filename, vendor, service } = (await req.json()) as { filename?: string; vendor?: string; service?: string };
     if (!filename || !vendor || !service) {
-      return NextResponse.json(
-        { success: false, message: "Missing filename, vendor, or service" },
-        { status: 400 }
-      );
+      return ok({ success: false, message: "Missing filename, vendor, or service" }, 400);
     }
-
-    // Delete existing filename record for this vendor-service combination
-    await prisma.filename.deleteMany({
-      where: orgWhere(session, {
-        vendor: vendor,
-        service: service,
-      }),
-    });
-
-    // Store new filename
-    await prisma.filename.create({
-      data: orgData(session, {
-        filename: filename,
-        vendor: vendor,
-        service: service,
-        fileType: "rate",
-      }),
-    });
-
-    return NextResponse.json({
-      success: true,
-      message: "Filename stored successfully",
-    });
-  } catch (error) {
-    console.error("❌ Error storing filename:", error);
-    return NextResponse.json(
-      {
-        success: false,
-        message: "Error storing filename",
-        error: (error as Error).message,
-      },
-      { status: 500 }
-    );
+    await prisma.filename.deleteMany({ where: orgWhere(session, { vendor, service }) });
+    await prisma.filename.create({ data: orgData(session, { filename, vendor, service, fileType: "rate" }) });
+    return ok({ success: true, message: "Filename stored successfully" });
   }
-}
+);
 
-export async function GET(req: NextRequest) {
-  try {
-    const auth = await requirePermission(req, "view_config");
-    if (auth.error) return auth.error;
-    const session = auth.session;
-
-    const { searchParams } = new URL(req.url);
+export const GET = createHandler(
+  { permission: "view_config", errorMessage: "Error retrieving filename" },
+  async ({ session, searchParams }) => {
     const vendor = searchParams.get("vendor");
     const service = searchParams.get("service");
 
-    // If no vendor and service provided, return all filenames
     if (!vendor && !service) {
-      const allFilenames = await prisma.filename.findMany({
-        where: orgWhere(session, {
-          fileType: "rate"
-        }),
-        orderBy: {
-          vendor: 'asc'
-        }
+      const data = await prisma.filename.findMany({
+        where: orgWhere(session, { fileType: "rate" }),
+        orderBy: { vendor: "asc" },
       });
-
-      return NextResponse.json({
-        success: true,
-        data: allFilenames,
-      });
+      return ok({ success: true, data });
     }
-
-    // If vendor and service are provided, return specific filename
     if (!vendor || !service) {
-      return NextResponse.json({
-        success: false,
-        message: "Both vendor and service are required when querying specific filename",
-        data: null,
-      });
+      return ok({ success: false, message: "Both vendor and service are required when querying specific filename", data: null });
     }
 
-    const filenameRecord = await prisma.filename.findFirst({
-      where: orgWhere(session, {
-        vendor: vendor,
-        service: service,
-        fileType: "rate"
-      }),
-    });
-
-    return NextResponse.json({
-      success: true,
-      data: filenameRecord,
-    });
-  } catch (error) {
-    console.error("❌ Error retrieving filename:", error);
-    return NextResponse.json(
-      {
-        success: false,
-        message: "Error retrieving filename",
-        error: (error as Error).message,
-      },
-      { status: 500 }
-    );
+    const data = await prisma.filename.findFirst({ where: orgWhere(session, { vendor, service, fileType: "rate" }) });
+    return ok({ success: true, data });
   }
-} 
+);

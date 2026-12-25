@@ -1,38 +1,12 @@
 import { prisma } from "@/lib/prisma";
-import { NextRequest, NextResponse } from "next/server";
-import { requireApiSession } from "@/lib/auth/requireApiSession";
-import { orgWhere } from "@/lib/tenant/prismaScope";
+import { createHandler, ok } from "@/lib/api/handler";
+import { orgWhere } from "@/lib/core/tenant";
 
-export async function GET(req: NextRequest) {
-  try {
-    const auth = await requireApiSession(req);
-    if (auth.error) return auth.error;
-    const session = auth.session;
-
-    const zoneFiles = await prisma.filename.findMany({
-      where: orgWhere(session, {
-        fileType: "zone",
-      }),
-      select: {
-        id: true,
-        filename: true,
-        service: true,
-        uploadedAt: true,
-      },
-      orderBy: {
-        service: "asc",
-      },
-    });
-
-    return NextResponse.json({
-      success: true,
-      data: zoneFiles,
-    });
-  } catch (error) {
-    console.error("Failed to fetch available zones:", error);
-    return NextResponse.json(
-      { success: false, message: "Failed to fetch available zones" },
-      { status: 500 }
-    );
-  }
-}
+export const GET = createHandler({ errorMessage: "Failed to fetch available zones" }, async ({ session }) => {
+  const data = await prisma.filename.findMany({
+    where: orgWhere(session, { fileType: "zone" }),
+    select: { id: true, filename: true, service: true, uploadedAt: true },
+    orderBy: { service: "asc" },
+  });
+  return ok({ success: true, data });
+});

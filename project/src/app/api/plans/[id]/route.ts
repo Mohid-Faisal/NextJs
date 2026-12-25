@@ -1,181 +1,88 @@
-import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { requireSuperAdmin } from "@/lib/auth/requireSuperAdmin";
-import { syncPlanFeaturesList } from "@/lib/planFeatures";
+import { createHandler, fail, ok } from "@/lib/api/handler";
+import { parsePlanFeatures, syncPlanFeaturesList } from "@/lib/planPricing";
 
-type RouteParams = {
-  params: Promise<{ id: string }>;
-};
-
-/**
- * GET /api/plans/[id]
- * Returns details of a specific plan.
- */
-export async function GET(req: NextRequest, { params }: RouteParams) {
-  try {
-    const { id } = await params;
-    const planId = parseInt(id, 10);
-    if (isNaN(planId)) {
-      return NextResponse.json({ success: false, error: "Invalid plan ID" }, { status: 400 });
-    }
-
+export const GET = createHandler(
+  { auth: "none", parseIdParam: "id", errorMessage: "Failed to fetch plan" },
+  async ({ id }) => {
     const plan = await prisma.plan.findUnique({
-      where: { id: planId },
-      include: {
-        _count: {
-          select: { subscriptions: true }
-        }
-      }
+      where: { id },
+      include: { _count: { select: { subscriptions: true } } },
     });
-
-    if (!plan) {
-      return NextResponse.json({ success: false, error: "Plan not found" }, { status: 404 });
-    }
-
-    return NextResponse.json({ success: true, plan });
-  } catch (error) {
-    console.error("Error fetching plan:", error);
-    return NextResponse.json({ success: false, error: "Failed to fetch plan" }, { status: 500 });
+    if (!plan) return fail("Plan not found", 404);
+    return ok({ success: true, plan });
   }
-}
+);
 
-/**
- * PUT /api/plans/[id]
- * Super-admin only. Updates a plan's details.
- */
-export async function PUT(req: NextRequest, { params }: RouteParams) {
-  const auth = await requireSuperAdmin(req);
-  if (auth.error) return auth.error;
+export const PUT = createHandler(
+  { auth: "superAdmin", parseIdParam: "id", errorMessage: "Failed to update plan" },
+  async ({ req, id }) => {
+    const { name, priceMonthlyUsd, maxUsers, maxShipmentsPerMonth, features } = await req.json();
+    const existing = await prisma.plan.findUnique({ where: { id } });
+    if (!existing) return fail("Plan not found", 404);
 
-  try {
-    const { id } = await params;
-    const planId = parseInt(id, 10);
-    if (isNaN(planId)) {
-      return NextResponse.json({ success: false, error: "Invalid plan ID" }, { status: 400 });
-    }
-
-    const body = await req.json();
-    const { name, priceMonthlyUsd, maxUsers, maxShipmentsPerMonth, features } = body;
-
-    const existing = await prisma.plan.findUnique({
-      where: { id: planId }
-    });
-
-    if (!existing) {
-      return NextResponse.json({ success: false, error: "Plan not found" }, { status: 404 });
-    }
-
-    const nextMaxUsers =
-      maxUsers !== undefined ? parseInt(maxUsers, 10) : existing.maxUsers;
+    const nextMaxUsers = maxUsers !== undefined ? parseInt(maxUsers, 10) : existing.maxUsers;
     const nextMaxShipments =
-      maxShipmentsPerMonth !== undefined
-        ? parseInt(maxShipmentsPerMonth, 10)
-        : existing.maxShipmentsPerMonth;
+      maxShipmentsPerMonth !== undefined ? parseInt(maxShipmentsPerMonth, 10) : existing.maxShipmentsPerMonth;
 
-    // Merge or set features and keep featuresList limits synchronized
-    const mergedFeatures = {
-      ...((existing.features as Record<string, any>) || {}),
+    const mergedFeatures: Record<string, unknown> = {
+      ...parsePlanFeatures(existing.features),
       ...(features || {}),
     };
     const maxBranchesRaw = Number(mergedFeatures.maxBranches);
     const trialDaysRaw = Number(mergedFeatures.trialDays);
     if (Array.isArray(mergedFeatures.featuresList)) {
-      mergedFeatures.featuresList = syncPlanFeaturesList(
-        mergedFeatures.featuresList,
-        {
-          maxShipmentsPerMonth: nextMaxShipments,
-          maxUsers: nextMaxUsers,
-          maxBranches:
-            Number.isFinite(maxBranchesRaw) && maxBranchesRaw > 0
-              ? maxBranchesRaw
-              : undefined,
-          trialDays:
-            Number.isFinite(trialDaysRaw) && trialDaysRaw > 0
-              ? trialDaysRaw
-              : undefined,
-        }
-      );
+      mergedFeatures.featuresList = syncPlanFeaturesList(mergedFeatures.featuresList, {
+        maxShipmentsPerMonth: nextMaxShipments,
+        maxUsers: nextMaxUsers,
+        maxBranches: Number.isFinite(maxBranchesRaw) && maxBranchesRaw > 0 ? maxBranchesRaw : undefined,
+        trialDays: Number.isFinite(trialDaysRaw) && trialDaysRaw > 0 ? trialDaysRaw : undefined,
+      });
     }
 
     const plan = await prisma.plan.update({
-      where: { id: planId },
+      where: { id },
       data: {
-        name: name !== undefined ? name.trim() : existing.name,
-        priceMonthlyUsd:
-          priceMonthlyUsd !== undefined
-            ? parseFloat(priceMonthlyUsd)
-            : existing.priceMonthlyUsd,
+        name: name !== undefined ? String(name).trim() : existing.name,
+        priceMonthlyUsd: priceMonthlyUsd !== undefined ? parseFloat(priceMonthlyUsd) : existing.priceMonthlyUsd,
         maxUsers: nextMaxUsers,
         maxShipmentsPerMonth: nextMaxShipments,
-        features: mergedFeatures,
+        features: mergedFeatures as Prisma.InputJsonValue,
       },
     });
-
     revalidatePath("/");
     revalidatePath("/auth/signup");
-    return NextResponse.json({ success: true, plan });
-  } catch (error) {
-    console.error("Error updating plan:", error);
-    return NextResponse.json({ success: false, error: "Failed to update plan" }, { status: 500 });
+    return ok({ success: true, plan });
   }
-}
+);
 
-/**
- * DELETE /api/plans/[id]
- * Super-admin only. Deletes a plan if it has no subscriptions, or deactivates it (isActive = false).
- */
-export async function DELETE(req: NextRequest, { params }: RouteParams) {
-  const auth = await requireSuperAdmin(req);
-  if (auth.error) return auth.error;
-
-  try {
-    const { id } = await params;
-    const planId = parseInt(id, 10);
-    if (isNaN(planId)) {
-      return NextResponse.json({ success: false, error: "Invalid plan ID" }, { status: 400 });
-    }
-
+export const DELETE = createHandler(
+  { auth: "superAdmin", parseIdParam: "id", errorMessage: "Failed to delete plan" },
+  async ({ id }) => {
     const existing = await prisma.plan.findUnique({
-      where: { id: planId },
-      include: {
-        _count: {
-          select: { subscriptions: true }
-        }
-      }
+      where: { id },
+      include: { _count: { select: { subscriptions: true } } },
     });
+    if (!existing) return fail("Plan not found", 404);
 
-    if (!existing) {
-      return NextResponse.json({ success: false, error: "Plan not found" }, { status: 404 });
-    }
-
-    // If it has active subscriptions, we cannot hard delete it. We deactivate it instead.
     if (existing._count.subscriptions > 0) {
-      const features = (existing.features as Record<string, any>) || {};
-      features.isActive = false;
-
+      const features = { ...parsePlanFeatures(existing.features), isActive: false };
       const plan = await prisma.plan.update({
-        where: { id: planId },
-        data: { features }
+        where: { id },
+        data: { features: features as Prisma.InputJsonValue },
       });
-
       revalidatePath("/");
-      return NextResponse.json({
+      return ok({
         success: true,
         message: "Plan has active subscriptions. It was deactivated instead of deleted.",
-        plan
+        plan,
       });
     }
 
-    // Otherwise, we delete it from the database
-    await prisma.plan.delete({
-      where: { id: planId }
-    });
-
+    await prisma.plan.delete({ where: { id } });
     revalidatePath("/");
-    return NextResponse.json({ success: true, message: "Plan deleted successfully" });
-  } catch (error) {
-    console.error("Error deleting plan:", error);
-    return NextResponse.json({ success: false, error: "Failed to delete plan" }, { status: 500 });
+    return ok({ success: true, message: "Plan deleted successfully" });
   }
-}
+);

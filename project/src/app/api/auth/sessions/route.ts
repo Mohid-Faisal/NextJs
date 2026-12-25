@@ -1,52 +1,34 @@
-import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
+import type { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSession, verifySessionToken, revokeSession } from "@/lib/auth/session";
+import { createHandler, ok } from "@/lib/api/handler";
+import { attachSessionCookie, SESSION_COOKIE, verifySessionToken } from "@/lib/core/auth";
 
-/**
- * GET /api/auth/sessions — list the current user's active sessions (devices).
- * DELETE /api/auth/sessions?scope=others — revoke all sessions except this one.
- * DELETE /api/auth/sessions?scope=all    — revoke every session ("log out everywhere").
- */
-export async function GET(req: NextRequest) {
-  const session = await getSession(req);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+async function currentSid(req: NextRequest): Promise<string | null> {
+  try {
+    const bearer = req.headers.get("authorization");
+    const token =
+      (bearer?.startsWith("Bearer ") ? bearer.slice(7) : null) ??
+      (await cookies()).get(SESSION_COOKIE)?.value ??
+      null;
+    return token ? (verifySessionToken(token)?.sid ?? null) : null;
+  } catch {
+    return null;
   }
-
-  const sid = await currentSid(req);
-
-  const rows = await prisma.authSession.findMany({
-    where: {
-      userId: session.userId,
-      revokedAt: null,
-      expiresAt: { gt: new Date() },
-    },
-    orderBy: { lastSeenAt: "desc" },
-    select: {
-      id: true,
-      ipAddress: true,
-      userAgent: true,
-      createdAt: true,
-      lastSeenAt: true,
-      expiresAt: true,
-    },
-  });
-
-  return NextResponse.json({
-    success: true,
-    currentSessionId: sid,
-    sessions: rows.map((r) => ({ ...r, isCurrent: r.id === sid })),
-  });
 }
 
-export async function DELETE(req: NextRequest) {
-  const session = await getSession(req);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export const GET = createHandler({ auth: "session" }, async ({ req, session }) => {
+  const sid = await currentSid(req);
+  const rows = await prisma.authSession.findMany({
+    where: { userId: session.userId, revokedAt: null, expiresAt: { gt: new Date() } },
+    orderBy: { lastSeenAt: "desc" },
+    select: { id: true, ipAddress: true, userAgent: true, createdAt: true, lastSeenAt: true, expiresAt: true },
+  });
+  return ok({ success: true, currentSessionId: sid, sessions: rows.map((r) => ({ ...r, isCurrent: r.id === sid })) });
+});
 
-  const scope = req.nextUrl.searchParams.get("scope") || "others";
+export const DELETE = createHandler({ auth: "session" }, async ({ req, session, searchParams }) => {
+  const scope = searchParams.get("scope") || "others";
   const sid = await currentSid(req);
   const now = new Date();
 
@@ -55,49 +37,12 @@ export async function DELETE(req: NextRequest) {
       where: { userId: session.userId, revokedAt: null },
       data: { revokedAt: now },
     });
-    // The caller's own cookie is cleared below; every other device dies now.
-    const res = NextResponse.json({ success: true, revoked: result.count });
-    res.cookies.set("token", "", {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      path: "/",
-      maxAge: 0,
-    });
-    return res;
+    return attachSessionCookie(ok({ success: true, revoked: result.count }));
   }
 
-  // scope=others
-  const live = await prisma.authSession.findMany({
-    where: {
-      userId: session.userId,
-      revokedAt: null,
-      expiresAt: { gt: now },
-      ...(sid ? { id: { not: sid } } : {}),
-    },
-    select: { id: true },
+  const result = await prisma.authSession.updateMany({
+    where: { userId: session.userId, revokedAt: null, expiresAt: { gt: now }, ...(sid ? { id: { not: sid } } : {}) },
+    data: { revokedAt: now },
   });
-
-  await prisma.$transaction(
-    live.map((s) =>
-      prisma.authSession.update({ where: { id: s.id }, data: { revokedAt: now } })
-    )
-  );
-
-  return NextResponse.json({ success: true, revoked: live.length });
-}
-
-async function currentSid(req: NextRequest): Promise<string | null> {
-  try {
-    let token = req.headers.get("authorization")?.startsWith("Bearer ")
-      ? req.headers.get("authorization")!.slice(7)
-      : null;
-    if (!token) {
-      const cookieStore = await cookies();
-      token = cookieStore.get("token")?.value ?? null;
-    }
-    return token ? verifySessionToken(token)?.sid ?? null : null;
-  } catch {
-    return null;
-  }
-}
+  return ok({ success: true, revoked: result.count });
+});

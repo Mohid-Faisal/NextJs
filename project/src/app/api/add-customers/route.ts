@@ -1,191 +1,91 @@
-import { NextResponse } from "next/server";
-import type { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requirePermission } from "@/lib/auth/requirePermission";
-import { orgData, orgWhere } from "@/lib/tenant/prismaScope";
+import { createHandler, ok } from "@/lib/api/handler";
+import { orgData, orgWhere } from "@/lib/core/tenant";
+import { validateRequiredPartyFields } from "@/lib/rates/parser";
 
-// Function to generate next customer ID starting from 1000 with increment of 5
+const ALLOWED_EXTENSIONS = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".pdf"];
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
+
 async function getNextCustomerId(): Promise<number> {
   try {
-    const lastCustomer = await prisma.customers.findFirst({
-      orderBy: { id: "desc" },
-      select: { id: true },
-    });
-
-    if (!lastCustomer || lastCustomer.id < 1000) {
-      return 1000;
-    }
-
-    return lastCustomer.id + 5;
-  } catch (error) {
-    console.error("Error getting next customer ID:", error);
+    const last = await prisma.customers.findFirst({ orderBy: { id: "desc" }, select: { id: true } });
+    return !last || last.id < 1000 ? 1000 : last.id + 5;
+  } catch {
     return 1000;
   }
 }
 
-const ALLOWED_EXTENSIONS = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".pdf"];
-const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10MB
+export const POST = createHandler({ permission: "manage_customers" }, async ({ req, session }) => {
+  const formData = await req.formData();
+  const file = formData.get("file") as File | null;
+  const jsonStr = formData.get("form") as string | null;
+  if (!jsonStr) return ok({ success: false, message: "Form data is required." }, 400);
 
-function getFileExtension(name: string): string {
-  const idx = name.lastIndexOf(".");
-  return idx === -1 ? "" : name.slice(idx).toLowerCase();
-}
+  const obj = JSON.parse(jsonStr) as Record<string, string | undefined>;
+  let fileUrl = "";
 
-export async function POST(req: NextRequest) {
-  try {
-    const auth = await requirePermission(req, "manage_customers");
-    if (auth.error) return auth.error;
-    const session = auth.session;
-
-    const formData = await req.formData();
-    const file = formData.get("file") as File | null;
-    const jsonstring = formData.get("form") as string | null;
-
-    if (!jsonstring) {
-      return NextResponse.json(
-        { success: false, message: "Form data is required." },
-        { status: 400 }
-      );
+  if (file && file.size > 0) {
+    if (file.size > MAX_FILE_SIZE) return ok({ success: false, message: "File too large (max 10MB)" }, 400);
+    const dot = (file.name || "").lastIndexOf(".");
+    const ext = dot === -1 ? "" : file.name.slice(dot).toLowerCase();
+    if (ext && !ALLOWED_EXTENSIONS.includes(ext)) {
+      return ok({ success: false, message: `File type not allowed. Accepted: ${ALLOWED_EXTENSIONS.join(", ")}` }, 400);
     }
 
-    const obj = JSON.parse(jsonstring);
-
-    let fileUrl = "";
-    if (file && file.size > 0) {
-      if (file.size > MAX_FILE_SIZE_BYTES) {
-        return NextResponse.json(
-          { success: false, message: "File too large (max 10MB)" },
-          { status: 400 }
-        );
-      }
-
-      const ext = getFileExtension(file.name || "");
-      if (ext && !ALLOWED_EXTENSIONS.includes(ext)) {
-        return NextResponse.json(
-          { success: false, message: `File type not allowed. Accepted: ${ALLOWED_EXTENSIONS.join(", ")}` },
-          { status: 400 }
-        );
-      }
-
-      const storageUrl = process.env.NEXT_PUBLIC_CPANEL_STORAGE_URL;
-      const secretKey = process.env.CPANEL_UPLOAD_SECRET_KEY;
-
-      if (!storageUrl || !secretKey) {
-        console.error("❌ cPanel storage environment variables are missing.");
-        return NextResponse.json(
-          { success: false, message: "Storage configuration is missing on the server" },
-          { status: 500 }
-        );
-      }
-
-      const cpanelFormData = new FormData();
-      cpanelFormData.append("file", file);
-      cpanelFormData.append("category", "customer-documents");
-      cpanelFormData.append("secret_key", secretKey);
-      cpanelFormData.append("action", "upload");
-
-      const response = await fetch(storageUrl, {
-        method: "POST",
-        body: cpanelFormData,
-      });
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        console.error("❌ cPanel storage upload error response:", errorText);
-        return NextResponse.json(
-          { success: false, message: `Failed to upload customer document: ${response.statusText}` },
-          { status: 500 }
-        );
-      }
-
-      const data = await response.json();
-      if (!data.success) {
-        return NextResponse.json(
-          { success: false, message: data.error || "Failed to upload customer document to storage" },
-          { status: 500 }
-        );
-      }
-
-      fileUrl = data.url;
+    const storageUrl = process.env.NEXT_PUBLIC_CPANEL_STORAGE_URL;
+    const secretKey = process.env.CPANEL_UPLOAD_SECRET_KEY;
+    if (!storageUrl || !secretKey) {
+      return ok({ success: false, message: "Storage configuration is missing on the server" }, 500);
     }
 
-    // Generate custom customer ID or fallback
-    const customId = await getNextCustomerId();
+    const upload = new FormData();
+    upload.append("file", file);
+    upload.append("category", "customer-documents");
+    upload.append("secret_key", secretKey);
+    upload.append("action", "upload");
 
-    const customerData = {
-      id: customId,
-      CompanyName: obj.companyname,
-      PersonName: obj.personname,
-      Email: obj.email || "",
-      Phone: obj.phone || "",
-      DocumentType: obj.documentType || "",
-      DocumentNumber: obj.documentNumber || "",
-      DocumentExpiry: obj.documentExpiry || "",
-      Country: obj.country,
-      State: obj.state || "",
-      City: obj.city || "",
-      Zip: obj.zip || "",
-      Address: obj.address || "",
-      ActiveStatus: obj.activestatus || "Active",
-      FilePath: fileUrl,
-    };
-
-    if (!customerData.CompanyName || customerData.CompanyName.trim() === "") {
-      return NextResponse.json(
-        { success: false, message: "Company Name is required." },
-        { status: 400 }
-      );
+    const res = await fetch(storageUrl, { method: "POST", body: upload });
+    if (!res.ok) return ok({ success: false, message: `Failed to upload customer document: ${res.statusText}` }, 500);
+    const uploadJson = (await res.json()) as { success?: boolean; url?: string; error?: string };
+    if (!uploadJson.success) {
+      return ok({ success: false, message: uploadJson.error || "Failed to upload customer document to storage" }, 500);
     }
-    if (!customerData.PersonName || customerData.PersonName.trim() === "") {
-      return NextResponse.json(
-        { success: false, message: "Person Name is required." },
-        { status: 400 }
-      );
-    }
-    if (!customerData.Country || customerData.Country.trim() === "") {
-      return NextResponse.json(
-        { success: false, message: "Country is required." },
-        { status: 400 }
-      );
-    }
-
-    const existingCustomer = await prisma.customers.findFirst({
-      where: orgWhere(session, {
-        CompanyName: customerData.CompanyName,
-      }),
-    });
-
-    if (existingCustomer) {
-      return NextResponse.json(
-        { success: false, message: "Customer already exists." },
-        { status: 400 }
-      );
-    }
-
-    let newCustomer;
-    try {
-      newCustomer = await prisma.customers.create({
-        data: orgData(session, customerData),
-      });
-    } catch (createErr: any) {
-      if (createErr?.code === "P2002") {
-        // ID collision: retry with auto-increment by omitting custom ID
-        const { id: _, ...autoIncrementData } = customerData;
-        newCustomer = await prisma.customers.create({
-          data: orgData(session, autoIncrementData),
-        });
-      } else {
-        throw createErr;
-      }
-    }
-
-    return NextResponse.json({
-      success: true,
-      message: "Customer created and file uploaded successfully.",
-      customer: newCustomer,
-    });
-  } catch (error: any) {
-    console.error("❌ Customer creation error:", error);
-    return NextResponse.json({ success: false, message: error.message }, { status: 500 });
+    fileUrl = uploadJson.url || "";
   }
-}
+
+  const missingErr = validateRequiredPartyFields(obj);
+  if (missingErr) return ok({ success: false, message: missingErr }, 400);
+
+  const existing = await prisma.customers.findFirst({ where: orgWhere(session, { CompanyName: obj.companyname! }) });
+  if (existing) return ok({ success: false, message: "Customer already exists." }, 400);
+
+  const baseData = {
+    CompanyName: obj.companyname!,
+    PersonName: obj.personname!,
+    Email: obj.email || "",
+    Phone: obj.phone || "",
+    DocumentType: obj.documentType || "",
+    DocumentNumber: obj.documentNumber || "",
+    DocumentExpiry: obj.documentExpiry || "",
+    Country: obj.country!,
+    State: obj.state || "",
+    City: obj.city || "",
+    Zip: obj.zip || "",
+    Address: obj.address || "",
+    ActiveStatus: obj.activestatus || "Active",
+    FilePath: fileUrl,
+  };
+
+  let customer;
+  try {
+    customer = await prisma.customers.create({ data: orgData(session, { id: await getNextCustomerId(), ...baseData }) });
+  } catch (err: unknown) {
+    if (typeof err === "object" && err !== null && (err as { code?: string }).code === "P2002") {
+      customer = await prisma.customers.create({ data: orgData(session, baseData) });
+    } else {
+      throw err;
+    }
+  }
+
+  return ok({ success: true, message: "Customer created and file uploaded successfully.", customer });
+});

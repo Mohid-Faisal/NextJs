@@ -1,97 +1,45 @@
 import { prisma } from "@/lib/prisma";
-import { NextResponse } from "next/server";
-import { Country } from "country-state-city";
-import { requireApiSession } from "@/lib/auth/requireApiSession";
-import { orgWhere } from "@/lib/tenant/prismaScope";
-import { parseListPaging } from "@/lib/money";
+import { createHandler, ok } from "@/lib/api/handler";
+import { orgWhere } from "@/lib/core/tenant";
+import { parseListPaging } from "@/lib/core/format";
+import { buildCountrySearchOr, resolveListSort } from "@/lib/rates/parser";
 
-export async function GET(req: Request) {
-  const auth = await requireApiSession(req);
-  if (auth.error) return auth.error;
-  const session = auth.session;
+const SORT_FIELDS = ["id", "CompanyName", "PersonName", "Phone", "City", "Country", "createdAt"] as const;
 
-  const { searchParams } = new URL(req.url);
-  const { take: limit, skip } = parseListPaging(searchParams, 10);
-
+export const GET = createHandler(async ({ session, searchParams }) => {
+  const { take, skip } = parseListPaging(searchParams, 10);
   const status = searchParams.get("status") || undefined;
   const onlyRemote = searchParams.get("onlyRemote") === "true";
   const search = searchParams.get("search")?.trim() || "";
-  const sortField = searchParams.get("sortField") || "id";
-  const sortOrder = searchParams.get("sortOrder") || "desc";
 
-  const where: any = { ...orgWhere(session) };
-
-  if (status) where.ActiveStatus = status;
-  if (onlyRemote) where.isRemoteArea = true;
-
-  // Fuzzy search across specific columns only
-  if (search) {
-    // First, try to find country codes that match the search term
-    const matchingCountries = Country.getAllCountries().filter(country =>
-      country.name.toLowerCase().includes(search.toLowerCase()) ||
-      country.isoCode.toLowerCase().includes(search.toLowerCase())
-    );
-    
-    const countryCodes = matchingCountries.map(country => country.isoCode);
-    
-    where.OR = [
-      { CompanyName: { contains: search} },
-      { PersonName: { contains: search} },
-      { Phone: { contains: search} },
-      { City: { contains: search} },
-      { Country: { contains: search} },
-    ];
-    
-    // If we found matching country codes, also search for those
-    if (countryCodes.length > 0) {
-      where.OR.push({ Country: { in: countryCodes } });
-    }
-  }
-
-  // Validate sort field
-  const validSortFields = ["id", "CompanyName", "PersonName", "Phone", "City", "Country", "createdAt"];
-  const validSortOrder = ["asc", "desc"];
-  
-  const finalSortField = validSortFields.includes(sortField) ? sortField : "id";
-  const finalSortOrder = validSortOrder.includes(sortOrder) ? sortOrder : "desc";
-
-  const findManyOptions: any = {
-    where,
-    orderBy: { [finalSortField]: finalSortOrder },
-    skip,
-    take: limit,
-  };
+  const where = orgWhere(session, {
+    ...(status ? { ActiveStatus: status } : {}),
+    ...(onlyRemote ? { isRemoteArea: true } : {}),
+    ...(search ? { OR: buildCountrySearchOr(search, ["CompanyName", "PersonName", "Phone", "City", "Country"]) } : {}),
+  });
 
   const [recipients, total, remoteTotal] = await Promise.all([
-    prisma.recipients.findMany(findManyOptions),
+    prisma.recipients.findMany({ where, orderBy: resolveListSort(searchParams, SORT_FIELDS), skip, take }),
     prisma.recipients.count({ where }),
     prisma.recipients.count({ where: { ...where, isRemoteArea: true } }),
   ]);
 
-  const companyNames = recipients
-    .map((r) => r.CompanyName)
-    .filter((name): name is string => typeof name === "string" && name.length > 0);
-
-  const shipmentCounts = companyNames.length > 0
+  const companyNames = recipients.map((r) => r.CompanyName).filter((n): n is string => typeof n === "string" && n.length > 0);
+  const counts = companyNames.length > 0
     ? await prisma.shipment.groupBy({
         by: ["recipientName"],
-        where: orgWhere(session, {
-          recipientName: { in: companyNames },
-        }),
+        where: orgWhere(session, { recipientName: { in: companyNames } }),
         _count: { _all: true },
       })
     : [];
 
-  const countByRecipient = new Map<string, number>(
-    shipmentCounts
-      .filter((row): row is typeof row & { recipientName: string } => typeof row.recipientName === "string")
-      .map((row) => [row.recipientName, row._count._all])
+  const countMap = new Map(
+    counts.filter((r): r is typeof r & { recipientName: string } => typeof r.recipientName === "string").map((r) => [r.recipientName, r._count._all])
   );
 
-  const recipientsWithCounts = recipients.map((recipient) => ({
-    ...recipient,
-    sentCount: (recipient.CompanyName && countByRecipient.get(recipient.CompanyName)) || 0,
-  }));
-
-  return NextResponse.json({ recipients: recipientsWithCounts, total, remoteTotal });
-}
+  return ok({
+    recipients: recipients.map((r) => ({ ...r, sentCount: (r.CompanyName && countMap.get(r.CompanyName)) || 0 })),
+    total,
+    remoteTotal,
+  });
+});

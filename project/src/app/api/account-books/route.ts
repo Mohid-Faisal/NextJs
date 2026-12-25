@@ -1,118 +1,80 @@
-import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requirePermission } from "@/lib/auth/requirePermission";
-import { orgWhere } from "@/lib/tenant/prismaScope";
-import { parseListPaging } from "@/lib/money";
+import { createHandler, ok } from "@/lib/api/handler";
+import { orgWhere } from "@/lib/core/tenant";
+import { parseListPaging } from "@/lib/core/format";
 
-export const dynamic = 'force-dynamic';
+export const dynamic = "force-dynamic";
 
-export async function GET(request: NextRequest) {
-  try {
-    const auth = await requirePermission(request, "view_revenue");
-    if (auth.error) return auth.error;
-    const session = auth.session;
-
-    const { searchParams } = new URL(request.url);
-    const accountId = searchParams.get('accountId');
-    const category = searchParams.get('category');
-    const dateFrom = searchParams.get('dateFrom');
-    const dateTo = searchParams.get('dateTo');
-    const isAllLimit = searchParams.get('limit')?.toLowerCase() === 'all' || searchParams.get('limit')?.toLowerCase() === 'none';
+export const GET = createHandler(
+  { permission: "view_revenue", errorMessage: "Failed to fetch account book entries" },
+  async ({ session, searchParams }) => {
+    const accountId = searchParams.get("accountId");
+    const category = searchParams.get("category");
+    const dateFrom = searchParams.get("dateFrom");
+    const dateTo = searchParams.get("dateTo");
+    const rawLimit = searchParams.get("limit")?.toLowerCase();
+    const isAllLimit = rawLimit === "all" || rawLimit === "none";
     const { take: limit } = parseListPaging(searchParams, 1000);
 
-    const whereClause: any = orgWhere(session);
+    const parsedAccountId = accountId ? parseInt(accountId, 10) : null;
+    const hasCategory = Boolean(category && category !== "all-categories");
 
-    if (dateFrom || dateTo) {
-      whereClause.date = {};
-      if (dateFrom) {
-        whereClause.date.gte = new Date(dateFrom + 'T00:00:00.000Z');
-      }
-      if (dateTo) {
-        whereClause.date.lte = new Date(dateTo + 'T23:59:59.999Z');
-      }
-    }
-
-    if (accountId) {
-      whereClause.lines = {
-        some: {
-          accountId: parseInt(accountId)
-        }
-      };
-    }
-
-    if (category && category !== 'all-categories') {
-      whereClause.lines = {
-        some: {
-          account: {
-            category: category,
-            organizationId: session.organizationId,
+    const where: any = {
+      ...orgWhere(session),
+      ...(dateFrom || dateTo
+        ? {
+            date: {
+              ...(dateFrom ? { gte: new Date(`${dateFrom}T00:00:00.000Z`) } : {}),
+              ...(dateTo ? { lte: new Date(`${dateTo}T23:59:59.999Z`) } : {}),
+            },
           }
-        }
-      };
-    }
+        : {}),
+      ...(hasCategory
+        ? { lines: { some: { account: { category, organizationId: session.organizationId } } } }
+        : parsedAccountId
+          ? { lines: { some: { accountId: parsedAccountId } } }
+          : {}),
+    };
 
-    const totalCount = await prisma.journalEntry.count({
-      where: whereClause,
-    });
+    const [total, journalEntries] = await Promise.all([
+      prisma.journalEntry.count({ where }),
+      prisma.journalEntry.findMany({
+        where,
+        include: { lines: { include: { account: true } } },
+        orderBy: { date: "desc" },
+        ...(isAllLimit ? {} : limit ? { take: limit } : {}),
+      }),
+    ]);
 
-    const journalEntries = await prisma.journalEntry.findMany({
-      where: whereClause,
-      include: {
-        lines: {
-          include: {
-            account: true
-          }
-        }
-      },
-      orderBy: {
-        date: 'desc',
-      },
-      ...(isAllLimit ? {} : limit ? { take: limit } : {}),
-    });
-
-    const transformedEntries = journalEntries.flatMap(entry => 
+    const payments = journalEntries.flatMap((entry) =>
       entry.lines
-        .filter(line => {
-          if (accountId && line.accountId !== parseInt(accountId)) {
-            return false;
-          }
-          if (category && category !== 'all-categories' && line.account.category !== category) {
-            return false;
-          }
+        .filter((line) => {
+          if (parsedAccountId && line.accountId !== parsedAccountId) return false;
+          if (hasCategory && line.account.category !== category) return false;
           return true;
         })
-        .map(line => ({
+        .map((line) => ({
           id: `${entry.id}-${line.id}`,
           date: entry.date,
           description: line.description || entry.description,
           amount: line.debitAmount > 0 ? line.debitAmount : line.creditAmount,
           reference: line.reference || entry.reference,
-          transactionType: line.debitAmount > 0 ? 'DEBIT' : 'CREDIT',
+          transactionType: line.debitAmount > 0 ? "DEBIT" : "CREDIT",
           category: line.account.category,
           accountName: line.account.accountName,
           accountCode: line.account.code,
           accountId: line.account.id,
-          mode: 'JOURNAL_ENTRY',
-          fromCustomer: '',
-          toVendor: '',
-          fromPartyType: 'SYSTEM',
-          toPartyType: 'SYSTEM',
+          mode: "JOURNAL_ENTRY",
+          fromCustomer: "",
+          toVendor: "",
+          fromPartyType: "SYSTEM",
+          toPartyType: "SYSTEM",
           journalEntryNumber: entry.entryNumber,
           debitAmount: line.debitAmount,
-          creditAmount: line.creditAmount
+          creditAmount: line.creditAmount,
         }))
     );
 
-    return NextResponse.json({
-      success: true,
-      payments: transformedEntries,
-      total: totalCount,
-    });
-  } catch (error) {
-    console.error("Error fetching account book entries:", error);
-    return NextResponse.json(
-      { success: false, error: "Failed to fetch account book entries" },
-      { status: 500 }
-    );
+    return ok({ success: true, payments, total });
   }
-}
+);

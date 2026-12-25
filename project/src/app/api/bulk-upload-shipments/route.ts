@@ -1,674 +1,328 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import { Country } from "country-state-city";
 import { parseWorkbook, getFirstWorksheet, sheetToMatrix } from "@/lib/excel";
 import { prisma } from "@/lib/prisma";
-import { 
-  generateInvoiceNumber, 
-  generateVendorInvoiceNumber, 
-  addCustomerTransaction, 
-  addVendorTransaction, 
-  createJournalEntryForTransaction,
-} from "@/lib/server/ledger";
-import { getCountryNameFromCode } from "@/lib/utils";
-import { Country } from "country-state-city";
-import { requirePermission } from "@/lib/auth/requirePermission";
-import { orgData, orgWhere } from "@/lib/tenant/prismaScope";
-import { checkShipmentLimit } from "@/lib/billing/usage";
+import { createHandler, ok } from "@/lib/api/handler";
+import { orgData, orgWhere } from "@/lib/core/tenant";
+import {
+  buildShipmentDebitTransactionLineDescription,
+  getColumnIndex,
+  parseAmount,
+  parseFlexibleDate,
+} from "@/lib/core/format";
+import { generateInvoiceNumber } from "@/lib/server/ledger";
+import {
+  assertShipmentQuota,
+  buildInitialTrackingHistory,
+  computeBalanceApplication,
+  createShipmentInvoicesAndLedger,
+} from "@/lib/shipments/shipmentService";
 
-export async function POST(req: NextRequest) {
-  try {
-    const auth = await requirePermission(req, "create_shipment");
-    if (auth.error) return auth.error;
-    const session = auth.session;
+const ALLOWED_EXCEL_TYPES = [
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+];
 
-    // Forward the caller's auth to internal invoice API calls so they share
-    // the same org-scoped session (server-side fetch does not carry cookies).
-    const incomingAuth = req.headers.get("authorization");
-    const incomingCookie = req.headers.get("cookie");
-    const forwardHeaders: Record<string, string> = {
-      "Content-Type": "application/json",
-    };
-    if (incomingAuth) forwardHeaders["authorization"] = incomingAuth;
-    if (incomingCookie) forwardHeaders["cookie"] = incomingCookie;
+const REQUIRED_COLUMNS = [
+  "date", "tracking", "sender", "receiver", "country", "vendor", "serviceMode", "price",
+] as const;
 
+export const POST = createHandler(
+  { permission: "create_shipment", errorMessage: "Failed to process bulk upload" },
+  async ({ req, session }) => {
     const formData = await req.formData();
-    const file = formData.get("file") as File;
+    const file = formData.get("file") as File | null;
 
     if (!file) {
+      return NextResponse.json({ success: false, message: "File is required" }, { status: 400 });
+    }
+    if (!ALLOWED_EXCEL_TYPES.includes(file.type)) {
       return NextResponse.json(
-        { success: false, message: "File is required" },
+        { success: false, message: "Invalid file type. Please upload an Excel file." },
         { status: 400 }
       );
     }
 
-    const allowedTypes = [
-      "application/vnd.ms-excel",
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    ];
-
-    if (!allowedTypes.includes(file.type)) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: "Invalid file type. Please upload an Excel file.",
-        },
-        { status: 400 }
-      );
-    }
-
-    const arrayBuffer = await file.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-    const workbook = await parseWorkbook(buffer);
+    const workbook = await parseWorkbook(Buffer.from(await file.arrayBuffer()));
     const sheet = getFirstWorksheet(workbook);
-    const raw: any[][] = sheet ? sheetToMatrix(sheet) : [];
+    const raw: unknown[][] = sheet ? sheetToMatrix(sheet) : [];
+    const headers = (raw[0] || []).map((c) => String(c ?? ""));
 
-    // Find header row
-    let headerRowIndex = 0;
-    const headerRow = raw[0] || [];
-    
-    // Map column names to indices
-    const getColumnIndex = (header: string, alternatives: string[] = []) => {
-      const searchTerms = [header, ...alternatives].map(h => h.toLowerCase().trim());
-      for (let i = 0; i < headerRow.length; i++) {
-        const cellValue = String(headerRow[i] || "").toLowerCase().trim();
-        if (searchTerms.some(term => cellValue === term || cellValue.includes(term))) {
-          return i;
-        }
-      }
-      return -1;
+    const col = {
+      date: getColumnIndex(headers, "date", ["shipment date"]),
+      reference: getColumnIndex(headers, "reference", ["ref", "reference number", "referencenumber"]),
+      tracking: getColumnIndex(headers, "tracking", ["tracking id", "trackingid"]),
+      sender: getColumnIndex(headers, "sender", ["sender name", "sendername"]),
+      receiver: getColumnIndex(headers, "receiver", ["recipient", "receiver name", "receivername"]),
+      country: getColumnIndex(headers, "country", ["destination", "dest"]),
+      shippingMode: getColumnIndex(headers, "shipping mode", ["shippingmode", "mode"]),
+      type: getColumnIndex(headers, "type", ["packaging", "doc type", "doctype"]),
+      vendor: getColumnIndex(headers, "vendor", ["vendor name", "vendorname"]),
+      serviceMode: getColumnIndex(headers, "service mode", ["servicemode", "service"]),
+      status: getColumnIndex(headers, "status", ["delivery status", "deliverystatus"]),
+      pcs: getColumnIndex(headers, "pcs", ["pieces", "amount", "qty", "quantity"]),
+      description: getColumnIndex(headers, "description", ["desc", "package description", "packagedescription"]),
+      weight: getColumnIndex(headers, "weigl", ["weight", "weigh"]),
+      vendorWeight: getColumnIndex(headers, "vendor weigl", ["vendor weight", "vendorweight"]),
+      price: getColumnIndex(headers, "price", ["total", "total price", "totalprice"]),
+      cos: getColumnIndex(headers, "cos", ["cost of service", "costofservice", "cost"]),
     };
 
-    const columnIndices = {
-      date: getColumnIndex("date", ["shipment date", "date"]),
-      reference: getColumnIndex("reference", ["ref", "reference number", "referencenumber", "reference_number"]),
-      tracking: getColumnIndex("tracking", ["tracking id", "trackingid", "tracking_id"]),
-      sender: getColumnIndex("sender", ["sender name", "sendername", "sender_name"]),
-      receiver: getColumnIndex("receiver", ["recipient", "receiver name", "receivername", "receiver_name"]),
-      country: getColumnIndex("country", ["destination", "dest"]),
-      shippingMode: getColumnIndex("shipping mode", ["shippingmode", "shipping_mode", "mode"]),
-      type: getColumnIndex("type", ["packaging", "doc type", "doctype", "doc_type"]),
-      vendor: getColumnIndex("vendor", ["vendor name", "vendorname", "vendor_name"]),
-      serviceMode: getColumnIndex("service mode", ["servicemode", "service_mode", "service"]),
-      status: getColumnIndex("status", ["delivery status", "deliverystatus", "delivery_status"]),
-      pcs: getColumnIndex("pcs", ["pieces", "amount", "qty", "quantity"]),
-      description: getColumnIndex("description", ["desc", "package description", "packagedescription"]),
-      weight: getColumnIndex("weigl", ["weight", "weigh"]),
-      vendorWeight: getColumnIndex("vendor weigl", ["vendor weight", "vendorweight", "vendor_weight"]),
-      price: getColumnIndex("price", ["total", "total price", "totalprice"]),
-      cos: getColumnIndex("cos", ["cost of service", "costofservice", "cost_of_service", "cost"]),
-    };
-
-    // Validate required columns
-    const requiredColumns = ["date", "tracking", "sender", "receiver", "country", "vendor", "serviceMode", "price"];
-    const missingColumns = requiredColumns.filter(col => columnIndices[col as keyof typeof columnIndices] === -1);
-    
-    if (missingColumns.length > 0) {
+    const missing = REQUIRED_COLUMNS.filter((k) => col[k] === -1);
+    if (missing.length > 0) {
       return NextResponse.json(
-        {
-          success: false,
-          message: `Missing required columns: ${missingColumns.join(", ")}`,
-        },
+        { success: false, message: `Missing required columns: ${missing.join(", ")}` },
         { status: 400 }
       );
     }
 
-    // Parse data rows
-    const shipmentsData: any[] = [];
-    const errors: string[] = [];
     const allCountries = Country.getAllCountries();
+    const countryByLower = new Map(allCountries.map((c) => [c.name.toLowerCase(), c.isoCode]));
+    const shipmentsData: Array<{
+      trackingId: string; referenceNumber: string; senderName: string; receiverName: string;
+      countryCode: string; shippingMode: string; type: string; vendorName: string;
+      serviceMode: string; status: string; pcs: number; description: string;
+      weight: number; vendorWeight: number; price: number; cos: number; shipmentDate: Date;
+    }> = [];
+    const parseErrors: string[] = [];
 
     for (let i = 1; i < raw.length; i++) {
       const row = raw[i];
-      
-      // Skip empty rows
-      if (!row || row.every((cell: any) => cell === null || cell === undefined || cell === "")) {
-        continue;
-      }
-
+      if (!row || row.every((c) => c === null || c === undefined || c === "")) continue;
       try {
-        // Extract data from row
-        const dateValue = row[columnIndices.date];
-        const referenceNumber = columnIndices.reference !== -1 
-          ? String(row[columnIndices.reference] || "").trim() 
-          : "";
-        const trackingId = String(row[columnIndices.tracking] || "").trim();
-        const senderName = String(row[columnIndices.sender] || "").trim();
-        const receiverName = String(row[columnIndices.receiver] || "").trim();
-        const countryName = String(row[columnIndices.country] || "").trim();
-        const shippingMode = String(row[columnIndices.shippingMode] || "Courier").trim();
-        const type = String(row[columnIndices.type] || "Document").trim();
-        const vendorName = String(row[columnIndices.vendor] || "").trim();
-        const serviceMode = String(row[columnIndices.serviceMode] || "").trim();
-        const status = String(row[columnIndices.status] || "Pending").trim();
-        const pcs = parseFloat(row[columnIndices.pcs] || "1") || 1;
-        const description = String(row[columnIndices.description] || "").trim();
-        const weight = parseFloat(row[columnIndices.weight] || "0") || 0;
-        const vendorWeight = parseFloat(row[columnIndices.vendorWeight] || String(weight)) || weight;
-        const price = parseFloat(String(row[columnIndices.price] || "0").replace(/,/g, "")) || 0;
-        const cos = parseFloat(String(row[columnIndices.cos] || "0").replace(/,/g, "")) || 0;
+        const cell = (idx: number, fallback = "") => (idx !== -1 ? String(row[idx] ?? fallback).trim() : fallback);
+        const trackingId = cell(col.tracking);
+        const senderName = cell(col.sender);
+        const receiverName = cell(col.receiver);
+        const countryName = cell(col.country);
+        const vendorName = cell(col.vendor);
+        const serviceMode = cell(col.serviceMode);
 
-        // Validate required fields
         if (!trackingId || !senderName || !receiverName || !countryName || !vendorName || !serviceMode) {
-          errors.push(`Row ${i + 1}: Missing required fields`);
+          parseErrors.push(`Row ${i + 1}: Missing required fields`);
           continue;
         }
 
-        // Convert country name to country code
-        let countryCode = countryName;
-        const countryMatch = allCountries.find(
-          c => c.name.toLowerCase() === countryName.toLowerCase()
-        );
-        if (countryMatch) {
-          countryCode = countryMatch.isoCode;
-        }
-
-        // Parse date
-        let shipmentDate: Date;
-        if (dateValue instanceof Date) {
-          shipmentDate = dateValue;
-        } else if (typeof dateValue === 'number') {
-          // Excel date serial number (days since 1900-01-01)
-          const excelEpoch = new Date(1899, 11, 30); // Excel epoch is Dec 30, 1899
-          shipmentDate = new Date(excelEpoch.getTime() + dateValue * 24 * 60 * 60 * 1000);
-        } else {
-          // Try parsing as string date
-          const dateStr = String(dateValue).trim();
-          shipmentDate = new Date(dateStr);
-        }
-
-        if (isNaN(shipmentDate.getTime())) {
-          errors.push(`Row ${i + 1}: Invalid date format - ${dateValue}`);
+        const shipmentDate = parseFlexibleDate(row[col.date]);
+        if (!shipmentDate) {
+          parseErrors.push(`Row ${i + 1}: Invalid date format - ${row[col.date]}`);
           continue;
         }
 
+        const weight = parseFloat(cell(col.weight, "0")) || 0;
+        const vendorWeight = parseFloat(cell(col.vendorWeight, String(weight))) || weight;
         shipmentsData.push({
           trackingId,
-          referenceNumber,
+          referenceNumber: cell(col.reference),
           senderName,
           receiverName,
-          countryCode,
-          countryName,
-          shippingMode,
-          type,
+          countryCode: countryByLower.get(countryName.toLowerCase()) ?? countryName,
+          shippingMode: cell(col.shippingMode, "Courier") || "Courier",
+          type: cell(col.type, "Document") || "Document",
           vendorName,
           serviceMode,
-          status,
-          pcs,
-          description,
+          status: cell(col.status, "Pending") || "Pending",
+          pcs: parseFloat(cell(col.pcs, "1")) || 1,
+          description: cell(col.description),
           weight,
           vendorWeight,
-          price,
-          cos,
+          price: parseAmount(row[col.price]) ?? 0,
+          cos: parseAmount(row[col.cos]) ?? 0,
           shipmentDate,
         });
-      } catch (error: any) {
-        errors.push(`Row ${i + 1}: ${error.message || "Error parsing row"}`);
+      } catch (err: any) {
+        parseErrors.push(`Row ${i + 1}: ${err?.message || "Error parsing row"}`);
       }
     }
 
     if (shipmentsData.length === 0) {
       return NextResponse.json(
-        {
-          success: false,
-          message: "No valid shipment data found in Excel file.",
-          errors,
-        },
+        { success: false, message: "No valid shipment data found in Excel file.", errors: parseErrors },
         { status: 400 }
       );
     }
 
-    // Plan limit / billing gate. Block the whole upload if the org is over
-    // quota / trial-expired / past due, or if this batch would exceed the
-    // remaining monthly allowance.
-    const limit = await checkShipmentLimit(session.organizationId);
-    if (!limit.allowed) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "limit_exceeded",
-          reason: limit.reason,
-          message: limit.message,
-          limit: limit.limit,
-          used: limit.used,
-          planCode: limit.planCode,
-        },
-        { status: 402 }
-      );
-    }
-    if (limit.limit > 0) {
-      const remaining = Math.max(0, limit.limit - limit.used);
-      if (shipmentsData.length > remaining) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: "limit_exceeded",
-            reason: "limit_reached",
-            message: `This file has ${shipmentsData.length} shipments but your plan only allows ${remaining} more this month (limit ${limit.limit}). Upgrade your plan or upload fewer rows.`,
-            limit: limit.limit,
-            used: limit.used,
-            planCode: limit.planCode,
-          },
-          { status: 402 }
-        );
-      }
-    }
+    const quotaError = await assertShipmentQuota(session, { batchSize: shipmentsData.length });
+    if (quotaError) return quotaError;
 
-    // Fetch all existing customers, recipients, and vendors once for efficient lookup
-    const allCustomers = await prisma.customers.findMany({
-      where: orgWhere(session),
-      select: { id: true, CompanyName: true, currentBalance: true }
-    });
-    const allRecipients = await prisma.recipients.findMany({
-      where: orgWhere(session),
-      select: { id: true, CompanyName: true }
-    });
-    const allVendors = await prisma.vendors.findMany({
-      where: orgWhere(session),
-      select: { id: true, CompanyName: true, currentBalance: true }
-    });
+    const [allCustomers, allRecipients, allVendors] = await Promise.all([
+      prisma.customers.findMany({ where: orgWhere(session), select: { id: true, CompanyName: true, currentBalance: true } }),
+      prisma.recipients.findMany({ where: orgWhere(session), select: { id: true, CompanyName: true } }),
+      prisma.vendors.findMany({ where: orgWhere(session), select: { id: true, CompanyName: true, currentBalance: true } }),
+    ]);
 
-    // Create lookup maps for O(1) access
-    const customerMap = new Map<string, typeof allCustomers[0]>();
-    const recipientMap = new Map<string, typeof allRecipients[0]>();
-    const vendorMap = new Map<string, typeof allVendors[0]>();
+    const customerMap = new Map(allCustomers.map((c) => [c.CompanyName.trim().toLowerCase(), c]));
+    const recipientMap = new Map(allRecipients.map((r) => [r.CompanyName.trim().toLowerCase(), r]));
+    const vendorMap = new Map(allVendors.map((v) => [v.CompanyName.trim().toLowerCase(), v]));
 
-    // Build case-insensitive lookup maps
-    allCustomers.forEach(c => {
-      const key = c.CompanyName.trim().toLowerCase();
-      if (!customerMap.has(key)) {
-        customerMap.set(key, c);
-      }
-    });
-    allRecipients.forEach(r => {
-      const key = r.CompanyName.trim().toLowerCase();
-      if (!recipientMap.has(key)) {
-        recipientMap.set(key, r);
-      }
-    });
-    allVendors.forEach(v => {
-      const key = v.CompanyName.trim().toLowerCase();
-      if (!vendorMap.has(key)) {
-        vendorMap.set(key, v);
-      }
-    });
+    const results = { success: 0, failed: 0, skipped: 0, errors: [] as string[] };
 
-    // Process shipments
-    const results = {
-      success: 0,
-      failed: 0,
-      skipped: 0,
-      errors: [] as string[],
-    };
-
-    for (const shipmentData of shipmentsData) {
+    for (const s of shipmentsData) {
       try {
-        // Check if tracking ID already exists
-        const existingShipment = await prisma.shipment.findFirst({
-          where: orgWhere(session, { trackingId: shipmentData.trackingId })
+        const dup = await prisma.shipment.findFirst({
+          where: orgWhere(session, { trackingId: s.trackingId }),
+          select: { id: true },
         });
-
-        if (existingShipment) {
+        if (dup) {
           results.skipped++;
-          results.errors.push(`Tracking ID ${shipmentData.trackingId} already exists`);
+          results.errors.push(`Tracking ID ${s.trackingId} already exists`);
           continue;
         }
 
-        // Find or create customer (case-insensitive, trimmed comparison)
-        const normalizedSenderName = shipmentData.senderName.trim();
-        const customerKey = normalizedSenderName.toLowerCase();
-        let customer = customerMap.get(customerKey);
-
+        const custKey = s.senderName.toLowerCase();
+        let customer = customerMap.get(custKey);
         if (!customer) {
-          // Get next customer ID
-          const maxCustomer = await prisma.customers.findFirst({
-            orderBy: { id: 'desc' }
+          const maxCust = await prisma.customers.findFirst({ orderBy: { id: "desc" }, select: { id: true } });
+          const baseData = orgData(session, {
+            CompanyName: s.senderName, PersonName: s.senderName,
+            Email: "", Phone: "", DocumentType: "", DocumentNumber: "",
+            Country: "Pakistan", State: "", City: "", Zip: "", Address: "",
+            ActiveStatus: "Active", FilePath: "", currentBalance: 0,
           });
-          const nextCustomerId = maxCustomer ? maxCustomer.id + 1 : 1000;
-
           try {
             customer = await prisma.customers.create({
-              data: orgData(session, {
-                id: nextCustomerId,
-                CompanyName: normalizedSenderName,
-                PersonName: normalizedSenderName,
-                Email: "",
-                Phone: "",
-                DocumentType: "",
-                DocumentNumber: "",
-                Country: "Pakistan",
-                State: "",
-                City: "",
-                Zip: "",
-                Address: "",
-                ActiveStatus: "Active",
-                FilePath: "",
-                currentBalance: 0,
-              })
+              data: { id: maxCust ? maxCust.id + 1 : 1000, ...baseData },
+              select: { id: true, CompanyName: true, currentBalance: true },
             });
-          } catch (error: any) {
-            // If ID conflict, try with auto-increment
-            if (error.code === 'P2002') {
-              customer = await prisma.customers.create({
-                data: orgData(session, {
-                  CompanyName: normalizedSenderName,
-                  PersonName: normalizedSenderName,
-                  Email: "",
-                  Phone: "",
-                  DocumentType: "",
-                  DocumentNumber: "",
-                  Country: "Pakistan",
-                  State: "",
-                  City: "",
-                  Zip: "",
-                  Address: "",
-                  ActiveStatus: "Active",
-                  FilePath: "",
-                  currentBalance: 0,
-                })
-              });
-            } else {
-              throw error;
-            }
+          } catch (err: any) {
+            if (err?.code !== "P2002") throw err;
+            customer = await prisma.customers.create({
+              data: baseData,
+              select: { id: true, CompanyName: true, currentBalance: true },
+            });
           }
-          // Add to map for future lookups
-          customerMap.set(customerKey, customer);
+          customerMap.set(custKey, customer);
         }
 
-        // Find or create recipient (case-insensitive, trimmed comparison)
-        const normalizedReceiverName = shipmentData.receiverName.trim();
-        const recipientKey = normalizedReceiverName.toLowerCase();
-        let recipient = recipientMap.get(recipientKey);
-
-        if (!recipient) {
-          recipient = await prisma.recipients.create({
+        const recKey = s.receiverName.toLowerCase();
+        if (!recipientMap.has(recKey)) {
+          const recipient = await prisma.recipients.create({
             data: orgData(session, {
-              CompanyName: normalizedReceiverName,
-              PersonName: normalizedReceiverName,
-              Email: "",
-              Phone: "",
-              Country: shipmentData.countryCode,
-              State: "",
-              City: "",
-              Zip: "",
-              Address: "",
-            })
+              CompanyName: s.receiverName, PersonName: s.receiverName,
+              Email: "", Phone: "", Country: s.countryCode, State: "", City: "", Zip: "", Address: "",
+            }),
+            select: { id: true, CompanyName: true },
           });
-          // Add to map for future lookups
-          recipientMap.set(recipientKey, recipient);
+          recipientMap.set(recKey, recipient);
         }
 
-        // Find or create vendor (case-insensitive, trimmed comparison)
-        const normalizedVendorName = shipmentData.vendorName.trim();
-        const vendorKey = normalizedVendorName.toLowerCase();
-        let vendor = vendorMap.get(vendorKey);
-
+        const vendKey = s.vendorName.toLowerCase();
+        let vendor = vendorMap.get(vendKey);
         if (!vendor) {
           vendor = await prisma.vendors.create({
             data: orgData(session, {
-              CompanyName: normalizedVendorName,
-              PersonName: normalizedVendorName,
-              Email: "",
-              Phone: "",
-              Country: "Pakistan",
-              State: "",
-              City: "",
-              Zip: "",
-              Address: "",
+              CompanyName: s.vendorName, PersonName: s.vendorName,
+              Email: "", Phone: "", Country: "Pakistan", State: "", City: "", Zip: "", Address: "",
               currentBalance: 0,
-            })
+            }),
+            select: { id: true, CompanyName: true, currentBalance: true },
           });
-          // Add to map for future lookups
-          vendorMap.set(vendorKey, vendor);
+          vendorMap.set(vendKey, vendor);
         }
 
-        // Generate invoice number (atomic, per-org)
         const invoiceNumber = await generateInvoiceNumber(prisma, session.organizationId);
-        const vendorInvoiceNumber = generateVendorInvoiceNumber(invoiceNumber);
-
-        // Calculate pricing
-        const originalPrice = shipmentData.price;
-        const customerTotalCost = Math.round(originalPrice);
-        const vendorTotalCost = shipmentData.cos > 0 ? Math.round(shipmentData.cos) : Math.round(originalPrice * 0.8); // Default 80% if no CoS
-
-        // Create packages array structure
+        const customerTotalCost = Math.round(s.price);
+        const vendorTotalCost = s.cos > 0 ? Math.round(s.cos) : Math.round(s.price * 0.8);
         const packagesArray = [{
-          id: "1",
-          amount: shipmentData.pcs,
-          packageDescription: shipmentData.description || "Shipping Service",
-          weight: shipmentData.weight,
-          length: 0,
-          width: 0,
-          height: 0,
-          weightVol: shipmentData.weight,
-          fixedCharge: 0,
-          decValue: 0,
-          vendorWeight: shipmentData.vendorWeight || shipmentData.weight,
-          remarks: ""
+          id: "1", amount: s.pcs, packageDescription: s.description || "Shipping Service",
+          weight: s.weight, length: 0, width: 0, height: 0, weightVol: s.weight,
+          fixedCharge: 0, decValue: 0, vendorWeight: s.vendorWeight || s.weight, remarks: "",
         }];
+        const packageTotalsObj = { amount: s.pcs, weight: s.weight, weightVol: s.weight, fixedCharge: 0, decValue: 0 };
 
-        // Create packageTotals object
-        const packageTotalsObj = {
-          amount: shipmentData.pcs,
-          weight: shipmentData.weight,
-          weightVol: shipmentData.weight,
-          fixedCharge: 0,
-          decValue: 0
-        };
-
-        // Process shipment, invoices, transactions, and journal entries atomically
         await prisma.$transaction(
           async (tx) => {
-            // Create shipment
             const shipment = await tx.shipment.create({
               data: orgData(session, {
-                trackingId: shipmentData.trackingId,
+                trackingId: s.trackingId,
                 invoiceNumber,
-                referenceNumber: shipmentData.referenceNumber || "",
-                shipmentDate: shipmentData.shipmentDate,
+                referenceNumber: s.referenceNumber || "",
+                shipmentDate: s.shipmentDate,
                 agency: "PSS",
                 office: "LHE",
-                senderName: normalizedSenderName,
-                senderAddress: normalizedSenderName,
-                recipientName: normalizedReceiverName,
-                recipientAddress: normalizedReceiverName,
-                destination: shipmentData.countryCode,
-                deliveryStatus: shipmentData.status,
-                shippingMode: shipmentData.shippingMode,
-                packaging: shipmentData.type,
-                vendor: normalizedVendorName,
-                serviceMode: shipmentData.serviceMode,
-                amount: shipmentData.pcs,
-                packageDescription: shipmentData.description,
-                weight: shipmentData.weight,
-                weightVol: shipmentData.weight,
-                price: originalPrice,
-                cos: shipmentData.cos || 0,
+                senderName: s.senderName,
+                senderAddress: s.senderName,
+                recipientName: s.receiverName,
+                recipientAddress: s.receiverName,
+                destination: s.countryCode,
+                deliveryStatus: s.status,
+                shippingMode: s.shippingMode,
+                packaging: s.type,
+                vendor: s.vendorName,
+                serviceMode: s.serviceMode,
+                amount: s.pcs,
+                packageDescription: s.description,
+                weight: s.weight,
+                weightVol: s.weight,
+                price: s.price,
+                cos: s.cos || 0,
                 totalCost: customerTotalCost,
-                subtotal: originalPrice,
+                subtotal: s.price,
                 invoiceStatus: "Unpaid",
-                totalPackages: shipmentData.pcs,
-                totalWeight: shipmentData.weight,
-                totalWeightVol: shipmentData.weight,
-                manualRate: shipmentData.cos > 0,
+                totalPackages: s.pcs,
+                totalWeight: s.weight,
+                totalWeightVol: s.weight,
+                manualRate: s.cos > 0,
                 packages: JSON.stringify(packagesArray),
                 packageTotals: JSON.stringify(packageTotalsObj),
-              })
-            });
-
-            // Auto-add initial tracking status
-            const shipmentDateTime = shipment.shipmentDate ? new Date(shipment.shipmentDate) : new Date(shipment.createdAt);
-            const bookingDateTime = new Date(shipmentDateTime.getTime() - 2.5 * 60 * 60 * 1000);
-            const initialTrackingHistory = [
-              { status: "Booked", timestamp: bookingDateTime.toISOString(), location: "Lahore, Pakistan" },
-              { status: "Picked Up", timestamp: shipmentDateTime.toISOString(), location: "Lahore, Pakistan" },
-            ];
-            await tx.shipment.update({
-              where: { id: shipment.id },
-              data: {
-                trackingStatusHistory: initialTrackingHistory as unknown as object,
+                trackingStatusHistory: buildInitialTrackingHistory(s.shipmentDate) as unknown as object,
                 trackingStatus: "Picked Up",
-              } as Record<string, unknown>,
+              }) as any,
             });
 
-            // Fetch fresh customer and vendor balances inside transaction
             const [freshCust, freshVend] = await Promise.all([
               tx.customers.findUnique({ where: { id: customer.id }, select: { currentBalance: true } }),
               tx.vendors.findUnique({ where: { id: vendor.id }, select: { currentBalance: true } }),
             ]);
-            const customerBalance = Number(freshCust?.currentBalance ?? customer.currentBalance) || 0;
-            const vendorBalance = Number(freshVend?.currentBalance ?? vendor.currentBalance) || 0;
+            const custApp = computeBalanceApplication(
+              "customer",
+              Number(freshCust?.currentBalance ?? customer.currentBalance) || 0,
+              customerTotalCost
+            );
+            const vendApp = computeBalanceApplication(
+              "vendor",
+              Number(freshVend?.currentBalance ?? vendor.currentBalance) || 0,
+              vendorTotalCost
+            );
 
-            // Calculate invoice status
-            let customerRemainingAmount = customerTotalCost;
-            let customerAppliedBalance = 0;
-            let customerInvoiceStatus = "Unpaid";
-
-            if (customerBalance > 0) {
-              customerRemainingAmount = Math.max(0, customerTotalCost - customerBalance);
-              customerAppliedBalance = Math.min(customerBalance, customerTotalCost);
-              if (customerRemainingAmount === 0 && customerTotalCost > 0) {
-                customerInvoiceStatus = "Paid";
-              } else if (customerAppliedBalance > 0) {
-                customerInvoiceStatus = "Partial";
-              }
-            }
-
-            let vendorRemainingAmount = vendorTotalCost;
-            let vendorAppliedBalance = 0;
-            let vendorInvoiceStatus = "Unpaid";
-
-            if (vendorBalance < 0) {
-              vendorAppliedBalance = Math.min(Math.abs(vendorBalance), vendorTotalCost);
-              vendorRemainingAmount = Math.max(0, vendorTotalCost - vendorAppliedBalance);
-              if (vendorRemainingAmount === 0 && vendorTotalCost > 0) {
-                vendorInvoiceStatus = "Paid";
-              } else if (vendorAppliedBalance > 0) {
-                vendorInvoiceStatus = "Partial";
-              }
-            }
-
-            // Create customer invoice
-            await tx.invoice.create({
-              data: orgData(session, {
-                invoiceNumber,
-                invoiceDate: shipmentData.shipmentDate,
-                trackingNumber: shipmentData.trackingId,
-                destination: shipmentData.countryCode,
-                weight: shipmentData.weight,
-                profile: "Customer",
-                fscCharges: 0,
-                discount: 0,
-                lineItems: [{ description: shipmentData.description || "Shipping Service", value: Math.round(originalPrice) }],
-                customerId: customer.id,
-                vendorId: null,
-                shipmentId: shipment.id,
-                disclaimer: "Thank you for your business",
-                totalAmount: customerTotalCost,
-                currency: "PKR",
-                status: customerInvoiceStatus
-              })
+            await createShipmentInvoicesAndLedger(tx, session, {
+              shipmentId: shipment.id,
+              invoiceNumber,
+              invoiceDate: s.shipmentDate,
+              trackingId: s.trackingId,
+              destination: s.countryCode,
+              weight: s.weight,
+              customerId: customer.id,
+              vendorId: vendor.id,
+              customerTotalCost,
+              vendorTotalCost,
+              customerInvoiceStatus: custApp.invoiceStatus,
+              vendorInvoiceStatus: vendApp.invoiceStatus,
+              customerLineItems: [{ description: s.description || "Shipping Service", value: Math.round(s.price) }],
+              vendorLineItems: [{ description: "Vendor Service", value: vendorTotalCost }],
+              fscCharges: 0,
+              discount: 0,
+              vendorDiscount: 0,
+              vendorDisclaimer: "Vendor invoice",
+              debitDescription: buildShipmentDebitTransactionLineDescription(
+                s.trackingId, s.countryCode, s.type, s.weight
+              ),
             });
-
-            // Create vendor invoice
-            await tx.invoice.create({
-              data: orgData(session, {
-                invoiceNumber: vendorInvoiceNumber,
-                invoiceDate: shipmentData.shipmentDate,
-                trackingNumber: shipmentData.trackingId,
-                destination: shipmentData.countryCode,
-                weight: shipmentData.weight,
-                profile: "Vendor",
-                fscCharges: 0,
-                discount: 0,
-                lineItems: [{ description: "Vendor Service", value: Math.round(vendorTotalCost) }],
-                customerId: null,
-                vendorId: vendor.id,
-                shipmentId: shipment.id,
-                disclaimer: "Vendor invoice",
-                totalAmount: vendorTotalCost,
-                currency: "PKR",
-                status: vendorInvoiceStatus
-              })
-            });
-
-            // Record full invoice DEBITs in party ledgers and general ledger
-            if (customerTotalCost > 0) {
-              await addCustomerTransaction(
-                tx,
-                customer.id,
-                'DEBIT',
-                customerTotalCost,
-                `Tracking: ${shipmentData.trackingId} | Country: ${shipmentData.countryCode} | Type: ${shipmentData.type} | Weight: ${shipmentData.weight}Kg`,
-                invoiceNumber,
-                invoiceNumber,
-                shipmentData.shipmentDate,
-                session.organizationId
-              );
-              await createJournalEntryForTransaction(
-                tx,
-                'CUSTOMER_DEBIT',
-                customerTotalCost,
-                `Customer invoice for shipment ${shipmentData.trackingId}`,
-                invoiceNumber,
-                invoiceNumber,
-                shipmentData.shipmentDate,
-                session.organizationId
-              );
-            }
-
-            if (vendorTotalCost > 0) {
-              await addVendorTransaction(
-                tx,
-                vendor.id,
-                'DEBIT',
-                vendorTotalCost,
-                `Tracking: ${shipmentData.trackingId} | Country: ${shipmentData.countryCode} | Type: ${shipmentData.type} | Weight: ${shipmentData.weight}Kg`,
-                vendorInvoiceNumber,
-                vendorInvoiceNumber,
-                shipmentData.shipmentDate,
-                session.organizationId
-              );
-              await createJournalEntryForTransaction(
-                tx,
-                'VENDOR_DEBIT',
-                vendorTotalCost,
-                `Vendor invoice for shipment ${shipmentData.trackingId}`,
-                vendorInvoiceNumber,
-                vendorInvoiceNumber,
-                shipmentData.shipmentDate,
-                session.organizationId
-              );
-            }
           },
           { timeout: 30000 }
         );
 
         results.success++;
-      } catch (error: any) {
+      } catch (err: any) {
         results.failed++;
-        results.errors.push(`Tracking ${shipmentData.trackingId}: ${error.message || "Unknown error"}`);
-        console.error(`Error processing shipment ${shipmentData.trackingId}:`, error);
+        results.errors.push(`Tracking ${s.trackingId}: ${err?.message || "Unknown error"}`);
       }
     }
 
-    return NextResponse.json({
+    return ok({
       success: true,
       message: `Processed ${results.success} shipments successfully. ${results.failed} failed, ${results.skipped} skipped.`,
-      results: {
-        success: results.success,
-        failed: results.failed,
-        skipped: results.skipped,
-        errors: results.errors.slice(0, 50), // Limit errors to first 50
-      }
+      results: { ...results, errors: results.errors.slice(0, 50) },
     });
-  } catch (error: any) {
-    console.error("Bulk upload error:", error);
-    return NextResponse.json(
-      {
-        success: false,
-        message: "Failed to process bulk upload",
-        error: error.message,
-      },
-      { status: 500 }
-    );
   }
-}
+);

@@ -1,5 +1,4 @@
 import { useState, useEffect } from "react";
-import { debounce } from "lodash";
 
 export function useDebouncedValue<T>(value: T, delay = 300): T {
   const [debounced, setDebounced] = useState(value);
@@ -21,25 +20,32 @@ export function useDebouncedSearch(
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    const fetchData = debounce(async () => {
-      if (query.length < 2) return setResults([]);
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      if (query.length < 2) {
+        setResults([]);
+        return;
+      }
       setLoading(true);
       try {
-        const res = await fetch(`${fetchUrl}?q=${query}`);
+        const res = await fetch(`${fetchUrl}?q=${encodeURIComponent(query)}`, {
+          signal: controller.signal,
+        });
         const data = await res.json();
         setResults(data);
       } catch (err) {
-        console.error(err);
-        setResults([]);
+        if ((err as { name?: string })?.name !== "AbortError") {
+          console.error(err);
+          setResults([]);
+        }
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }, delay);
 
-    fetchData();
-
     return () => {
-      fetchData.cancel();
+      clearTimeout(timer);
+      controller.abort();
     };
   }, [query, fetchUrl, delay]);
 

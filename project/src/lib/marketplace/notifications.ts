@@ -1,24 +1,18 @@
 import { prisma } from "@/lib/prisma";
-import { escapeHtml, sendMarketplaceNotification } from "./store";
+import { escapeHtml } from "@/lib/core/format";
+import { absoluteUrl } from "@/lib/seo";
+import { sendMarketplaceNotification } from "./store";
 import { matchProvidersForInquiry } from "./matching";
 import type { PublicVendor } from "./types";
-import { absoluteUrl } from "@/lib/seo";
 
-/**
- * Sends a text message via Meta WhatsApp Business Cloud API when
- * WHATSAPP_PHONE_NUMBER_ID and WHATSAPP_ACCESS_TOKEN are configured.
- */
-export async function sendWhatsAppBusinessMessage(
+async function sendWhatsAppBusinessMessage(
   toPhone: string | null | undefined,
   text: string
 ): Promise<boolean> {
   const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim();
   const accessToken = process.env.WHATSAPP_ACCESS_TOKEN?.trim();
   const cleanPhone = (toPhone || "").replace(/[^\d]/g, "");
-
-  if (!phoneId || !accessToken || !cleanPhone) {
-    return false;
-  }
+  if (!phoneId || !accessToken || !cleanPhone) return false;
 
   try {
     const res = await fetch(
@@ -45,7 +39,7 @@ export async function sendWhatsAppBusinessMessage(
 }
 
 /**
- * Centralized multi-channel dispatcher (In-App + Email + WhatsApp Business API)
+ * Multi-channel dispatcher (In-App + Email + WhatsApp Business API)
  * respecting each recipient's MarketplaceNotificationPreference.
  */
 export async function dispatchMarketplaceNotification(opts: {
@@ -66,7 +60,7 @@ export async function dispatchMarketplaceNotification(opts: {
     .findUnique({ where: { email: emailLower } })
     .catch(() => null);
 
-  const categoryAllowed =
+  const allowed =
     opts.category === "RFQ"
       ? (pref?.rfqUpdates ?? true)
       : opts.category === "QUOTE"
@@ -74,11 +68,9 @@ export async function dispatchMarketplaceNotification(opts: {
         : opts.category === "MESSAGE"
           ? (pref?.messageUpdates ?? true)
           : true;
-
-  if (!categoryAllowed) return;
+  if (!allowed) return;
 
   const tasks: Promise<unknown>[] = [];
-
   if (pref?.inAppEnabled ?? true) {
     tasks.push(
       prisma.marketplaceNotification
@@ -98,7 +90,6 @@ export async function dispatchMarketplaceNotification(opts: {
         .catch(() => null)
     );
   }
-
   if (pref?.emailEnabled ?? true) {
     tasks.push(
       sendMarketplaceNotification({
@@ -109,7 +100,6 @@ export async function dispatchMarketplaceNotification(opts: {
       })
     );
   }
-
   const targetPhone = pref?.whatsappNumber || opts.recipientPhone;
   if ((pref?.whatsappEnabled ?? true) && targetPhone) {
     tasks.push(
@@ -119,13 +109,11 @@ export async function dispatchMarketplaceNotification(opts: {
       )
     );
   }
-
   await Promise.all(tasks);
 }
 
 /**
- * Runs Intelligent RFQ Matching and sends In-App + Email + WhatsApp Business alerts
- * to the top matched & invited providers for an inquiry.
+ * Matches providers for an inquiry and dispatches multi-channel alerts to the top 5.
  */
 export async function notifyMatchedProvidersForInquiry(
   inquiry: {
@@ -151,20 +139,21 @@ export async function notifyMatchedProvidersForInquiry(
 
   const rfqUrl = absoluteUrl(`/marketplace?rfqId=${inquiry.id}`);
   await Promise.all(
-    matched.map((m) =>
-      dispatchMarketplaceNotification({
+    matched.map((m) => {
+      const subject = `${m.isInvited ? "Invited RFQ" : "Matched RFQ"} (${m.score}% Match): ${inquiry.referenceCode}`;
+      return dispatchMarketplaceNotification({
         recipientEmail: m.vendor.contactEmail,
         recipientPhone: m.vendor.contactPhone,
         inquiryId: inquiry.id,
         vendorId: m.vendor.id,
         category: "RFQ",
-        title: `${m.isInvited ? "Invited RFQ" : "Matched RFQ"} (${m.score}% Match): ${inquiry.referenceCode}`,
+        title: subject,
         body: `${inquiry.originCity}, ${inquiry.originCountry} → ${inquiry.destinationCity}, ${inquiry.destinationCountry} · ${inquiry.cargoType} (${inquiry.weightKg} kg)`,
-        emailSubject: `${m.isInvited ? "Invited RFQ" : "Matched RFQ"} (${m.score}% Match): ${inquiry.referenceCode}`,
+        emailSubject: subject,
         emailHtml: `<p>Hello <strong>${escapeHtml(m.vendor.companyName)}</strong>, inquiry <strong>${escapeHtml(inquiry.referenceCode)}</strong> (${escapeHtml(inquiry.originCity)}, ${escapeHtml(inquiry.originCountry)} → ${escapeHtml(inquiry.destinationCity)}, ${escapeHtml(inquiry.destinationCountry)}) is a <strong>${m.score}% match</strong> for your capabilities. <a href="${rfqUrl}">Submit Quotation</a>.</p>`,
         actionUrl: rfqUrl,
-      })
-    )
+      });
+    })
   );
   return matched;
 }

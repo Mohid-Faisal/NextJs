@@ -1,6 +1,6 @@
 import { MARKETPLACE_COUNTRIES, type PublicInquiry, type PublicVendor } from "./types";
 
-export type MatchedProviderResult = {
+type MatchedProviderResult = {
   vendor: PublicVendor;
   score: number;
   matchReasons: string[];
@@ -9,17 +9,17 @@ export type MatchedProviderResult = {
 
 function resolveRegionForCountry(countryName: string): string | null {
   const lower = countryName.trim().toLowerCase();
-  const found = MARKETPLACE_COUNTRIES.find(
-    (c) => c.name.toLowerCase() === lower || c.code.toLowerCase() === lower
+  return (
+    MARKETPLACE_COUNTRIES.find(
+      (c) => c.name.toLowerCase() === lower || c.code.toLowerCase() === lower
+    )?.region ?? null
   );
-  return found?.region ?? null;
 }
 
 /**
  * Intelligent RFQ Matching Engine:
- * Scores and ranks providers based on origin/destination coverage, shipping mode,
- * cargo category, capabilities, country of operation, verification,
- * historical performance, and customer preferences/invitations.
+ * Scores and ranks providers by shipping mode, lane/region coverage,
+ * verification, performance, cargo capability, preferences, and invitations.
  */
 export function matchProvidersForInquiry(
   inquiry: Pick<
@@ -42,114 +42,81 @@ export function matchProvidersForInquiry(
   const destRegion = resolveRegionForCountry(inquiry.destinationCountry);
   const cargoLower = inquiry.cargoType.trim().toLowerCase();
   const invitedSet = new Set(invitedEmails.map((e) => e.trim().toLowerCase()));
+  const wantsExpress = Boolean(
+    inquiry.preferredDeliveryTime && /express|1|2|3/i.test(inquiry.preferredDeliveryTime)
+  );
 
   const results: MatchedProviderResult[] = [];
 
   for (const vendor of vendors) {
     let score = 0;
     const reasons: string[] = [];
+    const add = (pts: number, reason?: string) => {
+      score += pts;
+      if (reason) reasons.push(reason);
+    };
+
     const isInvited = invitedSet.has(vendor.contactEmail.trim().toLowerCase());
+    if (isInvited) add(20, "Customer Invited");
+    if (vendor.serviceModes.includes(inquiry.serviceMode)) add(30, "Exact Shipping Mode");
 
-    if (isInvited) {
-      score += 20;
-      reasons.push("Customer Invited");
-    }
-
-    // 1. Shipping Mode match (30 pts)
-    if (vendor.serviceModes.includes(inquiry.serviceMode)) {
-      score += 30;
-      reasons.push("Exact Shipping Mode");
-    }
-
-    // 2. Origin & Destination / Operating Country Coverage (25 pts)
+    // Origin & Destination / Operating Country Coverage (25 pts)
     const opCountries = vendor.operatingCountries.map((c) => c.toLowerCase());
-    const vendorCountryLower = vendor.country.toLowerCase();
-    const coversOrigin =
-      vendorCountryLower === originLower || opCountries.includes(originLower);
-    const coversDest =
-      vendorCountryLower === destLower || opCountries.includes(destLower);
+    const vendorCountry = vendor.country.toLowerCase();
+    const coversOrigin = vendorCountry === originLower || opCountries.includes(originLower);
+    const coversDest = vendorCountry === destLower || opCountries.includes(destLower);
     const coversGlobal = vendor.regionsServed.includes("Global");
-    const coversOriginRegion =
-      coversGlobal || (originRegion ? vendor.regionsServed.includes(originRegion) : false);
-    const coversDestRegion =
-      coversGlobal || (destRegion ? vendor.regionsServed.includes(destRegion) : false);
+    const coversOriginRegion = coversGlobal || (originRegion ? vendor.regionsServed.includes(originRegion) : false);
+    const coversDestRegion = coversGlobal || (destRegion ? vendor.regionsServed.includes(destRegion) : false);
 
-    if (coversOrigin && coversDest) {
-      score += 25;
-      reasons.push("Direct Origin & Dest Coverage");
-    } else if (coversOrigin || coversDest) {
-      score += 16;
-      reasons.push(coversOrigin ? "Origin Hub Coverage" : "Destination Hub Coverage");
-    } else if (coversOriginRegion && coversDestRegion) {
-      score += 12;
-      reasons.push("Regional Corridor Match");
-    }
+    if (coversOrigin && coversDest) add(25, "Direct Origin & Dest Coverage");
+    else if (coversOrigin || coversDest) add(16, coversOrigin ? "Origin Hub Coverage" : "Destination Hub Coverage");
+    else if (coversOriginRegion && coversDestRegion) add(12, "Regional Corridor Match");
 
-    // 3. Verification Status (10 pts)
-    if (vendor.verified) {
-      score += 10;
-      reasons.push("Verified Partner");
-    }
+    if (vendor.verified) add(10, "Verified Partner");
 
-    // 4. Historical Performance: Rating, Completed Shipments, Response Rate (15 pts)
-    if (vendor.rating >= 4.7) {
-      score += 5;
-      reasons.push(`Top Rated (${vendor.rating.toFixed(1)}★)`);
-    } else if (vendor.rating >= 4.3) {
-      score += 3;
-    }
-    if (vendor.completedShipments >= 500) {
-      score += 5;
-    } else if (vendor.completedShipments >= 50) {
-      score += 3;
-    }
+    // Historical Performance (15 pts)
+    if (vendor.rating >= 4.7) add(5, `Top Rated (${vendor.rating.toFixed(1)}★)`);
+    else if (vendor.rating >= 4.3) add(3);
+
+    if (vendor.completedShipments >= 500) add(5);
+    else if (vendor.completedShipments >= 50) add(3);
+
     if (vendor.responseRatePct >= 90 && vendor.avgResponseHours <= 4) {
-      score += 5;
-      reasons.push(`Fast Response (~${vendor.avgResponseHours}h)`);
+      add(5, `Fast Response (~${vendor.avgResponseHours}h)`);
     }
 
-    // 5. Cargo Category & Capability Alignment (10 pts)
+    // Cargo Category & Capability Alignment (10 pts)
     const descLower = vendor.description.toLowerCase();
-    if (
+    const capabilityMatch =
       (cargoLower.includes("pharma") && descLower.includes("pharma")) ||
       (cargoLower.includes("ecommerce") && descLower.includes("ecommerce")) ||
       (cargoLower.includes("electronics") && descLower.includes("electronics")) ||
       (inquiry.customsRequired && descLower.includes("customs")) ||
-      (inquiry.insuranceRequired && descLower.includes("insur"))
-    ) {
-      score += 10;
-      reasons.push("Capability & Cargo Match");
-    } else if (inquiry.customsRequired && vendor.providerType === "CUSTOMS_BROKER") {
-      score += 10;
-      reasons.push("Customs Specialist");
+      (inquiry.insuranceRequired && descLower.includes("insur"));
+
+    if (capabilityMatch) add(10, "Capability & Cargo Match");
+    else if (inquiry.customsRequired && vendor.providerType === "CUSTOMS_BROKER") {
+      add(10, "Customs Specialist");
     }
 
-    // 6. Customer Preference Alignment (Price Tier / Delivery) (10 pts)
-    if (inquiry.preferredDeliveryTime && /express|1|2|3/i.test(inquiry.preferredDeliveryTime)) {
-      if (/1|2|3/.test(vendor.typicalDeliveryDays) || vendor.priceRangeTier === "PREMIUM") {
-        score += 5;
-        reasons.push("Express SLA Match");
-      }
+    // Customer Preference Alignment (10 pts)
+    if (wantsExpress && (/1|2|3/.test(vendor.typicalDeliveryDays) || vendor.priceRangeTier === "PREMIUM")) {
+      add(5, "Express SLA Match");
     }
-    if (vendor.isFeatured) {
-      score += 5;
-    }
+    if (vendor.isFeatured) add(5);
 
     const clampedScore = Math.min(100, Math.round(score));
     if (clampedScore >= 25 || isInvited) {
-      results.push({
-        vendor,
-        score: clampedScore,
-        matchReasons: reasons.slice(0, 4),
-        isInvited,
-      });
+      results.push({ vendor, score: clampedScore, matchReasons: reasons.slice(0, 4), isInvited });
     }
   }
 
-  return results.sort((a, b) => {
-    if (a.isInvited !== b.isInvited) return a.isInvited ? -1 : 1;
-    return b.score - a.score || b.vendor.rating - a.vendor.rating;
-  });
+  return results.sort((a, b) =>
+    a.isInvited !== b.isInvited
+      ? a.isInvited ? -1 : 1
+      : b.score - a.score || b.vendor.rating - a.vendor.rating
+  );
 }
 
 export function buildWhatsAppRfqUrl(

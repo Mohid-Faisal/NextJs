@@ -1,7 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { rateLimit, rateLimitResponse, getClientIp } from "@/lib/rateLimit";
+import { createHandler, fail, ok } from "@/lib/api/handler";
 import {
   computeReviewSummary,
   getLandingReviews,
@@ -29,23 +28,17 @@ const createReviewSchema = z.object({
 
 const MAX_STORED_REVIEWS = 50;
 
-export async function GET() {
-  const data = await getLandingReviews();
-  return NextResponse.json(data);
-}
+export const GET = createHandler({ auth: "none" }, async () => ok(await getLandingReviews()));
 
-export async function POST(req: NextRequest) {
-  try {
-    const ip = getClientIp(req);
-    const limit = rateLimit(`reviews:${ip}`, 5, 60 * 60 * 1000);
-    if (!limit.allowed) return rateLimitResponse(limit);
-
-    const body = await req.json();
-    const parsed = createReviewSchema.safeParse(body);
-    if (!parsed.success) {
-      const firstIssue = parsed.error.issues[0]?.message || "Invalid review data.";
-      return NextResponse.json({ error: firstIssue }, { status: 400 });
-    }
+export const POST = createHandler(
+  {
+    auth: "none",
+    rateLimit: { requests: 5, windowMs: 60 * 60 * 1000, key: "reviews" },
+    errorMessage: "Unable to submit review right now. Please try again.",
+  },
+  async ({ req }) => {
+    const parsed = createReviewSchema.safeParse(await req.json());
+    if (!parsed.success) return fail(parsed.error.issues[0]?.message || "Invalid review data.", 400);
 
     const input = parsed.data;
     const newReview: CustomerReview = {
@@ -62,33 +55,16 @@ export async function POST(req: NextRequest) {
       createdAt: new Date().toISOString(),
     };
 
-    const existingRow = await prisma.appSetting.findUnique({
-      where: { key: REVIEWS_SETTING_KEY },
-    });
-    const existingStored = parseStoredReviews(existingRow?.value);
-    const updatedStored = [newReview, ...existingStored].slice(0, MAX_STORED_REVIEWS);
+    const existingRow = await prisma.appSetting.findUnique({ where: { key: REVIEWS_SETTING_KEY } });
+    const updatedStored = [newReview, ...parseStoredReviews(existingRow?.value)].slice(0, MAX_STORED_REVIEWS);
 
     await prisma.appSetting.upsert({
       where: { key: REVIEWS_SETTING_KEY },
       update: { value: JSON.stringify(updatedStored) },
-      create: {
-        key: REVIEWS_SETTING_KEY,
-        value: JSON.stringify(updatedStored),
-      },
+      create: { key: REVIEWS_SETTING_KEY, value: JSON.stringify(updatedStored) },
     });
 
     const allReviews = [...updatedStored, ...SEED_REVIEWS];
-    return NextResponse.json({
-      success: true,
-      review: newReview,
-      reviews: allReviews,
-      summary: computeReviewSummary(allReviews),
-    });
-  } catch (error) {
-    console.error("Failed to save review:", error);
-    return NextResponse.json(
-      { error: "Unable to submit review right now. Please try again." },
-      { status: 500 }
-    );
+    return ok({ success: true, review: newReview, reviews: allReviews, summary: computeReviewSummary(allReviews) });
   }
-}
+);

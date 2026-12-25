@@ -1,44 +1,24 @@
 "use client";
 
 import Link from "next/link";
+import { Book, BookOpen, CreditCard, FileText } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { FileText, CreditCard, Book, BookOpen } from "lucide-react";
+import { PageHeader } from "@/components/dashboard";
+
+const MODULES = [
+  { href: "/dashboard/accounts/invoices", title: "Invoices", desc: "Create, view, and manage shipment invoices.", Icon: FileText },
+  { href: "/dashboard/accounts/payments", title: "Payments", desc: "Record and reconcile customer/vendor payments.", Icon: CreditCard },
+  { href: "/dashboard/accounts/ledger", title: "Ledger", desc: "See account balances and transaction history.", Icon: Book },
+  { href: "/dashboard/accounts/account-books", title: "Account Books", desc: "View journal entries filtered by account or category.", Icon: BookOpen },
+] as const;
 
 export default function AccountsHomePage() {
-  const items = [
-    {
-      href: "/dashboard/accounts/invoices",
-      title: "Invoices",
-      description: "Create, view, and manage shipment invoices.",
-      Icon: FileText,
-    },
-    {
-      href: "/dashboard/accounts/payments",
-      title: "Payments",
-      description: "Record and reconcile customer/vendor payments.",
-      Icon: CreditCard,
-    },
-    {
-      href: "/dashboard/accounts/ledger",
-      title: "Ledger",
-      description: "See account balances and transaction history.",
-      Icon: Book,
-    },
-    {
-      href: "/dashboard/accounts/account-books",
-      title: "Account Books",
-      description: "View journal entries filtered by account or category.",
-      Icon: BookOpen,
-    },
-  ];
-
   return (
-    <div className="p-10 max-w-7xl mx-auto bg-white dark:bg-zinc-900">
-      <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold mb-6 text-gray-800 dark:text-white">Accounts</h2>
-
+    <div className="p-6 sm:p-10 max-w-7xl mx-auto bg-white dark:bg-zinc-900">
+      <PageHeader title="Accounts" />
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        {items.map(({ href, title, description, Icon }) => (
+        {MODULES.map(({ href, title, desc, Icon }) => (
           <Card key={href} className="border-gray-200 dark:border-gray-700">
             <CardContent className="p-6 flex flex-col gap-4">
               <div className="flex items-center gap-3">
@@ -47,12 +27,8 @@ export default function AccountsHomePage() {
                 </div>
                 <h3 className="text-xl font-semibold">{title}</h3>
               </div>
-              <p className="text-sm text-gray-600 dark:text-gray-300">{description}</p>
-              <div>
-                <Button asChild>
-                  <Link href={href}>Open {title}</Link>
-                </Button>
-              </div>
+              <p className="text-sm text-muted-foreground">{desc}</p>
+              <Button asChild className="w-fit"><Link href={href}>Open {title}</Link></Button>
             </CardContent>
           </Card>
         ))}
@@ -60,5 +36,3 @@ export default function AccountsHomePage() {
     </div>
   );
 }
-
-

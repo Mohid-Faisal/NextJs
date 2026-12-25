@@ -1,13 +1,13 @@
-import { NextResponse } from "next/server";
+import { createHandler, ok } from "@/lib/api/handler";
 import { getDefaultUsdRates, type ExchangeRateSnapshot } from "@/lib/marketplace/currency";
 import { SUPPORTED_CURRENCIES } from "@/lib/marketplace/types";
 
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 let cachedRates: { data: ExchangeRateSnapshot; expiresAt: number } | null = null;
 
-export async function GET() {
+export const GET = createHandler({ auth: "none" }, async () => {
   if (cachedRates && cachedRates.expiresAt > Date.now()) {
-    return NextResponse.json(cachedRates.data);
+    return ok(cachedRates.data);
   }
 
   const fallback = getDefaultUsdRates();
@@ -21,37 +21,31 @@ export async function GET() {
     clearTimeout(timer);
 
     if (res.ok) {
-      const json = (await res.json()) as {
-        result?: string;
-        rates?: Record<string, number>;
-      };
+      const json = (await res.json()) as { result?: string; rates?: Record<string, number> };
       if (json.result === "success" && json.rates) {
-        const merged: Record<string, number> = { ...fallback };
+        const rates: Record<string, number> = { ...fallback };
         for (const code of SUPPORTED_CURRENCIES) {
           const val = json.rates[code];
-          if (typeof val === "number" && val > 0) {
-            merged[code] = val;
-          }
+          if (typeof val === "number" && val > 0) rates[code] = val;
         }
         const snapshot: ExchangeRateSnapshot = {
           base: "USD",
-          rates: merged,
+          rates,
           source: "live",
           updatedAt: new Date().toISOString(),
         };
         cachedRates = { data: snapshot, expiresAt: Date.now() + CACHE_TTL_MS };
-        return NextResponse.json(snapshot);
+        return ok(snapshot);
       }
     }
   } catch {
     // fallback below
   }
 
-  const fallbackSnapshot: ExchangeRateSnapshot = {
+  return ok<ExchangeRateSnapshot>({
     base: "USD",
     rates: fallback,
     source: "fallback",
     updatedAt: new Date().toISOString(),
-  };
-  return NextResponse.json(fallbackSnapshot);
-}
+  });
+});

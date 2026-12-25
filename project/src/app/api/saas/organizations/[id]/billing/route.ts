@@ -1,45 +1,23 @@
-import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireSuperAdmin } from "@/lib/auth/requireSuperAdmin";
+import { createHandler, fail, ok } from "@/lib/api/handler";
 
-/**
- * POST /api/saas/organizations/[id]/billing
- * Super-admin only. Manual "mark paid" — activates the org's subscription for
- * a number of months (default 1) without Stripe. For Pakistan/manual payments.
- * Optional body: { months?: number, planCode?: string }.
- */
-export async function POST(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const auth = await requireSuperAdmin(req);
-  if (auth.error) return auth.error;
-
-  try {
-    const { id } = await params;
-    const orgId = parseInt(id, 10);
-    if (isNaN(orgId)) {
-      return NextResponse.json({ success: false, error: "Invalid organization ID" }, { status: 400 });
-    }
-
+export const POST = createHandler(
+  { auth: "superAdmin", parseIdParam: "id", errorMessage: "Failed to mark paid" },
+  async ({ req, id }) => {
     const body = await req.json().catch(() => ({}));
     const months = Number.isFinite(body?.months) && body.months > 0 ? Math.floor(body.months) : 1;
     const planCode = typeof body?.planCode === "string" ? body.planCode.trim() : "";
 
     const org = await prisma.organization.findUnique({
-      where: { id: orgId },
+      where: { id },
       select: { id: true, subscription: { select: { id: true } } },
     });
-    if (!org) {
-      return NextResponse.json({ success: false, error: "Organization not found" }, { status: 404 });
-    }
+    if (!org) return fail("Organization not found", 404);
 
     let planId: number | undefined;
     if (planCode) {
       const plan = await prisma.plan.findUnique({ where: { code: planCode } });
-      if (!plan) {
-        return NextResponse.json({ success: false, error: "Unknown plan" }, { status: 400 });
-      }
+      if (!plan) return fail("Unknown plan", 400);
       planId = plan.id;
     }
 
@@ -48,50 +26,25 @@ export async function POST(
 
     if (org.subscription) {
       await prisma.subscription.update({
-        where: { organizationId: orgId },
-        data: {
-          status: "active",
-          currentPeriodEnd,
-          ...(planId !== undefined ? { planId } : {}),
-        },
+        where: { organizationId: id },
+        data: { status: "active", currentPeriodEnd, ...(planId !== undefined ? { planId } : {}) },
       });
     } else {
-      // No subscription yet (edge case) — create one. Needs a plan.
-      const fallback =
-        planId !== undefined
-          ? planId
-          : (await prisma.plan.findFirst({ orderBy: { priceMonthlyUsd: "asc" } }))?.id;
-      if (!fallback) {
-        return NextResponse.json(
-          { success: false, error: "No plans configured" },
-          { status: 400 }
-        );
-      }
+      const fallback = planId ?? (await prisma.plan.findFirst({ orderBy: { priceMonthlyUsd: "asc" } }))?.id;
+      if (!fallback) return fail("No plans configured", 400);
       await prisma.subscription.create({
-        data: { organizationId: orgId, planId: fallback, status: "active", currentPeriodEnd },
+        data: { organizationId: id, planId: fallback, status: "active", currentPeriodEnd },
       });
     }
 
     const updated = await prisma.organization.update({
-      where: { id: orgId },
+      where: { id },
       data: { status: "active" },
       select: {
-        id: true,
-        name: true,
-        status: true,
-        subscription: {
-          select: {
-            status: true,
-            currentPeriodEnd: true,
-            plan: { select: { code: true, name: true } },
-          },
-        },
+        id: true, name: true, status: true,
+        subscription: { select: { status: true, currentPeriodEnd: true, plan: { select: { code: true, name: true } } } },
       },
     });
-
-    return NextResponse.json({ success: true, organization: updated });
-  } catch (error) {
-    console.error("Error marking organization paid:", error);
-    return NextResponse.json({ success: false, error: "Failed to mark paid" }, { status: 500 });
+    return ok({ success: true, organization: updated });
   }
-}
+);

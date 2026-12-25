@@ -1,13 +1,10 @@
-import { NextResponse } from "next/server";
-import { getSession } from "@/lib/auth/session";
+import { createHandler, ok } from "@/lib/api/handler";
+import { getSession } from "@/lib/core/auth";
 
-/** Lightweight session probe for client-side auth state (no sensitive data). */
-export async function GET(req: Request) {
+export const GET = createHandler({ auth: "none" }, async ({ req }) => {
   const session = await getSession(req);
-  if (!session) {
-    return NextResponse.json({ authenticated: false }, { status: 401 });
-  }
-  return NextResponse.json({
+  if (!session) return ok({ authenticated: false }, 401);
+  return ok({
     authenticated: true,
     user: {
       id: session.userId,
@@ -18,4 +15,4 @@ export async function GET(req: Request) {
       platformRole: session.platformRole,
     },
   });
-}
+});

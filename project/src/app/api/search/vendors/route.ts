@@ -1,67 +1,19 @@
-import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { Country } from "country-state-city";
-import { requireApiSession } from "@/lib/auth/requireApiSession";
-import { orgWhere } from "@/lib/tenant/prismaScope";
+import { createHandler, ok } from "@/lib/api/handler";
+import { orgWhere } from "@/lib/core/tenant";
+import { buildCountrySearchOr } from "@/lib/rates/parser";
 
-export async function GET(req: Request) {
-  const auth = await requireApiSession(req);
-  if (auth.error) return auth.error;
-  const session = auth.session;
+export const GET = createHandler(async ({ session, searchParams }) => {
+  const q = searchParams.get("query") || "";
+  if (q.length < 2) return ok([]);
 
-  const { searchParams } = new URL(req.url);
-  const query = searchParams.get("query");
-
-  if (!query || query.length < 2) {
-    return NextResponse.json([]);
-  }
-
-  try {
-    // First, try to find country codes that match the search term
-    const matchingCountries = Country.getAllCountries().filter(country =>
-      country.name.toLowerCase().includes(query.toLowerCase()) ||
-      country.isoCode.toLowerCase().includes(query.toLowerCase())
-    );
-    
-    const countryCodes = matchingCountries.map(country => country.isoCode);
-    
-    const vendors = await prisma.vendors.findMany({
-      where: orgWhere(session, {
-        OR: [
-          { CompanyName: { contains: query} },
-          { PersonName: { contains: query} },
-          { Email: { contains: query} },
-          { Phone: { contains: query} },
-          { Country: { contains: query} },
-          ...(countryCodes.length > 0 ? [{ Country: { in: countryCodes } }] : []),
-        ],
-      }),
+  const rows = await prisma.vendors
+    .findMany({
+      where: orgWhere(session, { OR: buildCountrySearchOr(q, ["CompanyName", "PersonName", "Email", "Phone", "Country"]) }),
       take: 10,
-      select: {
-        id: true,
-        CompanyName: true,
-        PersonName: true,
-        Email: true,
-        Phone: true,
-        Address: true,
-        Country: true,
-      }
-    });
+      select: { id: true, CompanyName: true, PersonName: true, Email: true, Phone: true, Address: true, Country: true },
+    })
+    .catch(() => []);
 
-    // Transform the data to match frontend expectations
-    const transformedVendors = vendors.map(vendor => ({
-      id: vendor.id,
-      Company: vendor.CompanyName, // Map CompanyName to Company
-      PersonName: vendor.PersonName,
-      Email: vendor.Email,
-      Phone: vendor.Phone,
-      Address: vendor.Address,
-      Country: vendor.Country,
-    }));
-
-    return NextResponse.json(transformedVendors);
-  } catch (error) {
-    console.error("Error fetching vendors:", error);
-    return NextResponse.json([]);
-  }
-}
+  return ok(rows.map(({ CompanyName, ...rest }) => ({ ...rest, Company: CompanyName })));
+});

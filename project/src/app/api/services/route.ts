@@ -1,22 +1,11 @@
-import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { withAuth } from "@/lib/api/withAuth";
+import { createHandler, ok } from "@/lib/api/handler";
+import { orgWhere } from "@/lib/core/tenant";
 
-/**
- * SECURITY: previously unauthenticated and returned service modes across
- * ALL tenants. Now requires a session (via withAuth) and scopes to the
- * caller's org.
- */
-export const GET = withAuth(async ({ session }) => {
-  const services = await prisma.serviceMode.findMany({
-    where: { organizationId: session.organizationId },
-    orderBy: {
-      name: 'asc'
-    }
+export const GET = createHandler(async ({ session }) => {
+  const data = await prisma.serviceMode.findMany({
+    where: orgWhere(session),
+    orderBy: { name: "asc" },
   });
-
-  return NextResponse.json({
-    success: true,
-    data: services
-  });
+  return ok({ success: true, data });
 });

@@ -1,95 +1,44 @@
-import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requirePermission } from "@/lib/auth/requirePermission";
-import { orgData, orgWhere } from "@/lib/tenant/prismaScope";
-import { findOrgChartAccountByCode } from "@/lib/tenant/findOrgChartAccount";
+import { createHandler, HttpError, ok } from "@/lib/api/handler";
+import { findOrgChartAccountByCode, orgData, orgWhere } from "@/lib/core/tenant";
+import { parseListPaging } from "@/lib/core/format";
 import { defaultAccounts } from "@/lib/accounts/defaultAccounts";
-import { parseListPaging } from "@/lib/money";
 
-export async function GET(req: NextRequest) {
-  try {
-    const auth = await requirePermission(req, "view_revenue");
-    if (auth.error) return auth.error;
-    const session = auth.session;
-
-    const { searchParams } = new URL(req.url);
+export const GET = createHandler(
+  { permission: "view_revenue", errorMessage: "Failed to fetch chart of accounts" },
+  async ({ session, searchParams }) => {
     const { page, take: limit, skip } = parseListPaging(searchParams, 50);
     const search = searchParams.get("search") || "";
     const category = searchParams.get("category") || "";
     const type = searchParams.get("type") || "";
     const isActive = searchParams.get("isActive");
 
-    const where: any = { ...orgWhere(session) };
-
-    if (search) {
-      where.OR = [
-        { code: { contains: search} },
-        { accountName: { contains: search} },
-        { description: { contains: search} },
-      ];
-    }
-
-    if (category) {
-      where.category = category;
-    }
-
-    if (type) {
-      where.type = type;
-    }
-
-    if (isActive !== null && isActive !== undefined) {
-      where.isActive = isActive === "true";
-    }
+    const where: any = {
+      ...orgWhere(session),
+      ...(search ? { OR: [{ code: { contains: search } }, { accountName: { contains: search } }, { description: { contains: search } }] } : {}),
+      ...(category ? { category } : {}),
+      ...(type ? { type } : {}),
+      ...(isActive !== null ? { isActive: isActive === "true" } : {}),
+    };
 
     const [accounts, total] = await Promise.all([
-      prisma.chartOfAccount.findMany({
-        where,
-        orderBy: [{ category: "asc" }, { code: "asc" }],
-        skip,
-        take: limit,
-      }),
+      prisma.chartOfAccount.findMany({ where, orderBy: [{ category: "asc" }, { code: "asc" }], skip, take: limit }),
       prisma.chartOfAccount.count({ where }),
     ]);
 
-    return NextResponse.json({
-      success: true,
-      data: accounts,
-      total,
-      page,
-      totalPages: Math.ceil(total / limit),
-    });
-  } catch (error) {
-    console.error("Error fetching chart of accounts:", error);
-    return NextResponse.json(
-      { success: false, error: "Failed to fetch chart of accounts" },
-      { status: 500 }
-    );
+    return ok({ success: true, data: accounts, total, page, totalPages: Math.ceil(total / limit) });
   }
-}
+);
 
-export async function POST(req: NextRequest) {
-  try {
-    const auth = await requirePermission(req, "manage_billing");
-    if (auth.error) return auth.error;
-    const session = auth.session;
-
-    const body = await req.json();
-    const { code, accountName, category, type, debitRule, creditRule, description } = body;
-
+export const POST = createHandler(
+  { permission: "manage_billing", errorMessage: "Failed to create account" },
+  async ({ req, session }) => {
+    const { code, accountName, category, type, debitRule, creditRule, description } = await req.json();
     if (!code || !accountName || !category || !type) {
-      return NextResponse.json(
-        { success: false, error: "Code, account name, category, and type are required" },
-        { status: 400 }
-      );
+      throw new HttpError(400, "Code, account name, category, and type are required");
     }
-
-    const existingAccount = await findOrgChartAccountByCode(session, code);
-
-    if (existingAccount) {
-      return NextResponse.json(
-        { success: false, error: "Account code already exists" },
-        { status: 400 }
-      );
+    if (await findOrgChartAccountByCode(session, code)) {
+      throw new HttpError(400, "Account code already exists");
     }
 
     const account = await prisma.chartOfAccount.create({
@@ -105,69 +54,28 @@ export async function POST(req: NextRequest) {
       }),
     });
 
-    return NextResponse.json({
-      success: true,
-      data: account,
-      message: "Account created successfully",
-    });
-  } catch (error) {
-    console.error("Error creating account:", error);
-    return NextResponse.json(
-      { success: false, error: "Failed to create account" },
-      { status: 500 }
-    );
+    return ok({ success: true, data: account, message: "Account created successfully" });
   }
-}
+);
 
-export async function PUT(req: NextRequest) {
-  try {
-    const auth = await requirePermission(req, "manage_billing");
-    if (auth.error) return auth.error;
-    const session = auth.session;
+export const PUT = createHandler(
+  { permission: "manage_billing", errorMessage: "Failed to initialize accounts" },
+  async ({ req, session }) => {
+    const { action } = await req.json();
+    if (action !== "initialize") throw new HttpError(400, "Invalid action");
 
-    const body = await req.json();
-    const { action } = body;
-
-    if (action === "initialize") {
-      const existingCount = await prisma.chartOfAccount.count({
-        where: orgWhere(session),
-      });
-
-      if (existingCount > 0) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: "Chart of accounts already initialized",
-          },
-          { status: 400 }
-        );
-      }
-
-      const createdAccounts = await prisma.chartOfAccount.createMany({
-        data: defaultAccounts.map((account) =>
-          orgData(session, account)
-        ),
-      });
-
-      return NextResponse.json({
-        success: true,
-        message: `Successfully initialized ${createdAccounts.count} default accounts`,
-        count: createdAccounts.count,
-      });
+    if ((await prisma.chartOfAccount.count({ where: orgWhere(session) })) > 0) {
+      throw new HttpError(400, "Chart of accounts already initialized");
     }
 
-    return NextResponse.json(
-      {
-        success: false,
-        error: "Invalid action",
-      },
-      { status: 400 }
-    );
-  } catch (error) {
-    console.error("Error initializing accounts:", error);
-    return NextResponse.json(
-      { success: false, error: "Failed to initialize accounts" },
-      { status: 500 }
-    );
+    const created = await prisma.chartOfAccount.createMany({
+      data: defaultAccounts.map((account) => orgData(session, account)),
+    });
+
+    return ok({
+      success: true,
+      message: `Successfully initialized ${created.count} default accounts`,
+      count: created.count,
+    });
   }
-}
+);

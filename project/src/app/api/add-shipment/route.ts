@@ -1,766 +1,292 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { generateInvoiceNumber, generateVendorInvoiceNumber, addCustomerTransaction, addVendorTransaction, createJournalEntryForTransaction, lookupVendorRate } from "@/lib/server/ledger";
-import { requirePermission } from "@/lib/auth/requirePermission";
-import { orgData, orgWhere } from "@/lib/tenant/prismaScope";
-import { checkShipmentLimit } from "@/lib/billing/usage";
-import { withUniqueRetry } from "@/lib/withUniqueRetry";
+import { createHandler, HttpError, ok } from "@/lib/api/handler";
+import { orgData, orgWhere } from "@/lib/core/tenant";
+import { withUniqueRetry } from "@/lib/core/format";
+import { generateInvoiceNumber } from "@/lib/server/ledger";
 import { parseDateInputAsLocalDate } from "@/lib/noteFormats";
+import {
+  assertShipmentQuota,
+  buildInitialTrackingHistory,
+  buildShipmentLineItems,
+  computeBalanceApplication,
+  createShipmentInvoicesAndLedger,
+  resolveCustomerInTx,
+  resolveShipmentVendorCost,
+  resolveVendorInTx,
+} from "@/lib/shipments/shipmentService";
 
-/**
- * POST /api/add-shipment
- * Creates a new shipment with associated invoices and financial transactions
- * 
- * This endpoint handles:
- * 1. Shipment creation with all package and pricing details
- * 2. Customer and vendor invoice generation
- * 3. Financial transaction recording
- * 4. Balance calculations and applications
- * 5. Journal entry creation for accounting
- */
-export async function POST(req: NextRequest) {
-  try {
-    const auth = await requirePermission(req, "create_shipment");
-    if (auth.error) return auth.error;
-    const session = auth.session;
+export const POST = createHandler(
+  { permission: "create_shipment", errorMessage: "Failed to add shipment." },
+  async ({ req, session }) => {
+    const quotaError = await assertShipmentQuota(session, { enforceDemoCap: true });
+    if (quotaError) return quotaError;
 
-    // Forward the caller's auth to internal invoice API calls so they share
-    // the same org-scoped session (server-side fetch does not carry cookies).
-    const incomingAuth = req.headers.get("authorization");
-    const incomingCookie = req.headers.get("cookie");
-    const forwardHeaders: Record<string, string> = {
-      "Content-Type": "application/json",
-    };
-    if (incomingAuth) forwardHeaders["authorization"] = incomingAuth;
-    if (incomingCookie) forwardHeaders["cookie"] = incomingCookie;
-
-    // Plan limit / billing gate: block new shipments when the org is over its
-    // monthly quota, trial-expired, or past due.
-    const limit = await checkShipmentLimit(session.organizationId);
-    if (!limit.allowed) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "limit_exceeded",
-          reason: limit.reason,
-          message: limit.message,
-          limit: limit.limit,
-          used: limit.used,
-          planCode: limit.planCode,
-        },
-        { status: 402 }
-      );
-    }
-
-    if (session.email === "demo@psswe.com") {
-      const demoCount = await prisma.shipment.count({
-        where: { organizationId: session.organizationId },
-      });
-      if (demoCount >= 15) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: "limit_exceeded",
-            message: "Demo shipment creation limit reached (max 15). Please start a 14-Day Free Trial for unlimited shipments!",
-          },
-          { status: 403 }
-        );
-      }
-    }
-
-    // ============================================================================
-    // SECTION 1: REQUEST DATA EXTRACTION
-    // ============================================================================
     const requestBody = await req.json();
-    
-    // Extract all required fields from the request body
     const {
-      trackingId,
-      referenceNumber,
-      shipmentDate,
-      agency,
-      office,
-      senderName,
-      senderAddress,
-      recipientName,
-      recipientAddress,
-      destination,
-      deliveryTime,
-      invoiceStatus,
-      deliveryStatus,
-      shippingMode,
-      packaging,
-      vendor,
-      serviceMode,
-      amount,
-      packageDescription,
-      weight,
-      length,
-      width,
-      height,
-      weightVol,
-      fixedCharge,
-      decValue,
-      price,
-      discount,
-      fuelSurcharge,
-      insurance,
-      customs,
-      tax,
-      declaredValue,
-      reissue,
-      profitPercentage,
-      cos, // Cost of Service - only used in manual mode
-      manualRate,
-      packages,
-      packageTotals,
-      calculatedValues,
-      totalPackages,
-      totalWeight,
-      totalWeightVol,
+      trackingId, referenceNumber, shipmentDate, agency, office,
+      senderName, senderAddress, recipientName, recipientAddress, destination,
+      deliveryTime, deliveryStatus, shippingMode, packaging, vendor, serviceMode,
+      amount, packageDescription, weight, length, width, height, weightVol,
+      fixedCharge, decValue, price, discount, fuelSurcharge, insurance, customs,
+      tax, declaredValue, reissue, profitPercentage, cos, manualRate, packages,
+      packageTotals, calculatedValues, totalPackages, totalWeight, totalWeightVol,
       vendorPrice,
     } = requestBody;
-    
-    // Handle nested data structure from frontend
+
     const finalSenderName = senderName || requestBody.selectedSender?.Company || "";
     const finalSenderAddress = senderAddress || requestBody.selectedSender?.Address || "";
     const finalRecipientName = recipientName || requestBody.selectedRecipient?.Company || "";
     const finalRecipientAddress = recipientAddress || requestBody.selectedRecipient?.Address || "";
     const finalDestination = destination || requestBody.selectedRecipient?.Country || "";
-    
-    console.log('Data extraction debug:', {
-      original: { senderName, senderAddress, recipientName, recipientAddress, destination },
-      nested: { 
-        selectedSender: requestBody.selectedSender, 
-        selectedRecipient: requestBody.selectedRecipient 
-      },
-      final: { finalSenderName, finalSenderAddress, finalRecipientName, finalRecipientAddress, finalDestination }
-    });
-    
-    // ============================================================================
-    // SECTION 2: VALIDATION
-    // ============================================================================
-    // Validate required fields
-    if (!trackingId) {
-      return NextResponse.json(
-        { error: "Tracking ID is required" },
-        { status: 400 }
-      );
-    }
 
-    // Check if tracking ID already exists
+    if (!trackingId) {
+      return NextResponse.json({ error: "Tracking ID is required" }, { status: 400 });
+    }
     const existingTrackingId = await prisma.shipment.findFirst({
       where: orgWhere(session, { trackingId }),
+      select: { id: true },
     });
     if (existingTrackingId) {
-      return NextResponse.json(
-        { error: "Tracking ID already exists" },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "Tracking ID already exists" }, { status: 400 });
     }
 
-    // ============================================================================
-    // SECTION 3: DEBUG LOGGING
-    // ============================================================================
-    // Log all received data for debugging purposes
-    console.log('=== SHIPMENT DATA RECEIVED ===');
-    console.log('Basic Form Data:', {
-      trackingId,
-      referenceNumber,
-      agency,
-      office,
-      senderName,
-      senderAddress,
-      recipientName,
-      recipientAddress,
-      destination,
-      deliveryTime,
-      invoiceStatus,
-      deliveryStatus,
-      shippingMode,
-      packaging,
-      vendor,
-      serviceMode,
-      amount,
-      packageDescription,
-      weight,
-      length,
-      width,
-      height,
-      weightVol,
-      fixedCharge,
-      decValue,
-      price,
-      discount,
-      fuelSurcharge,
-      insurance,
-      customs,
-      tax,
-      declaredValue,
-      reissue,
-      profitPercentage,
-      vendorPrice,
-      manualRate,
-    });
-    
-    console.log('Tracking Information:', {
-      trackingId: trackingId,
-    });
-    
-    console.log('Destination Information:', {
-      finalDestination: finalDestination,
-    });
-    
-    console.log('Package Information:', {
-      packages: packages,
-      packageTotals: packageTotals,
-      totalPackages: totalPackages,
-      totalWeight: totalWeight,
-      totalWeightVol: totalWeightVol,
-    });
-    
-    console.log('Calculated Values:', calculatedValues);
-    
-    console.log('Additional Metadata:', {
-      manualRate: manualRate,
-      vendor: vendor,
-      serviceMode: serviceMode,
-    });
-    
-    console.log('Complete Request Body:', requestBody);
-    console.log('=== END SHIPMENT DATA ===');
-
-        // ============================================================================
-    // SECTION 4: INPUT VALIDATION
-    // ============================================================================
-    // Define required fields for validation
-    const requiredFields = [
-      "senderName",
-      "senderAddress",
-      "recipientName",
-      "recipientAddress",
-      "destination",
-    ];
-
-    // Validate destination (required field)
-    if (!finalDestination || finalDestination.trim() === '') {
-      return NextResponse.json(
-        { success: false, message: "Destination is required." },
-        { status: 400 }
-      );
+    if (!finalDestination || !String(finalDestination).trim()) {
+      return NextResponse.json({ success: false, message: "Destination is required." }, { status: 400 });
     }
-
-    // Validate all other required fields
-    const fieldValidations = [
-      { field: 'senderName', value: finalSenderName },
-      { field: 'senderAddress', value: finalSenderAddress },
-      { field: 'recipientName', value: finalRecipientName },
-      { field: 'recipientAddress', value: finalRecipientAddress },
-    ];
-
-    for (const { field, value } of fieldValidations) {
-      if (!value || value.trim() === '') {
-        return NextResponse.json(
-          { success: false, message: `${field} is required.` },
-          { status: 400 }
-        );
+    for (const [field, value] of [
+      ["senderName", finalSenderName],
+      ["senderAddress", finalSenderAddress],
+      ["recipientName", finalRecipientName],
+      ["recipientAddress", finalRecipientAddress],
+    ] as const) {
+      if (!value || !String(value).trim()) {
+        return NextResponse.json({ success: false, message: `${field} is required.` }, { status: 400 });
       }
     }
 
-    // ============================================================================
-    // SECTION 5: PRICING CALCULATIONS
-    // ============================================================================
-    // Parse and calculate all pricing components
-    const priceWithProfit = Math.round((parseFloat(price) || 0));
-    const fuelSurchargeAmount = Math.round((parseFloat(fuelSurcharge) || 0));
+    const priceWithProfit = Math.round(parseFloat(price) || 0);
+    const fuelSurchargeAmount = Math.round(parseFloat(fuelSurcharge) || 0);
     const discountPercentage = parseFloat(discount) || 0;
     const profitPercentageValue = parseFloat(profitPercentage) || 0;
-    
-    // Calculate original price by removing profit from the price with profit
-    // This is needed because the frontend sends price with profit included
-    const originalPrice = profitPercentageValue > 0 ? Math.round((priceWithProfit / (1 + profitPercentageValue / 100)) * 100) / 100 : priceWithProfit;
-    
-    // Calculate discount amount as percentage of original price
-    const discountAmount = Math.round(((originalPrice * discountPercentage) / 100));
-    
-    // Calculate profit amount as percentage of original price
-    const profitAmount = Math.round(((originalPrice * profitPercentageValue) / 100));
-    
-    // Calculate total costs for customer and vendor
-    // Customer invoice uses the price with profit (from frontend)
-    const customerTotalCost = Math.round((priceWithProfit + fuelSurchargeAmount - discountAmount));
-    // Vendor invoice: use CoS (Cost of Service) if in manual mode, otherwise use vendorPrice
+    const originalPrice =
+      profitPercentageValue > 0
+        ? Math.round((priceWithProfit / (1 + profitPercentageValue / 100)) * 100) / 100
+        : priceWithProfit;
+    const discountAmount = Math.round((originalPrice * discountPercentage) / 100);
+    const profitAmount = Math.round((originalPrice * profitPercentageValue) / 100);
+    const customerTotalCost = Math.round(priceWithProfit + fuelSurchargeAmount - discountAmount);
+
     const parsedCos = parseFloat(cos) || Number(calculatedValues?.cos) || 0;
     const parsedVendorPrice = parseFloat(vendorPrice) || Number(calculatedValues?.vendorPrice) || 0;
-    let vendorTotalCost = manualRate
-      ? Math.round(parsedCos > 0 ? parsedCos : parsedVendorPrice)
-      : Math.round(parsedVendorPrice > 0 ? parsedVendorPrice : parsedCos);
-    if (vendorTotalCost <= 0 && vendor) {
-      const rateMatch = await lookupVendorRate(prisma, {
-        organizationId: session.organizationId,
-        vendor,
-        serviceMode,
-        destination: finalDestination,
-        packaging,
-        weight: parseFloat(totalWeight) || parseFloat(weight) || 0,
-      });
-      if (rateMatch && rateMatch.vendorPrice > 0) {
-        vendorTotalCost = Math.round(rateMatch.vendorPrice);
-      }
-    }
-    if (vendorTotalCost <= 0 && originalPrice > 0) {
-      vendorTotalCost = Math.max(0, Math.round(originalPrice - (parseFloat(fixedCharge) || 0)));
-    }
+    const vendorTotalCost = await resolveShipmentVendorCost(prisma, {
+      organizationId: session.organizationId,
+      manualRate: Boolean(manualRate),
+      cos: parsedCos,
+      vendorPrice: parsedVendorPrice > 0 ? parsedVendorPrice : null,
+      vendor,
+      serviceMode,
+      destination: finalDestination,
+      packaging,
+      weight: parseFloat(totalWeight) || parseFloat(weight) || 0,
+      originalPrice,
+      fixedCharge: parseFloat(fixedCharge) || 0,
+    });
 
+    const subtotal = calculatedValues?.subtotal
+      ? Math.round(calculatedValues.subtotal)
+      : originalPrice;
 
+    const baseCustomerLines = buildShipmentLineItems({
+      packages,
+      baseAmount: originalPrice,
+      forVendor: false,
+      profitPercentage: profitPercentageValue,
+      profitAmount,
+    });
+    const baseVendorLines = buildShipmentLineItems({
+      packages,
+      baseAmount: vendorTotalCost,
+      forVendor: true,
+    });
 
-    // Get subtotal from calculated values or use original price
-    const subtotal = calculatedValues?.subtotal ? Math.round((calculatedValues.subtotal)) : originalPrice;
-    
-    // Log pricing calculations for debugging
-    console.log('=== PRICING CALCULATIONS ===');
-    console.log('Price from request:', price);
-    console.log('Fuel surcharge:', fuelSurcharge);
-    console.log('Discount percentage:', discount);
-    console.log('Profit percentage:', profitPercentage);
-    console.log('Manual rate:', manualRate);
-    console.log('CoS (Cost of Service):', cos);
-    console.log('Vendor price:', vendorPrice);
-    console.log('Fixed charge:', fixedCharge);
-    console.log('Original price (no profit):', originalPrice);
-    console.log('Customer total cost (with profit):', customerTotalCost);
-    console.log(`Vendor total cost (${manualRate ? 'CoS' : 'vendorPrice'}):`, vendorTotalCost);
-    console.log('=== END PRICING CALCULATIONS ===');
-
-    // ============================================================================
-    // SECTION 6: PREPARE INVOICE LINE ITEMS
-    // ============================================================================
-    const customerLineItems: { description: string; value: number }[] = [];
-    let parsedPackages = packages;
-    if (typeof packages === "string") {
-      try {
-        parsedPackages = JSON.parse(packages);
-      } catch (e) {
-        console.error("Error parsing packages:", e);
-        parsedPackages = [];
-      }
-    }
-
-    if (Array.isArray(parsedPackages) && parsedPackages.length > 0) {
-      const totalWeightVal = parsedPackages.reduce(
-        (sum: number, pkg: any) => sum + Math.max(pkg.weight || 0, pkg.weightVol || 0),
-        0
-      );
-      parsedPackages.forEach((pkg: any) => {
-        const packageWeight = Math.max(pkg.weight || 0, pkg.weightVol || 0);
-        const packageProportion =
-          totalWeightVal > 0 ? packageWeight / totalWeightVal : 1 / parsedPackages.length;
-        const packageValue = Math.round(originalPrice * packageProportion);
-        const description = pkg.packageDescription || "Shipping Service";
-        customerLineItems.push({ description, value: packageValue });
-      });
-    } else {
-      customerLineItems.push({ description: "Shipping Service", value: Math.round(originalPrice) });
-    }
-
-    if (profitPercentageValue > 0) {
-      customerLineItems.push({ description: "Profit", value: Math.round(profitAmount) });
-    }
-
-    const vendorLineItems: { description: string; value: number }[] = [];
-    if (Array.isArray(parsedPackages) && parsedPackages.length > 0) {
-      const totalWeightVal = parsedPackages.reduce(
-        (sum: number, pkg: any) => sum + Math.max(pkg.weight || 0, pkg.weightVol || 0),
-        0
-      );
-      parsedPackages.forEach((pkg: any) => {
-        const packageWeight = Math.max(pkg.weight || 0, pkg.weightVol || 0);
-        const packageProportion =
-          totalWeightVal > 0 ? packageWeight / totalWeightVal : 1 / parsedPackages.length;
-        const packageValue = Math.round(vendorTotalCost * packageProportion);
-        const description = pkg.packageDescription || "Vendor Service";
-        vendorLineItems.push({ description, value: packageValue });
-      });
-    } else {
-      vendorLineItems.push({ description: "Vendor Service", value: Math.round(vendorTotalCost) });
-    }
-
-    // ============================================================================
-    // SECTION 7: ATOMIC SHIPMENT & INVOICE CREATION TRANSACTION
-    // ============================================================================
     let invoiceNumber = await generateInvoiceNumber(prisma, session.organizationId);
+    const shipmentDateObj = shipmentDate ? parseDateInputAsLocalDate(shipmentDate) : new Date();
+    const initialTrackingHistory = buildInitialTrackingHistory(shipmentDateObj);
+    const debitDescription = `${finalRecipientName ? `Consignee: ${finalRecipientName} | ` : ""}Tracking: ${trackingId} | Country: ${finalDestination} | Type: ${packaging} | Weight: ${totalWeight}Kg`;
 
-    const txResult = await withUniqueRetry(
-      async () => {
-        return await prisma.$transaction(
-          async (tx) => {
-            const vendorInvoiceNumber = generateVendorInvoiceNumber(invoiceNumber);
-
-            // 7.1 Customer and Vendor Lookup
-            let customerId: number | null = null;
-            let customerBalance = 0;
-            const directCustomerId = requestBody.customerId || requestBody.selectedSender?.id;
-            if (directCustomerId) {
-              const customer = await tx.customers.findFirst({
-                where: orgWhere(session, { id: Number(directCustomerId) }),
-              });
-              customerId = customer?.id || null;
-              customerBalance = Number(customer?.currentBalance) || 0;
-            } else if (finalSenderName) {
-              const trimmedSender = String(finalSenderName).trim();
-              const customer = await tx.customers.findFirst({
-                where: orgWhere(session, {
-                  OR: [
-                    { CompanyName: trimmedSender },
-                    { PersonName: trimmedSender },
-                  ],
+    let txResult;
+    try {
+      txResult = await withUniqueRetry(
+        async () =>
+          prisma.$transaction(
+            async (tx) => {
+              const [customerRec, vendorRec] = await Promise.all([
+                resolveCustomerInTx(tx, session, {
+                  directCustomerId: requestBody.customerId || requestBody.selectedSender?.id,
+                  senderName: finalSenderName,
                 }),
+                resolveVendorInTx(tx, session, vendor),
+              ]);
+
+              const customerId = customerRec?.id ?? null;
+              const customerBalance = customerRec?.currentBalance ?? 0;
+              const vendorId = vendorRec?.id ?? null;
+              const vendorBalance = vendorRec?.currentBalance ?? 0;
+
+              const custApp = computeBalanceApplication("customer", customerBalance, customerTotalCost);
+              const vendApp = computeBalanceApplication("vendor", vendorBalance, vendorTotalCost);
+
+              const shipment = await tx.shipment.create({
+                data: orgData(session, {
+                  trackingId,
+                  referenceNumber: referenceNumber ? referenceNumber.trim() : "",
+                  invoiceNumber,
+                  shipmentDate: shipmentDateObj,
+                  agency,
+                  office,
+                  senderName: finalSenderName,
+                  senderAddress: finalSenderAddress,
+                  recipientName: finalRecipientName,
+                  recipientAddress: finalRecipientAddress,
+                  destination: finalDestination,
+                  deliveryTime,
+                  invoiceStatus: custApp.invoiceStatus,
+                  deliveryStatus,
+                  shippingMode,
+                  packaging,
+                  vendor,
+                  serviceMode,
+                  amount: parseInt(amount, 10) || 1,
+                  packageDescription,
+                  weight: parseFloat(weight) || 0,
+                  length: parseFloat(length) || 0,
+                  width: parseFloat(width) || 0,
+                  height: parseFloat(height) || 0,
+                  weightVol: parseFloat(weightVol) || 0,
+                  fixedCharge: parseFloat(fixedCharge) || 0,
+                  decValue: parseFloat(decValue) || 0,
+                  price: originalPrice,
+                  discount: discountPercentage,
+                  fuelSurcharge: fuelSurchargeAmount,
+                  insurance: parseFloat(insurance) || 0,
+                  customs: parseFloat(customs) || 0,
+                  tax: parseFloat(tax) || 0,
+                  declaredValue: parseFloat(declaredValue) || 0,
+                  reissue: parseFloat(reissue) || 0,
+                  profitPercentage: profitPercentageValue,
+                  cos: vendorTotalCost,
+                  totalCost: customerTotalCost,
+                  subtotal,
+                  manualRate: Boolean(manualRate),
+                  totalPackages: parseInt(totalPackages, 10) || 0,
+                  totalWeight: parseFloat(totalWeight) || 0,
+                  totalWeightVol: parseFloat(totalWeightVol) || 0,
+                  packages: packages ? JSON.stringify(packages) : undefined,
+                  packageTotals: packageTotals ? JSON.stringify(packageTotals) : undefined,
+                  calculatedValues: calculatedValues ? JSON.stringify(calculatedValues) : undefined,
+                  trackingStatusHistory: initialTrackingHistory as unknown as object,
+                  trackingStatus: "Picked Up",
+                }) as any,
               });
-              customerId = customer?.id || null;
-              customerBalance = Number(customer?.currentBalance) || 0;
-            }
 
-            let vendorId: number | null = null;
-            let vendorBalance = 0;
-            if (vendor) {
-              const trimmedVendor = String(vendor).trim();
-              const vendorRecord = await tx.vendors.findFirst({
-                where: orgWhere(session, {
-                  CompanyName: { equals: trimmedVendor },
-                }),
-              });
-              vendorId = vendorRecord?.id || null;
-              vendorBalance = Number(vendorRecord?.currentBalance) || 0;
-            }
+              const customerLineItems =
+                custApp.appliedBalance > 0
+                  ? [...baseCustomerLines, { description: "Balance Applied", value: Math.round(-custApp.appliedBalance) }]
+                  : baseCustomerLines;
+              const vendorLineItems =
+                vendApp.appliedBalance > 0
+                  ? [...baseVendorLines, { description: "Balance Applied", value: Math.round(-vendApp.appliedBalance) }]
+                  : baseVendorLines;
 
-            // 7.2 Customer Balance Calculations
-            let appliedBalance = 0;
-            let remainingAmount = 0;
-            let calculatedInvoiceStatus = "Unpaid";
-            if (customerBalance > 0) {
-              remainingAmount = Math.max(0, customerTotalCost - customerBalance);
-              appliedBalance = Math.min(customerBalance, customerTotalCost);
-            } else {
-              remainingAmount = customerTotalCost;
-              appliedBalance = 0;
-            }
-
-            if (remainingAmount === 0 && customerTotalCost > 0) {
-              calculatedInvoiceStatus = "Paid";
-            } else if (appliedBalance > 0) {
-              calculatedInvoiceStatus = "Partial";
-            }
-
-            // 7.3 Vendor Balance Calculations
-            let vendorAppliedBalance = 0;
-            let vendorRemainingAmount = 0;
-            let vendorCalculatedInvoiceStatus = "Unpaid";
-            if (vendorBalance >= 0) {
-              vendorRemainingAmount = vendorTotalCost;
-              vendorAppliedBalance = 0;
-            } else {
-              vendorAppliedBalance = Math.min(Math.abs(vendorBalance), vendorTotalCost);
-              vendorRemainingAmount = Math.max(0, vendorTotalCost - vendorAppliedBalance);
-            }
-
-            if (vendorRemainingAmount === 0 && vendorTotalCost > 0) {
-              vendorCalculatedInvoiceStatus = "Paid";
-            } else if (vendorAppliedBalance > 0) {
-              vendorCalculatedInvoiceStatus = "Partial";
-            }
-
-            // 7.4 Create Shipment Record
-            const shipmentDateObj = shipmentDate ? parseDateInputAsLocalDate(shipmentDate) : new Date();
-            const bookingDateTime = new Date(shipmentDateObj.getTime() - 2.5 * 60 * 60 * 1000);
-            const initialTrackingHistory = [
-              { status: "Booked", timestamp: bookingDateTime.toISOString(), location: "Lahore, Pakistan" },
-              { status: "Picked Up", timestamp: shipmentDateObj.toISOString(), location: "Lahore, Pakistan" },
-            ];
-
-            const shipment = await tx.shipment.create({
-              data: orgData(session, {
+              const { customerInvoice, vendorInvoice } = await createShipmentInvoicesAndLedger(tx, session, {
+                shipmentId: shipment.id,
+                invoiceNumber,
+                invoiceDate: shipmentDateObj,
                 trackingId,
-                referenceNumber: referenceNumber ? referenceNumber.trim() : "",
-                invoiceNumber,
-                shipmentDate: shipmentDateObj,
-                agency,
-                office,
-                senderName: finalSenderName,
-                senderAddress: finalSenderAddress,
-                recipientName: finalRecipientName,
-                recipientAddress: finalRecipientAddress,
-                destination: finalDestination,
-                deliveryTime,
-                invoiceStatus: calculatedInvoiceStatus,
-                deliveryStatus,
-                shippingMode,
-                packaging,
-                vendor,
-                serviceMode,
-                amount: parseInt(amount) || 1,
-                packageDescription,
-                weight: parseFloat(weight) || 0,
-                length: parseFloat(length) || 0,
-                width: parseFloat(width) || 0,
-                height: parseFloat(height) || 0,
-                weightVol: parseFloat(weightVol) || 0,
-                fixedCharge: parseFloat(fixedCharge) || 0,
-                decValue: parseFloat(decValue) || 0,
-                price: originalPrice,
-                discount: discountPercentage,
-                fuelSurcharge: fuelSurchargeAmount,
-                insurance: parseFloat(insurance) || 0,
-                customs: parseFloat(customs) || 0,
-                tax: parseFloat(tax) || 0,
-                declaredValue: parseFloat(declaredValue) || 0,
-                reissue: parseFloat(reissue) || 0,
-                profitPercentage: profitPercentageValue,
-                cos: vendorTotalCost,
-                totalCost: customerTotalCost,
-                subtotal,
-                manualRate: Boolean(manualRate),
-                totalPackages: parseInt(totalPackages) || 0,
-                totalWeight: parseFloat(totalWeight) || 0,
-                totalWeightVol: parseFloat(totalWeightVol) || 0,
-                packages: packages ? JSON.stringify(packages) : undefined,
-                packageTotals: packageTotals ? JSON.stringify(packageTotals) : undefined,
-                calculatedValues: calculatedValues ? JSON.stringify(calculatedValues) : undefined,
-                trackingStatusHistory: initialTrackingHistory as unknown as object,
-                trackingStatus: "Picked Up",
-              }) as any,
-            });
-
-            // 7.5 Create Customer Invoice
-            const finalCustomerLineItems = [...customerLineItems];
-            if (appliedBalance > 0) {
-              finalCustomerLineItems.push({
-                description: "Balance Applied",
-                value: Math.round(-appliedBalance),
-              });
-            }
-
-            const customerInvoice = await tx.invoice.create({
-              data: orgData(session, {
-                invoiceNumber,
-                invoiceDate: shipmentDateObj,
-                trackingNumber: trackingId,
                 destination: finalDestination,
                 weight: parseFloat(totalWeight) || 0,
-                profile: "Customer",
-                fscCharges: Math.round(fuelSurchargeAmount),
-                discount: Math.round(discountAmount),
-                lineItems: finalCustomerLineItems,
                 customerId,
-                vendorId: null,
-                shipmentId: shipment.id,
-                disclaimer: "Thank you for your business",
-                totalAmount: customerTotalCost,
-                currency: "PKR",
-                status: calculatedInvoiceStatus,
-              }),
-            });
-
-            // 7.6 Create Vendor Invoice
-            const finalVendorLineItems = [...vendorLineItems];
-            if (vendorAppliedBalance > 0) {
-              finalVendorLineItems.push({
-                description: "Balance Applied",
-                value: Math.round(-vendorAppliedBalance),
+                vendorId,
+                customerTotalCost,
+                vendorTotalCost,
+                customerInvoiceStatus: custApp.invoiceStatus,
+                vendorInvoiceStatus: vendApp.invoiceStatus,
+                customerLineItems,
+                vendorLineItems,
+                fscCharges: fuelSurchargeAmount,
+                discount: discountAmount,
+                debitDescription,
               });
-            }
 
-            const vendorInvoice = await tx.invoice.create({
-              data: orgData(session, {
-                invoiceNumber: vendorInvoiceNumber,
-                invoiceDate: shipmentDateObj,
-                trackingNumber: trackingId,
-                destination: finalDestination,
-                weight: parseFloat(totalWeight) || 0,
-                profile: "Vendor",
-                fscCharges: 0,
-                discount: Math.round(discountAmount),
-                lineItems: finalVendorLineItems,
-                customerId: null,
-                vendorId,
-                shipmentId: shipment.id,
-                disclaimer: "Vendor invoice - original cost without profit",
-                totalAmount: vendorTotalCost,
-                currency: "PKR",
-                status: vendorCalculatedInvoiceStatus,
-              }),
-            });
-
-            // 7.7 Record Customer Transactions & Journal Entries
-            const customerDebitAmount =
-              Number(customerInvoice?.totalAmount) > 0
-                ? Number(customerInvoice.totalAmount)
-                : customerTotalCost;
-
-            if (customerId && customerDebitAmount > 0) {
-              await addCustomerTransaction(
-                tx,
-                customerId,
-                "DEBIT",
-                customerDebitAmount,
-                `${finalRecipientName ? `Consignee: ${finalRecipientName} | ` : ""}Tracking: ${trackingId} | Country: ${finalDestination} | Type: ${packaging} | Weight: ${totalWeight}Kg`,
-                invoiceNumber,
-                invoiceNumber,
-                shipmentDateObj,
-                session.organizationId
-              );
-            }
-
-            if (customerDebitAmount > 0) {
-              await createJournalEntryForTransaction(
-                tx,
-                "CUSTOMER_DEBIT",
-                customerDebitAmount,
-                `Customer invoice for shipment ${trackingId}`,
-                invoiceNumber,
-                invoiceNumber,
-                shipmentDateObj,
-                session.organizationId
-              );
-            }
-
-            // 7.8 Record Vendor Transactions & Journal Entries
-            const vendorDebitAmount =
-              Number(vendorInvoice?.totalAmount) > 0
-                ? Number(vendorInvoice.totalAmount)
-                : vendorTotalCost;
-
-            if (vendorId && vendorDebitAmount > 0) {
-              await addVendorTransaction(
-                tx,
-                vendorId,
-                "DEBIT",
-                vendorDebitAmount,
-                `${finalRecipientName ? `Consignee: ${finalRecipientName} | ` : ""}Tracking: ${trackingId} | Country: ${finalDestination} | Type: ${packaging} | Weight: ${totalWeight}Kg`,
-                vendorInvoiceNumber,
-                vendorInvoiceNumber,
-                shipmentDateObj,
-                session.organizationId
-              );
-            }
-
-            if (vendorDebitAmount > 0) {
-              await createJournalEntryForTransaction(
-                tx,
-                "VENDOR_DEBIT",
-                vendorDebitAmount,
-                `Vendor invoice for shipment ${trackingId}`,
-                vendorInvoiceNumber,
-                vendorInvoiceNumber,
-                shipmentDateObj,
-                session.organizationId
-              );
-            }
-
-            return {
-              shipment,
-              customerInvoice,
-              vendorInvoice,
-              customerBalance,
-              appliedBalance,
-              remainingAmount,
-              calculatedInvoiceStatus,
-              vendorBalance,
-              vendorAppliedBalance,
-              vendorRemainingAmount,
-              vendorCalculatedInvoiceStatus,
-              invoiceNumber,
-            };
+              return {
+                shipment,
+                customerInvoice,
+                vendorInvoice,
+                customerBalance,
+                custApp,
+                vendorBalance,
+                vendApp,
+              };
+            },
+            { timeout: 30000 }
+          ),
+        {
+          retries: 2,
+          onRetry: async () => {
+            invoiceNumber = await generateInvoiceNumber(prisma, session.organizationId);
           },
-          { timeout: 30000 }
-        );
-      },
-      {
-        retries: 2,
-        onRetry: async () => {
-          console.warn("add-shipment: invoice number collision detected, regenerating");
-          invoiceNumber = await generateInvoiceNumber(prisma, session.organizationId);
-        },
+        }
+      );
+    } catch (error: any) {
+      if (error?.code === "P2002") {
+        const target = Array.isArray(error?.meta?.target)
+          ? error.meta.target.join(",")
+          : String(error?.meta?.target || "");
+        if (target.includes("trackingId")) {
+          throw new HttpError(409, "Tracking ID already exists. Please enter a unique Tracking ID.");
+        }
+        if (target.includes("invoiceNumber")) {
+          throw new HttpError(409, "Invoice number collision detected. Please try submitting again.");
+        }
       }
-    );
+      throw error;
+    }
 
-    const {
-      shipment,
-      customerInvoice,
-      vendorInvoice,
-      customerBalance,
-      appliedBalance,
-      remainingAmount,
-      calculatedInvoiceStatus,
-      vendorBalance,
-      vendorAppliedBalance,
-      vendorRemainingAmount,
-      vendorCalculatedInvoiceStatus,
-    } = txResult;
-
-    // ============================================================================
-    // SECTION 9: RESPONSE
-    // ============================================================================
-    // Return success response with all created data
-    return NextResponse.json({
+    return ok({
       success: true,
       message: "Shipment added successfully.",
-      shipment,
-      invoices: {
-        customer: customerInvoice,
-        vendor: vendorInvoice
-      },
+      shipment: txResult.shipment,
+      invoices: { customer: txResult.customerInvoice, vendor: txResult.vendorInvoice },
       calculation: {
         originalPrice,
         priceWithProfit,
         fuelSurcharge: fuelSurchargeAmount,
-        discountPercentage: discountPercentage,
-        discountAmount: discountAmount,
+        discountPercentage,
+        discountAmount,
         profitPercentage: profitPercentageValue,
-        profitAmount: profitAmount,
+        profitAmount,
         customerTotalCost,
         vendorTotalCost,
         subtotal,
-        customerBalance: customerBalance,
-        appliedBalance: appliedBalance,
-        remainingAmount: remainingAmount,
-        invoiceStatus: calculatedInvoiceStatus,
-        vendorBalance: vendorBalance,
-        vendorAppliedBalance: vendorAppliedBalance,
-        vendorRemainingAmount: vendorRemainingAmount,
-        vendorInvoiceStatus: vendorCalculatedInvoiceStatus,
+        customerBalance: txResult.customerBalance,
+        appliedBalance: txResult.custApp.appliedBalance,
+        remainingAmount: txResult.custApp.remainingAmount,
+        invoiceStatus: txResult.custApp.invoiceStatus,
+        vendorBalance: txResult.vendorBalance,
+        vendorAppliedBalance: txResult.vendApp.appliedBalance,
+        vendorRemainingAmount: txResult.vendApp.remainingAmount,
+        vendorInvoiceStatus: txResult.vendApp.invoiceStatus,
       },
       receivedData: {
-        trackingId: trackingId,
-        invoiceNumber: invoiceNumber,
+        trackingId,
+        invoiceNumber,
         destination: finalDestination,
-        totalPackages: totalPackages,
-        totalWeight: totalWeight,
-        totalWeightVol: totalWeightVol,
-        calculatedValues: calculatedValues,
+        totalPackages,
+        totalWeight,
+        totalWeightVol,
+        calculatedValues,
       },
     });
-  } catch (error: any) {
-    console.error("Add shipment error:", error);
-    if (error?.code === "P2002") {
-      const target = Array.isArray(error?.meta?.target)
-        ? error?.meta?.target.join(",")
-        : String(error?.meta?.target || "");
-      if (target.includes("trackingId")) {
-        return NextResponse.json(
-          { success: false, error: "Tracking ID already exists. Please enter a unique Tracking ID." },
-          { status: 409 }
-        );
-      }
-      if (target.includes("invoiceNumber")) {
-        return NextResponse.json(
-          { success: false, error: "Invoice number collision detected. Please try submitting again." },
-          { status: 409 }
-        );
-      }
-    }
-    return NextResponse.json(
-      { success: false, error: error?.message || "Failed to add shipment." },
-      { status: 500 }
-    );
   }
-}
+);

@@ -1,5 +1,36 @@
-import { Country } from "country-state-city";
-import { money } from "@/lib/money";
+import {
+  MS_PER_DAY,
+  ageInDays,
+  buildShipmentBreakdown,
+  clamp,
+  classifyDeliveryBucket,
+  computeGrossMargin,
+  computeInvoiceSettlement,
+  computePaidByInvoiceId,
+  computeWeightedScore,
+  createInsightCollector,
+  daysBetween,
+  fmtCurrencyInt,
+  inDateWindow,
+  makeHealthFactor,
+  money,
+  monthKey,
+  monthLabel,
+  pctDelta as calcPctDelta,
+  resolveCountryName,
+  round2,
+  scoreToHealthTier,
+  shareOf,
+  sumBy,
+  toDate,
+  toIsoString,
+  type BreakdownItem,
+  type HealthFactor,
+  type InsightItem,
+} from "@/lib/analytics/shared360";
+
+export { classifyDeliveryBucket, resolveCountryName, round2 };
+export type { BreakdownItem, HealthFactor, InsightItem };
 
 export type Customer360Period = "30d" | "90d" | "6m" | "12m" | "ytd" | "all" | "custom";
 
@@ -89,37 +120,11 @@ export interface CustomerTxInput {
   createdAt: Date | string;
 }
 
-export interface HealthFactor {
-  key: string;
-  label: string;
-  score: number; // 0..100
-  weight: number; // percentage summing to 100
-  detail: string;
-  status: "strong" | "moderate" | "risk";
-}
-
-export interface InsightItem {
-  id: string;
-  severity: "positive" | "info" | "warning" | "critical";
-  title: string;
-  description: string;
-  metric?: string;
-}
-
 export interface AgingBucket {
   key: "0-30" | "31-60" | "61-90" | "90+";
   label: string;
   count: number;
   amount: number;
-  sharePct: number;
-}
-
-export interface BreakdownItem {
-  key: string;
-  label: string;
-  count: number;
-  value: number;
-  weight: number;
   sharePct: number;
 }
 
@@ -191,38 +196,56 @@ export interface Customer360Deltas {
   collectedPct: number | null;
 }
 
-const MS_PER_DAY = 86_400_000;
+const ALLOWED_PERIODS: readonly Customer360Period[] = [
+  "30d",
+  "90d",
+  "6m",
+  "12m",
+  "ytd",
+  "all",
+  "custom",
+];
 
-export function round2(n: number): number {
-  return Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
-}
-
-export function resolveCountryName(codeOrName: string | null | undefined): string {
-  const raw = (codeOrName || "").trim();
-  if (!raw) return "Unknown";
-  if (raw.length === 2) {
-    const found = Country.getCountryByCode(raw.toUpperCase());
-    if (found?.name) return found.name;
-  }
-  return raw;
-}
+const AGING_DEFS: ReadonlyArray<{
+  key: AgingBucket["key"];
+  label: string;
+  min: number;
+  max: number;
+}> = [
+  { key: "0-30", label: "0–30 Days", min: 0, max: 30 },
+  { key: "31-60", label: "31–60 Days", min: 31, max: 60 },
+  { key: "61-90", label: "61–90 Days", min: 61, max: 90 },
+  { key: "90+", label: "90+ Days", min: 91, max: Infinity },
+];
 
 export function resolveStateName(
   countryCode: string | null | undefined,
   stateCode: string | null | undefined
 ): string {
-  const st = (stateCode || "").trim();
-  if (!st) return "";
-  const cc = (countryCode || "").trim().toUpperCase();
-  if (cc.length === 2 && st.length <= 3) {
-    try {
-      // Dynamic import avoided; fallback cleanly to state code
-      return st;
-    } catch {
-      return st;
-    }
-  }
-  return st;
+  void countryCode;
+  return (stateCode || "").trim();
+}
+
+export function pctDelta(current: number, previous: number): number | null {
+  return calcPctDelta(current, previous, true);
+}
+
+function buildWindowBounds(
+  key: Customer360Period,
+  label: string,
+  from: Date,
+  to: Date
+): PeriodBounds {
+  const spanMs = Math.max(MS_PER_DAY, to.getTime() - from.getTime());
+  const previousTo = new Date(from.getTime() - 1);
+  return {
+    key,
+    label,
+    from,
+    to,
+    previousFrom: new Date(previousTo.getTime() - spanMs),
+    previousTo,
+  };
 }
 
 export function resolvePeriodBounds(
@@ -231,84 +254,38 @@ export function resolvePeriodBounds(
   customTo?: string | null,
   now: Date = new Date()
 ): PeriodBounds {
-  const allowed: Customer360Period[] = ["30d", "90d", "6m", "12m", "ytd", "all", "custom"];
-  const key: Customer360Period = allowed.includes(periodRaw as Customer360Period)
+  const key: Customer360Period = ALLOWED_PERIODS.includes(periodRaw as Customer360Period)
     ? (periodRaw as Customer360Period)
     : "12m";
-
   const end = new Date(now);
   end.setHours(23, 59, 59, 999);
 
   if (key === "all") {
-    return {
-      key,
-      label: "All Time",
-      from: null,
-      to: end,
-      previousFrom: null,
-      previousTo: null,
-    };
+    return { key, label: "All Time", from: null, to: end, previousFrom: null, previousTo: null };
   }
 
   if (key === "custom") {
-    const f = customFrom ? new Date(customFrom) : null;
-    const t = customTo ? new Date(customTo) : end;
-    if (f && !isNaN(f.getTime()) && !isNaN(t.getTime()) && f <= t) {
+    const f = toDate(customFrom);
+    const t = customTo ? toDate(customTo) : new Date(end);
+    if (f && t && f <= t) {
       f.setHours(0, 0, 0, 0);
       t.setHours(23, 59, 59, 999);
-      const span = Math.max(MS_PER_DAY, t.getTime() - f.getTime());
-      const prevTo = new Date(f.getTime() - 1);
-      const prevFrom = new Date(prevTo.getTime() - span);
-      return {
-        key,
-        label: "Custom Range",
-        from: f,
-        to: t,
-        previousFrom: prevFrom,
-        previousTo: prevTo,
-      };
+      return buildWindowBounds(key, "Custom Range", f, t);
     }
   }
 
-  let from = new Date(end);
-  let label = "Last 12 Months";
-  if (key === "30d") {
-    from = new Date(end.getTime() - 29 * MS_PER_DAY);
-    label = "Last 30 Days";
-  } else if (key === "90d") {
-    from = new Date(end.getTime() - 89 * MS_PER_DAY);
-    label = "Last 90 Days";
-  } else if (key === "6m") {
-    from = new Date(end.getFullYear(), end.getMonth() - 5, 1);
-    label = "Last 6 Months";
-  } else if (key === "ytd") {
-    from = new Date(end.getFullYear(), 0, 1);
-    label = "Year to Date";
-  } else {
-    from = new Date(end.getFullYear(), end.getMonth() - 11, 1);
-    label = "Last 12 Months";
-  }
-  from.setHours(0, 0, 0, 0);
-
-  const spanMs = Math.max(MS_PER_DAY, end.getTime() - from.getTime());
-  const previousTo = new Date(from.getTime() - 1);
-  const previousFrom = new Date(previousTo.getTime() - spanMs);
-
-  return {
-    key,
-    label,
-    from,
-    to: end,
-    previousFrom,
-    previousTo,
+  const presets: Record<string, [Date, string]> = {
+    "30d": [new Date(end.getTime() - 29 * MS_PER_DAY), "Last 30 Days"],
+    "90d": [new Date(end.getTime() - 89 * MS_PER_DAY), "Last 90 Days"],
+    "6m": [new Date(end.getFullYear(), end.getMonth() - 5, 1), "Last 6 Months"],
+    ytd: [new Date(end.getFullYear(), 0, 1), "Year to Date"],
   };
-}
-
-export function pctDelta(current: number, previous: number): number | null {
-  if (!Number.isFinite(previous) || Math.abs(previous) < 0.0001) {
-    return current > 0 ? 100 : null;
-  }
-  return round2(((current - previous) / Math.abs(previous)) * 100);
+  const [from, label] = presets[key] ?? [
+    new Date(end.getFullYear(), end.getMonth() - 11, 1),
+    "Last 12 Months",
+  ];
+  from.setHours(0, 0, 0, 0);
+  return buildWindowBounds(key, label, from, end);
 }
 
 export function evaluateDocumentHealth(
@@ -317,121 +294,25 @@ export function evaluateDocumentHealth(
   docExpiry: string | null | undefined,
   now: Date = new Date()
 ): DocumentHealth {
-  const hasDoc = Boolean((docType || "").trim() || (docNumber || "").trim());
-  if (!hasDoc) {
-    return {
-      status: "missing",
-      label: "Missing KYC",
-      daysRemaining: null,
-      expiryDate: null,
-    };
+  if (!(docType || "").trim() && !(docNumber || "").trim()) {
+    return { status: "missing", label: "Missing KYC", daysRemaining: null, expiryDate: null };
   }
-  if (!docExpiry || !docExpiry.trim()) {
-    return {
-      status: "no_expiry",
-      label: "No Expiry Recorded",
-      daysRemaining: null,
-      expiryDate: null,
-    };
+  if (!docExpiry?.trim()) {
+    return { status: "no_expiry", label: "No Expiry Recorded", daysRemaining: null, expiryDate: null };
   }
-  const parsed = new Date(docExpiry);
-  if (isNaN(parsed.getTime())) {
-    return {
-      status: "no_expiry",
-      label: docExpiry,
-      daysRemaining: null,
-      expiryDate: docExpiry,
-    };
+  const parsed = toDate(docExpiry);
+  if (!parsed) {
+    return { status: "no_expiry", label: docExpiry, daysRemaining: null, expiryDate: docExpiry };
   }
-  const diffDays = Math.ceil((parsed.getTime() - now.getTime()) / MS_PER_DAY);
+  const diffDays = daysBetween(now, parsed, { round: "ceil" })!;
+  const expiryDate = parsed.toISOString();
   if (diffDays < 0) {
-    return {
-      status: "expired",
-      label: `Expired ${Math.abs(diffDays)}d ago`,
-      daysRemaining: diffDays,
-      expiryDate: parsed.toISOString(),
-    };
+    return { status: "expired", label: `Expired ${Math.abs(diffDays)}d ago`, daysRemaining: diffDays, expiryDate };
   }
   if (diffDays <= 30) {
-    return {
-      status: "expiring_soon",
-      label: `Expiring in ${diffDays}d`,
-      daysRemaining: diffDays,
-      expiryDate: parsed.toISOString(),
-    };
+    return { status: "expiring_soon", label: `Expiring in ${diffDays}d`, daysRemaining: diffDays, expiryDate };
   }
-  return {
-    status: "valid",
-    label: "Verified",
-    daysRemaining: diffDays,
-    expiryDate: parsed.toISOString(),
-  };
-}
-
-function inWindow(dateVal: Date | string, from: Date | null, to: Date): boolean {
-  const t = new Date(dateVal).getTime();
-  if (isNaN(t)) return false;
-  if (from && t < from.getTime()) return false;
-  return t <= to.getTime();
-}
-
-export function classifyDeliveryBucket(status: string | null | undefined): "delivered" | "in_transit" | "exception" | "pending" {
-  const s = (status || "").trim().toLowerCase();
-  if (!s || s === "pending" || s === "processed" || s === "awaiting payment") return "pending";
-  if (s.includes("deliver") && !s.includes("out for")) return "delivered";
-  if (s.includes("lost") || s.includes("fail") || s.includes("cancel") || s.includes("return") || s.includes("hold")) {
-    return "exception";
-  }
-  return "in_transit";
-}
-
-function toMonthKey(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
-
-function formatMonthLabel(key: string): string {
-  const [y, m] = key.split("-").map(Number);
-  const dt = new Date(y, (m || 1) - 1, 1);
-  return dt.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
-}
-
-function buildBreakdown(
-  items: Array<{ key: string; label: string; value: number; weight: number }>
-): BreakdownItem[] {
-  const map = new Map<string, { label: string; count: number; value: number; weight: number }>();
-  for (const item of items) {
-    const k = item.key || "Unknown";
-    const existing = map.get(k);
-    if (existing) {
-      existing.count += 1;
-      existing.value += item.value;
-      existing.weight += item.weight;
-    } else {
-      map.set(k, {
-        label: item.label || k,
-        count: 1,
-        value: item.value,
-        weight: item.weight,
-      });
-    }
-  }
-  const totalVal = Array.from(map.values()).reduce((s, v) => s + v.value, 0);
-  const totalCount = Array.from(map.values()).reduce((s, v) => s + v.count, 0);
-  return Array.from(map.entries())
-    .map(([key, v]) => ({
-      key,
-      label: v.label,
-      count: v.count,
-      value: round2(v.value),
-      weight: round2(v.weight),
-      sharePct:
-        totalVal > 0
-          ? round2((v.value / totalVal) * 100)
-          : totalCount > 0
-          ? round2((v.count / totalCount) * 100)
-          : 0,
-    }))
-    .sort((a, b) => b.value - a.value || b.count - a.count);
+  return { status: "valid", label: "Verified", daysRemaining: diffDays, expiryDate };
 }
 
 export function buildAgingBuckets(
@@ -446,25 +327,17 @@ export function buildAgingBuckets(
   }>,
   now: Date = new Date()
 ): { buckets: AgingBucket[]; totalOpen: number; overdueCount: number } {
-  const defs: Array<{ key: AgingBucket["key"]; label: string; min: number; max: number }> = [
-    { key: "0-30", label: "0–30 Days", min: 0, max: 30 },
-    { key: "31-60", label: "31–60 Days", min: 31, max: 60 },
-    { key: "61-90", label: "61–90 Days", min: 61, max: 90 },
-    { key: "90+", label: "90+ Days", min: 91, max: Infinity },
-  ];
-  const counts = new Map<AgingBucket["key"], { count: number; amount: number }>();
-  defs.forEach((d) => counts.set(d.key, { count: 0, amount: 0 }));
-
+  const totals = new Map<AgingBucket["key"], { count: number; amount: number }>(
+    AGING_DEFS.map((d) => [d.key, { count: 0, amount: 0 }])
+  );
   let totalOpen = 0;
   let overdueCount = 0;
+
   for (const inv of invoices) {
     if (inv.status === "Cancelled" || inv.dueAmount <= 0.01) continue;
-    const invDate = new Date(inv.invoiceDate);
-    const ageDays = isNaN(invDate.getTime())
-      ? 0
-      : Math.max(0, Math.floor((now.getTime() - invDate.getTime()) / MS_PER_DAY));
-    const bucketDef = defs.find((d) => ageDays >= d.min && ageDays <= d.max) ?? defs[3];
-    const entry = counts.get(bucketDef.key)!;
+    const ageDays = ageInDays(inv.invoiceDate, now);
+    const def = AGING_DEFS.find((d) => ageDays >= d.min && ageDays <= d.max) ?? AGING_DEFS[3];
+    const entry = totals.get(def.key)!;
     entry.count += 1;
     entry.amount += inv.dueAmount;
     totalOpen += inv.dueAmount;
@@ -472,14 +345,14 @@ export function buildAgingBuckets(
   }
 
   return {
-    buckets: defs.map((d) => {
-      const e = counts.get(d.key)!;
+    buckets: AGING_DEFS.map((d) => {
+      const e = totals.get(d.key)!;
       return {
         key: d.key,
         label: d.label,
         count: e.count,
         amount: round2(e.amount),
-        sharePct: totalOpen > 0 ? round2((e.amount / totalOpen) * 100) : 0,
+        sharePct: shareOf(e.amount, totalOpen),
       };
     }),
     totalOpen: round2(totalOpen),
@@ -512,11 +385,11 @@ export function computeCustomerHealth(params: {
 } {
   const {
     allSentShipmentsCount,
-    daysSinceLastShipment,
+    daysSinceLastShipment: days,
     periodShipments,
-    revenueDeltaPct,
+    revenueDeltaPct: revDelta,
     collectionRatePct,
-    creditUtilizationPct,
+    creditUtilizationPct: creditUtil,
     creditLimit,
     overdueInvoiceCount,
     deliveryRatePct,
@@ -532,164 +405,98 @@ export function computeCustomerHealth(params: {
       segment: "New",
       churnRisk: "Medium",
       factors: [
-        {
-          key: "recency",
-          label: "Recency",
-          score: 50,
-          weight: 25,
-          detail: "No shipments dispatched yet",
-          status: "moderate",
-        },
-        {
-          key: "momentum",
-          label: "Revenue Momentum",
-          score: 50,
-          weight: 25,
-          detail: "Awaiting first order activity",
-          status: "moderate",
-        },
-        {
-          key: "payment",
-          label: "Payment Discipline",
-          score: 100,
-          weight: 25,
-          detail: "Clean balance — no overdue invoices",
-          status: "strong",
-        },
-        {
-          key: "reliability",
-          label: "Delivery Reliability",
-          score: 50,
-          weight: 15,
-          detail: "No delivery history recorded yet",
-          status: "moderate",
-        },
-        {
-          key: "credit",
-          label: "Credit Headroom",
-          score: 100,
-          weight: 10,
-          detail: creditLimit > 0 ? "0% credit limit utilized" : "No credit limit cap set",
-          status: "strong",
-        },
+        makeHealthFactor("recency", "Recency", 50, 25, "No shipments dispatched yet"),
+        makeHealthFactor("momentum", "Revenue Momentum", 50, 25, "Awaiting first order activity"),
+        makeHealthFactor("payment", "Payment Discipline", 100, 25, "Clean balance — no overdue invoices"),
+        makeHealthFactor("reliability", "Delivery Reliability", 50, 15, "No delivery history recorded yet"),
+        makeHealthFactor(
+          "credit",
+          "Credit Headroom",
+          100,
+          10,
+          creditLimit > 0 ? "0% credit limit utilized" : "No credit limit cap set"
+        ),
       ],
     };
   }
 
-  // Recency score (25%)
-  let recencyScore = 100;
-  let recencyDetail = "Active this week";
-  if (daysSinceLastShipment == null) {
-    recencyScore = 30;
-    recencyDetail = "No recent shipment date";
-  } else if (daysSinceLastShipment <= 14) {
-    recencyScore = 100;
-    recencyDetail = `Last shipped ${daysSinceLastShipment}d ago`;
-  } else if (daysSinceLastShipment <= 30) {
-    recencyScore = 88;
-    recencyDetail = `Last shipped ${daysSinceLastShipment}d ago`;
-  } else if (daysSinceLastShipment <= 60) {
-    recencyScore = 65;
-    recencyDetail = `${daysSinceLastShipment}d since last shipment`;
-  } else if (daysSinceLastShipment <= 90) {
-    recencyScore = 40;
-    recencyDetail = `${daysSinceLastShipment}d quiet — follow up`;
-  } else {
-    recencyScore = 15;
-    recencyDetail = `Dormant for ${daysSinceLastShipment}d`;
-  }
+  const [recencyScore, recencyDetail]: [number, string] =
+    days == null
+      ? [30, "No recent shipment date"]
+      : days <= 14
+        ? [100, `Last shipped ${days}d ago`]
+        : days <= 30
+          ? [88, `Last shipped ${days}d ago`]
+          : days <= 60
+            ? [65, `${days}d since last shipment`]
+            : days <= 90
+              ? [40, `${days}d quiet — follow up`]
+              : [15, `Dormant for ${days}d`];
 
-  // Momentum score (25%)
-  let momentumScore = 65;
-  let momentumDetail = `${periodShipments} shipments in selected period`;
-  if (revenueDeltaPct != null) {
-    if (revenueDeltaPct >= 20) {
-      momentumScore = 100;
-      momentumDetail = `Revenue up +${revenueDeltaPct}% vs prior period`;
-    } else if (revenueDeltaPct >= 0) {
-      momentumScore = 82;
-      momentumDetail = `Steady growth (+${revenueDeltaPct}%)`;
-    } else if (revenueDeltaPct >= -20) {
-      momentumScore = 58;
-      momentumDetail = `Mild dip (${revenueDeltaPct}%) vs prior period`;
-    } else {
-      momentumScore = 28;
-      momentumDetail = `Sharp drop (${revenueDeltaPct}%) vs prior period`;
-    }
-  } else if (periodShipments === 0) {
-    momentumScore = 25;
-    momentumDetail = "No orders in selected period";
-  }
+  const [momentumScore, momentumDetail]: [number, string] =
+    revDelta != null
+      ? revDelta >= 20
+        ? [100, `Revenue up +${revDelta}% vs prior period`]
+        : revDelta >= 0
+          ? [82, `Steady growth (+${revDelta}%)`]
+          : revDelta >= -20
+            ? [58, `Mild dip (${revDelta}%) vs prior period`]
+            : [28, `Sharp drop (${revDelta}%) vs prior period`]
+      : periodShipments === 0
+        ? [25, "No orders in selected period"]
+        : [65, `${periodShipments} shipments in selected period`];
 
-  // Payment discipline (25%)
-  let paymentScore = Math.max(0, Math.min(100, Math.round(collectionRatePct)));
-  if (overdueInvoiceCount > 0) {
-    paymentScore = Math.max(10, paymentScore - Math.min(40, overdueInvoiceCount * 10));
-  }
+  const basePay = clamp(Math.round(collectionRatePct), 0, 100);
+  const paymentScore =
+    overdueInvoiceCount > 0 ? Math.max(10, basePay - Math.min(40, overdueInvoiceCount * 10)) : basePay;
   const paymentDetail =
     overdueInvoiceCount > 0
       ? `${overdueInvoiceCount} invoice${overdueInvoiceCount === 1 ? "" : "s"} overdue · ${round2(collectionRatePct)}% collected`
       : `${round2(collectionRatePct)}% of invoiced value collected`;
 
-  // Delivery reliability (15%)
-  const reliabilityScore = Math.max(20, Math.min(100, Math.round(deliveryRatePct || 85)));
+  const reliabilityScore = clamp(Math.round(deliveryRatePct || 85), 20, 100);
   const reliabilityDetail = `${round2(deliveryRatePct)}% delivered successfully`;
 
-  // Credit headroom (10%)
-  let creditScore = 95;
-  let creditDetail = "No credit cap configured";
-  if (creditLimit > 0) {
-    if (creditUtilizationPct <= 50) {
-      creditScore = 100;
-      creditDetail = `${round2(creditUtilizationPct)}% of credit limit used`;
-    } else if (creditUtilizationPct <= 80) {
-      creditScore = 70;
-      creditDetail = `${round2(creditUtilizationPct)}% of credit limit used`;
-    } else if (creditUtilizationPct <= 100) {
-      creditScore = 35;
-      creditDetail = `High utilization (${round2(creditUtilizationPct)}%)`;
-    } else {
-      creditScore = 5;
-      creditDetail = `Over credit limit (${round2(creditUtilizationPct)}%)`;
-    }
-  }
+  const [creditScore, creditDetail]: [number, string] =
+    creditLimit <= 0
+      ? [95, "No credit cap configured"]
+      : creditUtil <= 50
+        ? [100, `${round2(creditUtil)}% of credit limit used`]
+        : creditUtil <= 80
+          ? [70, `${round2(creditUtil)}% of credit limit used`]
+          : creditUtil <= 100
+            ? [35, `High utilization (${round2(creditUtil)}%)`]
+            : [5, `Over credit limit (${round2(creditUtil)}%)`];
 
-  const toStatus = (s: number): HealthFactor["status"] =>
-    s >= 75 ? "strong" : s >= 45 ? "moderate" : "risk";
-
-  const factors: HealthFactor[] = [
-    { key: "recency", label: "Recency", score: recencyScore, weight: 25, detail: recencyDetail, status: toStatus(recencyScore) },
-    { key: "momentum", label: "Revenue Momentum", score: momentumScore, weight: 25, detail: momentumDetail, status: toStatus(momentumScore) },
-    { key: "payment", label: "Payment Discipline", score: paymentScore, weight: 25, detail: paymentDetail, status: toStatus(paymentScore) },
-    { key: "reliability", label: "Delivery Reliability", score: reliabilityScore, weight: 15, detail: reliabilityDetail, status: toStatus(reliabilityScore) },
-    { key: "credit", label: "Credit Headroom", score: creditScore, weight: 10, detail: creditDetail, status: toStatus(creditScore) },
+  const factors = [
+    makeHealthFactor("recency", "Recency", recencyScore, 25, recencyDetail),
+    makeHealthFactor("momentum", "Revenue Momentum", momentumScore, 25, momentumDetail),
+    makeHealthFactor("payment", "Payment Discipline", paymentScore, 25, paymentDetail),
+    makeHealthFactor("reliability", "Delivery Reliability", reliabilityScore, 15, reliabilityDetail),
+    makeHealthFactor("credit", "Credit Headroom", creditScore, 10, creditDetail),
   ];
 
-  const weighted = factors.reduce((s, f) => s + f.score * (f.weight / 100), 0);
-  const score = Math.round(activeStatus === "Inactive" ? Math.min(weighted, 45) : weighted);
+  const score = computeWeightedScore(factors, activeStatus === "Inactive" ? 45 : undefined);
+  const tier = scoreToHealthTier(score);
+  const churnRisk: "Low" | "Medium" | "High" =
+    (days ?? 999) > 90 || score < 45 || activeStatus === "Inactive"
+      ? "High"
+      : (days ?? 0) > 45 || score < 65
+        ? "Medium"
+        : "Low";
 
-  const tier: "Excellent" | "Healthy" | "Watch" | "At Risk" | "New" =
-    score >= 82 ? "Excellent" : score >= 65 ? "Healthy" : score >= 45 ? "Watch" : "At Risk";
-
-  let churnRisk: "Low" | "Medium" | "High" = "Low";
-  if ((daysSinceLastShipment ?? 999) > 90 || score < 45 || activeStatus === "Inactive") {
-    churnRisk = "High";
-  } else if ((daysSinceLastShipment ?? 0) > 45 || score < 65) {
-    churnRisk = "Medium";
-  }
-
-  let segment: "VIP" | "Growth" | "Steady" | "At Risk" | "Dormant" | "New" = "Steady";
-  if (activeStatus === "Inactive" || (daysSinceLastShipment ?? 0) > 120) {
-    segment = "Dormant";
-  } else if (orgRevenueSharePct >= 10 || (allSentShipmentsCount >= 20 && score >= 70)) {
-    segment = "VIP";
-  } else if (revenueDeltaPct != null && revenueDeltaPct >= 20 && periodShipments >= 2) {
-    segment = "Growth";
-  } else if (churnRisk === "High" || overdueInvoiceCount >= 3) {
-    segment = "At Risk";
-  } else if (allSentShipmentsCount <= 3 && (daysSinceLastShipment ?? 999) <= 45) {
-    segment = "New";
-  }
+  const segment: "VIP" | "Growth" | "Steady" | "At Risk" | "Dormant" | "New" =
+    activeStatus === "Inactive" || (days ?? 0) > 120
+      ? "Dormant"
+      : orgRevenueSharePct >= 10 || (allSentShipmentsCount >= 20 && score >= 70)
+        ? "VIP"
+        : revDelta != null && revDelta >= 20 && periodShipments >= 2
+          ? "Growth"
+          : churnRisk === "High" || overdueInvoiceCount >= 3
+            ? "At Risk"
+            : allSentShipmentsCount <= 3 && (days ?? 999) <= 45
+              ? "New"
+              : "Steady";
 
   return { score, tier, segment, churnRisk, factors };
 }
@@ -711,113 +518,121 @@ export function generateInsights(params: {
     kpis,
     deltas,
     health,
-    daysSinceLastShipment,
     overdueInvoiceCount,
     overdueAmount,
     topDestination,
     docHealth,
     activeStatus,
   } = params;
-
-  const fmt = (v: number) => `${currency} ${Math.round(v).toLocaleString()}`;
-  const insights: InsightItem[] = [];
+  const fmt = (v: number) => fmtCurrencyInt(currency, v);
+  const insights = createInsightCollector(6);
 
   if (activeStatus === "Inactive") {
-    insights.push({
-      id: "inactive-account",
-      severity: "critical",
-      title: "Account marked Inactive",
-      description: "Reactivate this profile before creating new shipments or extending credit terms.",
-    });
+    insights.add(
+      "inactive-account",
+      "critical",
+      "Account marked Inactive",
+      "Reactivate this profile before creating new shipments or extending credit terms."
+    );
   }
-
   if (kpis.creditLimit > 0 && kpis.creditUtilizationPct >= 85) {
-    insights.push({
-      id: "credit-limit",
-      severity: kpis.creditUtilizationPct > 100 ? "critical" : "warning",
-      title:
-        kpis.creditUtilizationPct > 100
-          ? "Credit limit exceeded"
-          : "Approaching credit limit",
-      description: `Receivable balance of ${fmt(kpis.outstandingReceivable)} uses ${kpis.creditUtilizationPct.toFixed(1)}% of the ${fmt(kpis.creditLimit)} credit limit.`,
-      metric: `${kpis.creditUtilizationPct.toFixed(0)}%`,
-    });
+    const exceeded = kpis.creditUtilizationPct > 100;
+    insights.add(
+      "credit-limit",
+      exceeded ? "critical" : "warning",
+      exceeded ? "Credit limit exceeded" : "Approaching credit limit",
+      `Receivable balance of ${fmt(kpis.outstandingReceivable)} uses ${kpis.creditUtilizationPct.toFixed(1)}% of the ${fmt(kpis.creditLimit)} credit limit.`,
+      `${kpis.creditUtilizationPct.toFixed(0)}%`
+    );
   }
-
   if (overdueInvoiceCount > 0) {
-    insights.push({
-      id: "overdue-invoices",
-      severity: overdueInvoiceCount >= 3 ? "critical" : "warning",
-      title: `${overdueInvoiceCount} overdue invoice${overdueInvoiceCount === 1 ? "" : "s"} (>30d)`,
-      description: `Follow up on ${fmt(overdueAmount)} in aged receivables to protect cash flow.`,
-      metric: fmt(overdueAmount),
-    });
+    insights.add(
+      "overdue-invoices",
+      overdueInvoiceCount >= 3 ? "critical" : "warning",
+      `${overdueInvoiceCount} overdue invoice${overdueInvoiceCount === 1 ? "" : "s"} (>30d)`,
+      `Follow up on ${fmt(overdueAmount)} in aged receivables to protect cash flow.`,
+      fmt(overdueAmount)
+    );
   }
-
   if (docHealth.status === "expired" || docHealth.status === "expiring_soon") {
-    insights.push({
-      id: "kyc-expiry",
-      severity: docHealth.status === "expired" ? "critical" : "warning",
-      title: docHealth.status === "expired" ? "KYC document expired" : "KYC document expiring soon",
-      description: `Request renewed compliance documentation (${docHealth.label}).`,
-    });
+    const expired = docHealth.status === "expired";
+    insights.add(
+      "kyc-expiry",
+      expired ? "critical" : "warning",
+      expired ? "KYC document expired" : "KYC document expiring soon",
+      `Request renewed compliance documentation (${docHealth.label}).`
+    );
   } else if (docHealth.status === "missing") {
-    insights.push({
-      id: "kyc-missing",
-      severity: "info",
-      title: "Missing KYC documentation",
-      description: "Add CNIC, Passport, NTN, or Tax ID details to complete compliance verification.",
-    });
+    insights.add(
+      "kyc-missing",
+      "info",
+      "Missing KYC documentation",
+      "Add CNIC, Passport, NTN, or Tax ID details to complete compliance verification."
+    );
   }
-
   if (deltas.revenuePct != null && kpis.revenue > 0 && deltas.revenuePct <= -20) {
-    insights.push({
-      id: "revenue-decline",
-      severity: "warning",
-      title: "Revenue contraction detected",
-      description: `Billing declined ${deltas.revenuePct}% vs the prior period. Schedule an account review to diagnose volume shift.`,
-      metric: `${deltas.revenuePct}%`,
-    });
+    insights.add(
+      "revenue-decline",
+      "warning",
+      "Revenue contraction detected",
+      `Billing declined ${deltas.revenuePct}% vs the prior period. Schedule an account review to diagnose volume shift.`,
+      `${deltas.revenuePct}%`
+    );
   }
-
   if (topDestination && topDestination.sharePct >= 45 && kpis.sentShipments >= 3) {
-    insights.push({
-      id: "lane-concentration",
-      severity: "info",
-      title: `Primary lane: ${topDestination.label}`,
-      description: `${topDestination.sharePct.toFixed(1)}% of shipping value flows to ${topDestination.label}. Negotiate dedicated carrier lane rates.`,
-      metric: `${topDestination.sharePct.toFixed(0)}%`,
-    });
+    insights.add(
+      "lane-concentration",
+      "info",
+      `Primary lane: ${topDestination.label}`,
+      `${topDestination.sharePct.toFixed(1)}% of shipping value flows to ${topDestination.label}. Negotiate dedicated carrier lane rates.`,
+      `${topDestination.sharePct.toFixed(0)}%`
+    );
   }
-
   if (kpis.grossProfit > 0 && kpis.grossMarginPct < 10 && kpis.revenue > 0) {
-    insights.push({
-      id: "thin-margin",
-      severity: "warning",
-      title: "Thin gross margin",
-      description: `Account margin is ${kpis.grossMarginPct.toFixed(1)}%. Review carrier buy rates and fuel surcharges.`,
-      metric: `${kpis.grossMarginPct.toFixed(1)}%`,
-    });
+    insights.add(
+      "thin-margin",
+      "warning",
+      "Thin gross margin",
+      `Account margin is ${kpis.grossMarginPct.toFixed(1)}%. Review carrier buy rates and fuel surcharges.`,
+      `${kpis.grossMarginPct.toFixed(1)}%`
+    );
   } else if (kpis.grossMarginPct >= 25 && kpis.revenue > 0) {
-    insights.push({
-      id: "high-margin",
-      severity: "positive",
-      title: "High-margin account",
-      description: `Generating ${kpis.grossMarginPct.toFixed(1)}% gross margin (${fmt(kpis.grossProfit)} profit). Prioritize retention & SLA.`,
-      metric: `${kpis.grossMarginPct.toFixed(1)}%`,
-    });
+    insights.add(
+      "high-margin",
+      "positive",
+      "High-margin account",
+      `Generating ${kpis.grossMarginPct.toFixed(1)}% gross margin (${fmt(kpis.grossProfit)} profit). Prioritize retention & SLA.`,
+      `${kpis.grossMarginPct.toFixed(1)}%`
+    );
   }
-
   if (insights.length === 0 && health.score >= 65) {
-    insights.push({
-      id: "healthy-account",
-      severity: "positive",
-      title: "Healthy, balanced relationship",
-      description: "No operational or credit anomalies detected across shipments, invoices, or collections.",
-    });
+    insights.add(
+      "healthy-account",
+      "positive",
+      "Healthy, balanced relationship",
+      "No operational or credit anomalies detected across shipments, invoices, or collections."
+    );
   }
+  return insights.list();
+}
 
-  return insights.slice(0, 6);
+function mapBaseShipment(s: ShipmentInput) {
+  return {
+    id: s.id,
+    trackingId: s.trackingId || s.referenceNumber,
+    invoiceNumber: s.invoiceNumber,
+    destination: s.destination,
+    destinationName: resolveCountryName(s.destination),
+    vendor: s.vendor || "—",
+    serviceMode: s.serviceMode || s.shippingMode || "—",
+    packaging: s.packaging || "—",
+    weight: round2(s.totalWeight || s.weight || 0),
+    totalPackages: s.totalPackages || s.amount || 1,
+    totalCost: round2(money(s.totalCost)),
+    shipmentDate: toIsoString(s.shipmentDate),
+    deliveryStatus: s.deliveryStatus || s.trackingStatus || "Pending",
+    invoiceStatus: s.invoiceStatus || "Unpaid",
+  };
 }
 
 export function buildCustomer360Analytics(input: {
@@ -858,140 +673,90 @@ export function buildCustomer360Analytics(input: {
   const now = input.now ?? new Date();
   const { period, customer } = input;
 
+  // Ledger convention (src/lib/server/ledger.ts): negative = customer owes us; positive = credit
   const netBalance = round2(money(customer.currentBalance));
-  // Repo ledger convention (src/lib/server/ledger.ts):
-  // DEBIT (invoice) decrements balance (negative = customer owes us)
-  // CREDIT (payment) increments balance (positive = advance/credit)
   const outstandingReceivable = netBalance < 0 ? round2(Math.abs(netBalance)) : 0;
   const creditBalance = netBalance > 0 ? round2(netBalance) : 0;
   const creditLimit = round2(Math.max(0, money(customer.creditLimit)));
-  const creditUtilizationPct =
-    creditLimit > 0 ? round2((outstandingReceivable / creditLimit) * 100) : 0;
+  const creditUtilizationPct = shareOf(outstandingReceivable, creditLimit);
 
-  // Map invoice paid totals from PaymentAllocation + direct payments
-  const paidByInvoiceId = new Map<number, number>();
-  const invoiceIdByNumber = new Map<string, number>();
-  for (const inv of input.customerInvoices) {
-    invoiceIdByNumber.set(inv.invoiceNumber, inv.id);
-    const allocSum = (inv.allocations ?? []).reduce((s, a) => s + money(a.amount), 0);
-    paidByInvoiceId.set(inv.id, round2(allocSum));
-  }
+  const paidByInvoiceId = computePaidByInvoiceId(input.customerInvoices, input.payments, "INCOME");
 
-  for (const pay of input.payments) {
-    if (pay.transactionType !== "INCOME" || !pay.invoice) continue;
-    const invId = invoiceIdByNumber.get(pay.invoice);
-    if (invId == null) continue;
-    const allocs = pay.allocations ?? [];
-    if (allocs.some((a) => a.invoiceId === invId)) continue;
-    const elsewhere = allocs.reduce((s, a) => s + money(a.amount), 0);
-    const unallocated = Math.max(0, round2(money(pay.amount) - elsewhere));
-    if (unallocated > 0) {
-      paidByInvoiceId.set(invId, round2((paidByInvoiceId.get(invId) ?? 0) + unallocated));
-    }
-  }
-
-  // Enrich invoices with vendor cost, profit, paidAmount, dueAmount, ageDays
   const enrichedInvoicesAll = input.customerInvoices.map((inv) => {
-    const totalAmount = round2(money(inv.totalAmount));
-    const paidAmount = round2(Math.min(totalAmount, paidByInvoiceId.get(inv.id) ?? 0));
-    const dueAmount =
-      inv.status === "Cancelled"
-        ? 0
-        : inv.status === "Paid" && paidAmount === 0
-        ? 0
-        : round2(Math.max(0, totalAmount - paidAmount));
+    const s = computeInvoiceSettlement(inv, paidByInvoiceId.get(inv.id) ?? 0, now);
     const vendorCost =
       (inv.shipmentId != null ? input.vendorCostByShipmentId.get(inv.shipmentId) : undefined) ??
       input.vendorCostByCustomerInvoiceNumber.get(inv.invoiceNumber) ??
       0;
-    const invDate = new Date(inv.invoiceDate);
-    const ageDays = isNaN(invDate.getTime())
-      ? 0
-      : Math.max(0, Math.floor((now.getTime() - invDate.getTime()) / MS_PER_DAY));
     return {
       id: inv.id,
       invoiceNumber: inv.invoiceNumber,
-      invoiceDate: new Date(inv.invoiceDate).toISOString(),
+      invoiceDate: toIsoString(inv.invoiceDate),
       trackingNumber: inv.trackingNumber,
       destination: inv.destination,
       destinationName: resolveCountryName(inv.destination),
       weight: round2(inv.weight || 0),
       status: inv.status,
-      totalAmount,
-      paidAmount,
-      dueAmount,
+      totalAmount: s.totalAmount,
+      paidAmount: s.paidAmount,
+      dueAmount: s.dueAmount,
       vendorCost: round2(vendorCost),
-      profit: round2(totalAmount - vendorCost),
+      profit: round2(s.totalAmount - vendorCost),
       currency: inv.currency || input.currency,
       shipmentId: inv.shipmentId,
-      ageDays,
-      isOverdue: inv.status !== "Cancelled" && dueAmount > 0.01 && ageDays > 30,
+      ageDays: s.ageDays,
+      isOverdue: s.isOverdue,
     };
   });
 
-  // Shipments lookup maps
   const vendorCostForShipment = (s: ShipmentInput): number => {
     const byId = input.vendorCostByShipmentId.get(s.id);
     if (byId != null && byId > 0) return byId;
-    if (s.invoiceNumber) {
-      const byInv = input.vendorCostByCustomerInvoiceNumber.get(s.invoiceNumber);
-      if (byInv != null && byInv > 0) return byInv;
-    }
+    const byInv = s.invoiceNumber
+      ? input.vendorCostByCustomerInvoiceNumber.get(s.invoiceNumber)
+      : undefined;
+    if (byInv != null && byInv > 0) return byInv;
     const cosNum = money(s.cos);
     return cosNum > 0 ? cosNum : 0;
   };
 
   // Period-filtered datasets
-  const periodSent = input.sentShipments.filter((s) =>
-    inWindow(s.shipmentDate, period.from, period.to)
-  );
-  const periodReceived = input.receivedShipments.filter((s) =>
-    inWindow(s.shipmentDate, period.from, period.to)
-  );
-  const prevSent = period.previousFrom && period.previousTo
-    ? input.sentShipments.filter((s) =>
-        inWindow(s.shipmentDate, period.previousFrom, period.previousTo!)
-      )
-    : [];
-
+  const periodSent = input.sentShipments.filter((s) => inDateWindow(s.shipmentDate, period.from, period.to));
+  const periodReceived = input.receivedShipments.filter((s) => inDateWindow(s.shipmentDate, period.from, period.to));
+  const prevSent =
+    period.previousFrom && period.previousTo
+      ? input.sentShipments.filter((s) => inDateWindow(s.shipmentDate, period.previousFrom, period.previousTo!))
+      : [];
   const periodInvoices = enrichedInvoicesAll.filter(
-    (inv) => inv.status !== "Cancelled" && inWindow(inv.invoiceDate, period.from, period.to)
+    (inv) => inv.status !== "Cancelled" && inDateWindow(inv.invoiceDate, period.from, period.to)
   );
   const periodPayments = input.payments.filter(
-    (p) => p.transactionType === "INCOME" && inWindow(p.date, period.from, period.to)
+    (p) => p.transactionType === "INCOME" && inDateWindow(p.date, period.from, period.to)
   );
-  const prevPayments = period.previousFrom && period.previousTo
-    ? input.payments.filter(
-        (p) =>
-          p.transactionType === "INCOME" &&
-          inWindow(p.date, period.previousFrom, period.previousTo!)
-      )
-    : [];
-  const periodCreditNotes = input.creditNotes.filter((cn) =>
-    inWindow(cn.date, period.from, period.to)
-  );
+  const prevPayments =
+    period.previousFrom && period.previousTo
+      ? input.payments.filter(
+          (p) => p.transactionType === "INCOME" && inDateWindow(p.date, period.previousFrom, period.previousTo!)
+        )
+      : [];
+  const periodCreditNotes = input.creditNotes.filter((cn) => inDateWindow(cn.date, period.from, period.to));
 
-  // Core KPIs for selected period
-  const sentRevenue = periodSent.reduce((s, sh) => s + money(sh.totalCost), 0);
-  const invoiceRevenue = periodInvoices.reduce((s, inv) => s + inv.totalAmount, 0);
+  // Core KPIs
+  const sentRevenue = sumBy(periodSent, (sh) => money(sh.totalCost));
+  const invoiceRevenue = sumBy(periodInvoices, (inv) => inv.totalAmount);
   const revenue = round2(Math.max(invoiceRevenue, sentRevenue));
-
-  const costFromShipments = periodSent.reduce((s, sh) => s + vendorCostForShipment(sh), 0);
-  const costFromInvoices = periodInvoices.reduce((s, inv) => s + inv.vendorCost, 0);
-  const cost = round2(costFromInvoices > 0 ? costFromInvoices : costFromShipments);
-  const grossProfit = round2(cost > 0 ? revenue - cost : 0);
-  const grossMarginPct = revenue > 0 && cost > 0 ? round2((grossProfit / revenue) * 100) : 0;
-
+  const costFromInvoices = sumBy(periodInvoices, (inv) => inv.vendorCost);
+  const cost = round2(
+    costFromInvoices > 0 ? costFromInvoices : sumBy(periodSent, vendorCostForShipment)
+  );
+  const { grossProfit, grossMarginPct } = computeGrossMargin(revenue, cost);
   const avgOrderValue =
     periodSent.length > 0
       ? round2(sentRevenue / periodSent.length)
       : periodInvoices.length > 0
-      ? round2(invoiceRevenue / periodInvoices.length)
-      : 0;
-
-  const totalWeightKg = round2(
-    periodSent.reduce((s, sh) => s + (sh.totalWeight || sh.weight || 0), 0)
-  );
+        ? round2(invoiceRevenue / periodInvoices.length)
+        : 0;
+  const totalWeightKg = round2(sumBy(periodSent, (sh) => sh.totalWeight || sh.weight || 0));
   const avgWeightKg = periodSent.length > 0 ? round2(totalWeightKg / periodSent.length) : 0;
 
   let deliveredCount = 0;
@@ -1003,34 +768,29 @@ export function buildCustomer360Analytics(input: {
     else if (b === "in_transit") inTransitCount += 1;
     else if (b === "exception") exceptionCount += 1;
   }
-  const deliveryRatePct =
-    periodSent.length > 0 ? round2((deliveredCount / periodSent.length) * 100) : 0;
+  const deliveryRatePct = shareOf(deliveredCount, periodSent.length);
 
-  const totalCollected = round2(periodPayments.reduce((s, p) => s + money(p.amount), 0));
+  const totalCollected = round2(sumBy(periodPayments, (p) => money(p.amount)));
   const collectionRatePct =
     invoiceRevenue > 0
       ? round2(Math.min(100, (totalCollected / invoiceRevenue) * 100))
       : outstandingReceivable === 0
-      ? 100
-      : 0;
+        ? 100
+        : 0;
 
   const creditNotesCredit = round2(
-    periodCreditNotes
-      .filter((cn) => cn.type !== "DEBIT")
-      .reduce((s, cn) => s + Math.abs(money(cn.amount)), 0)
+    sumBy(periodCreditNotes, (cn) => (cn.type !== "DEBIT" ? Math.abs(money(cn.amount)) : 0))
   );
   const creditNotesDebit = round2(
-    periodCreditNotes
-      .filter((cn) => cn.type === "DEBIT")
-      .reduce((s, cn) => s + Math.abs(money(cn.amount)), 0)
+    sumBy(periodCreditNotes, (cn) => (cn.type === "DEBIT" ? Math.abs(money(cn.amount)) : 0))
   );
 
   // Previous period deltas
-  const prevRevenue = round2(prevSent.reduce((s, sh) => s + money(sh.totalCost), 0));
-  const prevCost = round2(prevSent.reduce((s, sh) => s + vendorCostForShipment(sh), 0));
+  const prevRevenue = round2(sumBy(prevSent, (sh) => money(sh.totalCost)));
+  const prevCost = round2(sumBy(prevSent, vendorCostForShipment));
   const prevProfit = round2(prevCost > 0 ? prevRevenue - prevCost : 0);
   const prevAov = prevSent.length > 0 ? round2(prevRevenue / prevSent.length) : 0;
-  const prevCollected = round2(prevPayments.reduce((s, p) => s + money(p.amount), 0));
+  const prevCollected = round2(sumBy(prevPayments, (p) => money(p.amount)));
 
   const deltas: Customer360Deltas = {
     revenuePct: period.previousFrom ? pctDelta(revenue, prevRevenue) : null,
@@ -1040,126 +800,83 @@ export function buildCustomer360Analytics(input: {
     collectedPct: period.previousFrom ? pctDelta(totalCollected, prevCollected) : null,
   };
 
-  // Average days to pay (from paid invoices with payments linked)
+  // Average days to pay
   const paymentDateByInvoice = new Map<string, number>();
   for (const pay of input.payments) {
     if (pay.transactionType !== "INCOME" || !pay.invoice) continue;
-    const t = new Date(pay.date).getTime();
-    if (!isNaN(t)) {
-      const prev = paymentDateByInvoice.get(pay.invoice);
-      if (prev == null || t > prev) paymentDateByInvoice.set(pay.invoice, t);
+    const d = toDate(pay.date);
+    if (d && d.getTime() > (paymentDateByInvoice.get(pay.invoice) ?? -Infinity)) {
+      paymentDateByInvoice.set(pay.invoice, d.getTime());
     }
   }
   const daysToPaySamples: number[] = [];
   for (const inv of enrichedInvoicesAll) {
     if (inv.status !== "Paid") continue;
     const payTime = paymentDateByInvoice.get(inv.invoiceNumber);
-    const invTime = new Date(inv.invoiceDate).getTime();
-    if (payTime != null && !isNaN(invTime) && payTime >= invTime) {
-      daysToPaySamples.push(Math.round((payTime - invTime) / MS_PER_DAY));
+    const invDate = toDate(inv.invoiceDate);
+    if (payTime != null && invDate && payTime >= invDate.getTime()) {
+      daysToPaySamples.push(Math.round((payTime - invDate.getTime()) / MS_PER_DAY));
     }
   }
   const avgDaysToPay =
     daysToPaySamples.length > 0
-      ? round2(daysToPaySamples.reduce((s, d) => s + d, 0) / daysToPaySamples.length)
+      ? round2(sumBy(daysToPaySamples, (d) => d) / daysToPaySamples.length)
       : null;
 
   // All-time recency, cadence & lifetime metrics
   const sortedAllSent = [...input.sentShipments].sort(
     (a, b) => new Date(b.shipmentDate).getTime() - new Date(a.shipmentDate).getTime()
   );
-  const lastShipmentDate = sortedAllSent[0] ? new Date(sortedAllSent[0].shipmentDate) : null;
-  const firstShipmentDate = sortedAllSent[sortedAllSent.length - 1]
-    ? new Date(sortedAllSent[sortedAllSent.length - 1].shipmentDate)
+  const lastShipmentDate = sortedAllSent[0] ? toDate(sortedAllSent[0].shipmentDate) : null;
+  const firstShipmentDate = sortedAllSent.length
+    ? toDate(sortedAllSent[sortedAllSent.length - 1].shipmentDate)
     : null;
-  const daysSinceLastShipment =
-    lastShipmentDate && !isNaN(lastShipmentDate.getTime())
-      ? Math.max(0, Math.floor((now.getTime() - lastShipmentDate.getTime()) / MS_PER_DAY))
-      : null;
+  const daysSinceLastShipment = daysBetween(lastShipmentDate, now, { round: "floor", clampMinZero: true });
 
   let avgOrderCadenceDays: number | null = null;
   let nextExpectedOrderDate: string | null = null;
   if (sortedAllSent.length >= 2 && lastShipmentDate && firstShipmentDate) {
-    const spanDays = Math.max(
-      1,
-      (lastShipmentDate.getTime() - firstShipmentDate.getTime()) / MS_PER_DAY
-    );
+    const spanDays = Math.max(1, (lastShipmentDate.getTime() - firstShipmentDate.getTime()) / MS_PER_DAY);
     avgOrderCadenceDays = round2(spanDays / (sortedAllSent.length - 1));
-    nextExpectedOrderDate = new Date(
-      lastShipmentDate.getTime() + avgOrderCadenceDays * MS_PER_DAY
-    ).toISOString();
+    nextExpectedOrderDate = new Date(lastShipmentDate.getTime() + avgOrderCadenceDays * MS_PER_DAY).toISOString();
   }
 
-  const allTimeRevenue = round2(
-    input.sentShipments.reduce((s, sh) => s + money(sh.totalCost), 0)
-  );
-  const revenueSharePct =
-    input.orgTotalRevenue > 0
-      ? round2((allTimeRevenue / input.orgTotalRevenue) * 100)
-      : 0;
+  const allTimeRevenue = round2(sumBy(input.sentShipments, (sh) => money(sh.totalCost)));
+  const revenueSharePct = shareOf(allTimeRevenue, input.orgTotalRevenue);
 
-  const uniqueDestinationsSet = new Set(
-    periodSent.map((s) => resolveCountryName(s.destination)).filter(Boolean)
-  );
-  const uniqueRecipientsSet = new Set(
-    periodSent.map((s) => (s.recipientName || "").trim()).filter(Boolean)
-  );
-  const activeDaysSet = new Set(
-    periodSent
-      .map((s) => new Date(s.shipmentDate))
-      .filter((d) => !isNaN(d.getTime()))
-      .map((d) => d.toISOString().slice(0, 10))
-  );
+  const uniqueDestinations = new Set(periodSent.map((s) => resolveCountryName(s.destination)).filter(Boolean)).size;
+  const uniqueRecipients = new Set(periodSent.map((s) => (s.recipientName || "").trim()).filter(Boolean)).size;
+  const activeDays = new Set(
+    periodSent.map((s) => toDate(s.shipmentDate)).filter((d): d is Date => d !== null).map((d) => d.toISOString().slice(0, 10))
+  ).size;
 
-  // AR Aging across ALL open customer invoices (always live snapshot)
+  // AR Aging & Monthly Time Series
   const aging = buildAgingBuckets(enrichedInvoicesAll, now);
+  const overdueAmount = round2(
+    sumBy(aging.buckets, (b) => (b.key !== "0-30" ? b.amount : 0))
+  );
 
-  // Monthly Time Series
   const seriesMap = new Map<string, TimeSeriesPoint>();
-  // Pre-seed months for continuous chart axis when period has bounds
-  if (period.from) {
-    const cursor = new Date(period.from.getFullYear(), period.from.getMonth(), 1);
-    const endMonth = new Date(period.to.getFullYear(), period.to.getMonth(), 1);
-    let safety = 0;
-    while (cursor <= endMonth && safety < 36) {
-      const k = toMonthKey(cursor);
-      seriesMap.set(k, {
-        key: k,
-        label: formatMonthLabel(k),
-        revenue: 0,
-        cost: 0,
-        profit: 0,
-        shipments: 0,
-        weight: 0,
-        collected: 0,
-      });
-      cursor.setMonth(cursor.getMonth() + 1);
-      safety += 1;
-    }
-  }
-  const ensurePoint = (dateVal: Date | string): TimeSeriesPoint | null => {
-    const d = new Date(dateVal);
-    if (isNaN(d.getTime())) return null;
-    const k = toMonthKey(d);
-    let pt = seriesMap.get(k);
+  const ensurePoint = (key: string): TimeSeriesPoint => {
+    let pt = seriesMap.get(key);
     if (!pt) {
-      pt = {
-        key: k,
-        label: formatMonthLabel(k),
-        revenue: 0,
-        cost: 0,
-        profit: 0,
-        shipments: 0,
-        weight: 0,
-        collected: 0,
-      };
-      seriesMap.set(k, pt);
+      pt = { key, label: monthLabel(key), revenue: 0, cost: 0, profit: 0, shipments: 0, weight: 0, collected: 0 };
+      seriesMap.set(key, pt);
     }
     return pt;
   };
+  if (period.from) {
+    const cursor = new Date(period.from.getFullYear(), period.from.getMonth(), 1);
+    const endMonth = new Date(period.to.getFullYear(), period.to.getMonth(), 1);
+    for (let safety = 0; cursor <= endMonth && safety < 36; safety += 1) {
+      ensurePoint(monthKey(cursor));
+      cursor.setMonth(cursor.getMonth() + 1);
+    }
+  }
   for (const sh of periodSent) {
-    const pt = ensurePoint(sh.shipmentDate);
-    if (!pt) continue;
+    const d = toDate(sh.shipmentDate);
+    if (!d) continue;
+    const pt = ensurePoint(monthKey(d));
     const rev = money(sh.totalCost);
     const c = vendorCostForShipment(sh);
     pt.revenue += rev;
@@ -1169,9 +886,8 @@ export function buildCustomer360Analytics(input: {
     pt.weight += sh.totalWeight || sh.weight || 0;
   }
   for (const pay of periodPayments) {
-    const pt = ensurePoint(pay.date);
-    if (!pt) continue;
-    pt.collected += money(pay.amount);
+    const d = toDate(pay.date);
+    if (d) ensurePoint(monthKey(d)).collected += money(pay.amount);
   }
   const timeSeries = Array.from(seriesMap.values())
     .sort((a, b) => a.key.localeCompare(b.key))
@@ -1185,64 +901,28 @@ export function buildCustomer360Analytics(input: {
     }));
 
   // Breakdowns
-  const destinations = buildBreakdown(
-    periodSent.map((s) => ({
-      key: (s.destination || "UNK").toUpperCase(),
-      label: resolveCountryName(s.destination),
-      value: money(s.totalCost),
-      weight: s.totalWeight || s.weight || 0,
-    }))
-  );
-  const serviceModes = buildBreakdown(
-    periodSent.map((s) => ({
-      key: s.serviceMode || s.shippingMode || "Unspecified",
-      label: s.serviceMode || s.shippingMode || "Unspecified",
-      value: money(s.totalCost),
-      weight: s.totalWeight || s.weight || 0,
-    }))
-  );
-  const packagingTypes = buildBreakdown(
-    periodSent.map((s) => ({
-      key: s.packaging || "Standard",
-      label: s.packaging || "Standard",
-      value: money(s.totalCost),
-      weight: s.totalWeight || s.weight || 0,
-    }))
-  );
-  const vendors = buildBreakdown(
-    periodSent.map((s) => ({
-      key: s.vendor || "Unassigned",
-      label: s.vendor || "Unassigned",
-      value: money(s.totalCost),
-      weight: s.totalWeight || s.weight || 0,
-    }))
-  );
-  const deliveryStatuses = buildBreakdown(
-    periodSent.map((s) => ({
-      key: s.deliveryStatus || s.trackingStatus || "Pending",
-      label: s.deliveryStatus || s.trackingStatus || "Pending",
-      value: money(s.totalCost),
-      weight: s.totalWeight || s.weight || 0,
-    }))
-  );
-  const invoiceStatuses = buildBreakdown(
-    periodInvoices.map((inv) => ({
-      key: inv.status || "Unpaid",
-      label: inv.status || "Unpaid",
-      value: inv.totalAmount,
-      weight: inv.weight,
-    }))
-  );
-  const paymentModes = buildBreakdown(
-    periodPayments.map((p) => ({
-      key: p.mode || "UNSPECIFIED",
-      label: (p.mode || "UNSPECIFIED").replace(/_/g, " "),
-      value: money(p.amount),
-      weight: 0,
-    }))
-  );
+  const shipBreak = (getKey: (s: ShipmentInput) => [string, string?]) =>
+    buildShipmentBreakdown(periodSent, (s) => {
+      const [key, label] = getKey(s);
+      return { key, label, value: money(s.totalCost), weight: s.totalWeight || s.weight || 0 };
+    });
 
-  // Enriched Recipients list
+  const destinations = shipBreak((s) => [(s.destination || "UNK").toUpperCase(), resolveCountryName(s.destination)]);
+  const serviceModes = shipBreak((s) => [s.serviceMode || s.shippingMode || "Unspecified"]);
+  const packagingTypes = shipBreak((s) => [s.packaging || "Standard"]);
+  const vendors = shipBreak((s) => [s.vendor || "Unassigned"]);
+  const deliveryStatuses = shipBreak((s) => [s.deliveryStatus || s.trackingStatus || "Pending"]);
+  const invoiceStatuses = buildShipmentBreakdown(periodInvoices, (inv) => ({
+    key: inv.status || "Unpaid",
+    value: inv.totalAmount,
+    weight: inv.weight,
+  }));
+  const paymentModes = buildShipmentBreakdown(periodPayments, (p) => {
+    const key = p.mode || "UNSPECIFIED";
+    return { key, label: key.replace(/_/g, " "), value: money(p.amount) };
+  });
+
+  // Top Recipients (all-time)
   const recipientMap = new Map<
     string,
     { shipments: number; revenue: number; weight: number; destinations: Set<string>; lastTime: number }
@@ -1250,22 +930,22 @@ export function buildCustomer360Analytics(input: {
   for (const s of input.sentShipments) {
     const name = (s.recipientName || "").trim();
     if (!name) continue;
-    const t = new Date(s.shipmentDate).getTime();
+    const t = toDate(s.shipmentDate)?.getTime() ?? 0;
     const dest = resolveCountryName(s.destination);
-    const existing = recipientMap.get(name);
-    if (existing) {
-      existing.shipments += 1;
-      existing.revenue += money(s.totalCost);
-      existing.weight += s.totalWeight || s.weight || 0;
-      if (dest) existing.destinations.add(dest);
-      if (!isNaN(t) && t > existing.lastTime) existing.lastTime = t;
+    const entry = recipientMap.get(name);
+    if (entry) {
+      entry.shipments += 1;
+      entry.revenue += money(s.totalCost);
+      entry.weight += s.totalWeight || s.weight || 0;
+      if (dest) entry.destinations.add(dest);
+      if (t > entry.lastTime) entry.lastTime = t;
     } else {
       recipientMap.set(name, {
         shipments: 1,
         revenue: money(s.totalCost),
         weight: s.totalWeight || s.weight || 0,
         destinations: new Set(dest ? [dest] : []),
-        lastTime: isNaN(t) ? 0 : t,
+        lastTime: t,
       });
     }
   }
@@ -1304,9 +984,9 @@ export function buildCustomer360Analytics(input: {
     creditUtilizationPct,
     creditNotesCredit,
     creditNotesDebit,
-    uniqueDestinations: uniqueDestinationsSet.size,
-    uniqueRecipients: uniqueRecipientsSet.size,
-    activeDays: activeDaysSet.size,
+    uniqueDestinations,
+    uniqueRecipients,
+    activeDays,
     avgDaysToPay,
     orgRank: input.orgRank,
     orgCustomerCount: input.orgCustomerCount,
@@ -1330,19 +1010,13 @@ export function buildCustomer360Analytics(input: {
     creditUtilizationPct,
     creditLimit,
     overdueInvoiceCount: aging.overdueCount,
-    overdueAmount: round2(
-      aging.buckets.filter((b) => b.key !== "0-30").reduce((s, b) => s + b.amount, 0)
-    ),
+    overdueAmount,
     deliveryRatePct,
     hasAnyRevenue: revenue > 0,
     totalRevenueAllTime: allTimeRevenue,
     orgRevenueSharePct: revenueSharePct,
     activeStatus: customer.ActiveStatus,
   });
-
-  const overdueAmount = round2(
-    aging.buckets.filter((b) => b.key !== "0-30").reduce((s, b) => s + b.amount, 0)
-  );
 
   const insights = generateInsights({
     currency: input.currency,
@@ -1376,7 +1050,7 @@ export function buildCustomer360Analytics(input: {
       ActiveStatus: customer.ActiveStatus,
       currentBalance: netBalance,
       creditLimit,
-      createdAt: new Date(customer.createdAt).toISOString(),
+      createdAt: toIsoString(customer.createdAt),
       documentHealth: docHealth,
     },
     period: {
@@ -1394,7 +1068,7 @@ export function buildCustomer360Analytics(input: {
       daysSinceLastShipment,
       avgOrderCadenceDays,
       nextExpectedOrderDate,
-      lastPaymentDate: input.payments[0] ? new Date(input.payments[0].date).toISOString() : null,
+      lastPaymentDate: input.payments[0] ? toIsoString(input.payments[0].date) : null,
       lastPaymentAmount: input.payments[0] ? round2(money(input.payments[0].amount)) : null,
     },
     health,
@@ -1410,52 +1084,23 @@ export function buildCustomer360Analytics(input: {
       invoiceStatuses,
       paymentModes,
     },
-    aging: {
-      ...aging,
-      overdueAmount,
-    },
+    aging: { ...aging, overdueAmount },
     insights,
     recipients: topRecipients,
     records: {
       sentShipments: periodSent.map((s) => ({
-        id: s.id,
-        trackingId: s.trackingId || s.referenceNumber,
-        invoiceNumber: s.invoiceNumber,
+        ...mapBaseShipment(s),
         recipientName: s.recipientName,
-        destination: s.destination,
-        destinationName: resolveCountryName(s.destination),
-        vendor: s.vendor || "—",
-        serviceMode: s.serviceMode || s.shippingMode || "—",
-        packaging: s.packaging || "—",
-        weight: round2(s.totalWeight || s.weight || 0),
-        totalPackages: s.totalPackages || s.amount || 1,
-        totalCost: round2(money(s.totalCost)),
         vendorCost: round2(vendorCostForShipment(s)),
-        shipmentDate: new Date(s.shipmentDate).toISOString(),
-        deliveryStatus: s.deliveryStatus || s.trackingStatus || "Pending",
-        invoiceStatus: s.invoiceStatus || "Unpaid",
       })),
       receivedShipments: periodReceived.map((s) => ({
-        id: s.id,
-        trackingId: s.trackingId || s.referenceNumber,
-        invoiceNumber: s.invoiceNumber,
+        ...mapBaseShipment(s),
         senderName: s.senderName,
-        destination: s.destination,
-        destinationName: resolveCountryName(s.destination),
-        vendor: s.vendor || "—",
-        serviceMode: s.serviceMode || s.shippingMode || "—",
-        packaging: s.packaging || "—",
-        weight: round2(s.totalWeight || s.weight || 0),
-        totalPackages: s.totalPackages || s.amount || 1,
-        totalCost: round2(money(s.totalCost)),
-        shipmentDate: new Date(s.shipmentDate).toISOString(),
-        deliveryStatus: s.deliveryStatus || s.trackingStatus || "Pending",
-        invoiceStatus: s.invoiceStatus || "Unpaid",
       })),
       invoices: enrichedInvoicesAll,
       payments: input.payments.map((p) => ({
         id: p.id,
-        date: new Date(p.date).toISOString(),
+        date: toIsoString(p.date),
         amount: round2(money(p.amount)),
         mode: p.mode || "UNSPECIFIED",
         reference: p.reference,
@@ -1468,7 +1113,7 @@ export function buildCustomer360Analytics(input: {
         creditNoteNumber: cn.creditNoteNumber,
         type: cn.type,
         amount: round2(money(cn.amount)),
-        date: new Date(cn.date).toISOString(),
+        date: toIsoString(cn.date),
         description: cn.description,
         currency: cn.currency || input.currency,
       })),
@@ -1481,7 +1126,7 @@ export function buildCustomer360Analytics(input: {
         invoice: tx.invoice,
         previousBalance: round2(money(tx.previousBalance)),
         newBalance: round2(money(tx.newBalance)),
-        createdAt: new Date(tx.createdAt).toISOString(),
+        createdAt: toIsoString(tx.createdAt),
       })),
     },
   };

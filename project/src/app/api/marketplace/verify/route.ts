@@ -1,17 +1,15 @@
-import { NextRequest, NextResponse } from "next/server";
-import { cookies } from "next/headers";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getSession } from "@/lib/auth/session";
 import { getClientIp, rateLimit, rateLimitResponse } from "@/lib/rateLimit";
+import { fail, ok, withMarketplaceAuth } from "@/lib/api/handler";
 import {
-  ensureMarketplaceReady,
   generateVerificationCode,
   generateVerificationToken,
-  getMarketplaceSnapshot,
-  parseOwnedRfqCookie,
+  parseMarketplaceBody,
   RFQ_COOKIE_NAME,
   sendMarketplaceVerificationEmail,
+  setMarketplaceCookie,
+  snapshotForContext,
   VENDOR_COOKIE_NAME,
 } from "@/lib/marketplace/store";
 import { notifyMatchedProvidersForInquiry } from "@/lib/marketplace/notifications";
@@ -25,288 +23,118 @@ const verifySchema = z.object({
   token: z.string().trim().max(120).optional(),
 });
 
-export async function POST(req: NextRequest) {
-  try {
-    const ip = getClientIp(req);
-    const limit = rateLimit(`mkt-verify:${ip}`, 25, 60 * 60 * 1000);
-    if (!limit.allowed) return rateLimitResponse(limit);
+const CLEAR_TOKENS = { emailVerificationCode: null, emailVerificationToken: null, emailVerificationExpires: null };
 
-    await ensureMarketplaceReady();
-
-    const body = await req.json();
-    const parsed = verifySchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || "Invalid verification request." },
-        { status: 400 }
-      );
-    }
+export const POST = withMarketplaceAuth(
+  {
+    loadVendor: false,
+    rateLimit: { key: "mkt-verify", requests: 25, windowMs: 3_600_000 },
+    errorMessage: "Verification failed. Please try again.",
+  },
+  async (ctx) => {
+    const parsed = await parseMarketplaceBody(ctx.req, verifySchema, "Invalid verification request.");
+    if (parsed.error) return parsed.error;
 
     const input = parsed.data;
-    const [session, cookieStore] = await Promise.all([
-      getSession(req).catch(() => null),
-      cookies(),
-    ]);
-
-    const ownedTokens = parseOwnedRfqCookie(
-      cookieStore.get(RFQ_COOKIE_NAME)?.value
-    );
-    const vendorCookieRaw = cookieStore.get(VENDOR_COOKIE_NAME)?.value;
-    let vendorCookieId =
-      vendorCookieRaw && !Number.isNaN(Number(vendorCookieRaw))
-        ? Number(vendorCookieRaw)
-        : null;
+    const isInquiry = input.type === "inquiry";
 
     if (input.action === "resend") {
-      const resendLimit = rateLimit(`mkt-resend:${ip}:${input.type}`, 5, 60 * 60 * 1000);
+      const resendLimit = rateLimit(`mkt-resend:${getClientIp(ctx.req)}:${input.type}`, 5, 3_600_000);
       if (!resendLimit.allowed) return rateLimitResponse(resendLimit);
+      if (!input.id || !input.email) return fail("Record ID and email are required to resend verification.", 400);
 
-      if (!input.id || !input.email) {
-        return NextResponse.json(
-          { error: "Record ID and email are required to resend verification." },
-          { status: 400 }
-        );
-      }
+      const tokenFields = {
+        emailVerificationCode: generateVerificationCode(),
+        emailVerificationToken: generateVerificationToken(),
+        emailVerificationExpires: new Date(Date.now() + 30 * 60 * 1000),
+      };
 
-      const freshCode = generateVerificationCode();
-      const freshToken = generateVerificationToken();
-      const freshExpires = new Date(Date.now() + 30 * 60 * 1000);
-
-      if (input.type === "inquiry") {
-        const inquiry = await prisma.marketplaceInquiry.findFirst({
-          where: { id: input.id, customerEmail: input.email },
-        });
-        if (!inquiry) {
-          return NextResponse.json({ error: "Pending inquiry not found." }, { status: 404 });
-        }
-        if (inquiry.emailVerified) {
-          return NextResponse.json({
-            success: true,
-            alreadyVerified: true,
-            target: "inquiry",
-            referenceCode: inquiry.referenceCode,
-          });
-        }
-        await prisma.marketplaceInquiry.update({
-          where: { id: inquiry.id },
-          data: {
-            emailVerificationCode: freshCode,
-            emailVerificationToken: freshToken,
-            emailVerificationExpires: freshExpires,
-          },
-        });
+      if (isInquiry) {
+        const inq = await prisma.marketplaceInquiry.findFirst({ where: { id: input.id, customerEmail: input.email } });
+        if (!inq) return fail("Pending inquiry not found.", 404);
+        if (inq.emailVerified) return ok({ success: true, alreadyVerified: true, target: "inquiry", referenceCode: inq.referenceCode });
+        await prisma.marketplaceInquiry.update({ where: { id: inq.id }, data: tokenFields });
         await sendMarketplaceVerificationEmail({
-          to: inquiry.customerEmail,
-          target: "inquiry",
-          label: `${inquiry.referenceCode} (${inquiry.originCity} -> ${inquiry.destinationCity})`,
-          code: freshCode,
-          token: freshToken,
+          to: inq.customerEmail, target: "inquiry", label: `${inq.referenceCode} (${inq.originCity} -> ${inq.destinationCity})`,
+          code: tokenFields.emailVerificationCode, token: tokenFields.emailVerificationToken,
         });
       } else {
-        const vendor = await prisma.marketplaceVendor.findFirst({
-          where: { id: input.id, contactEmail: input.email },
-        });
-        if (!vendor) {
-          return NextResponse.json({ error: "Pending provider profile not found." }, { status: 404 });
-        }
-        if (vendor.emailVerified && vendor.isActive && vendor.verified) {
-          return NextResponse.json({
-            success: true,
-            alreadyVerified: true,
-            target: "vendor",
-            companyName: vendor.companyName,
-          });
-        }
-        await prisma.marketplaceVendor.update({
-          where: { id: vendor.id },
-          data: {
-            emailVerificationCode: freshCode,
-            emailVerificationToken: freshToken,
-            emailVerificationExpires: freshExpires,
-          },
-        });
+        const v = await prisma.marketplaceVendor.findFirst({ where: { id: input.id, contactEmail: input.email } });
+        if (!v) return fail("Pending provider profile not found.", 404);
+        if (v.emailVerified && v.isActive && v.verified) return ok({ success: true, alreadyVerified: true, target: "vendor", companyName: v.companyName });
+        await prisma.marketplaceVendor.update({ where: { id: v.id }, data: tokenFields });
         await sendMarketplaceVerificationEmail({
-          to: vendor.contactEmail,
-          target: "vendor",
-          label: vendor.companyName,
-          code: freshCode,
-          token: freshToken,
+          to: v.contactEmail, target: "vendor", label: v.companyName,
+          code: tokenFields.emailVerificationCode, token: tokenFields.emailVerificationToken,
         });
       }
-
-      return NextResponse.json({
-        success: true,
-        resent: true,
-        message: "A fresh 6-digit verification code has been sent to your email.",
-      });
+      return ok({ success: true, resent: true, message: "A fresh 6-digit verification code has been sent to your email." });
     }
 
-    // Verify mode (by token or by 6-digit code)
-    if (!input.token && !input.code) {
-      return NextResponse.json(
-        { error: "Enter the 6-digit verification code sent to your email." },
-        { status: 400 }
-      );
-    }
+    if (!input.token && !input.code) return fail("Enter the 6-digit verification code sent to your email.", 400);
 
     const now = new Date();
+    const ownedTokens = { ...ctx.ownedRfqTokens };
+    let vendorCookieId = ctx.vendorCookieId;
     let verifiedInquiryId: number | null = null;
     let verifiedReferenceCode: string | null = null;
     let verifiedVendorId: number | null = null;
     let verifiedCompanyName: string | null = null;
 
-    if (input.type === "inquiry") {
-      const inquiry = input.token
-        ? await prisma.marketplaceInquiry.findFirst({
-            where: { emailVerificationToken: input.token },
-          })
-        : await prisma.marketplaceInquiry.findFirst({
-            where: {
-              ...(input.id ? { id: input.id } : {}),
-              ...(input.email ? { customerEmail: input.email } : {}),
-              emailVerificationCode: input.code,
-            },
-          });
-
-      if (!inquiry) {
-        return NextResponse.json(
-          { error: "Invalid verification code or link. Please double-check and try again." },
-          { status: 400 }
-        );
-      }
-
-      if (!inquiry.emailVerified) {
-        if (
-          inquiry.emailVerificationExpires &&
-          inquiry.emailVerificationExpires < now
-        ) {
-          return NextResponse.json(
-            { error: "Verification code expired. Click Resend Code to get a new one." },
-            { status: 410 }
-          );
+    if (isInquiry) {
+      const inq = await prisma.marketplaceInquiry.findFirst({
+        where: input.token
+          ? { emailVerificationToken: input.token }
+          : { ...(input.id ? { id: input.id } : {}), ...(input.email ? { customerEmail: input.email } : {}), emailVerificationCode: input.code },
+      });
+      if (!inq) return fail("Invalid verification code or link. Please double-check and try again.", 400);
+      if (!inq.emailVerified) {
+        if (inq.emailVerificationExpires && inq.emailVerificationExpires < now) {
+          return fail("Verification code expired. Click Resend Code to get a new one.", 410);
         }
-
         await prisma.marketplaceInquiry.update({
-          where: { id: inquiry.id },
-          data: {
-            emailVerified: true,
-            status: inquiry.status === "PENDING_VERIFICATION" ? "OPEN" : inquiry.status,
-            emailVerificationCode: null,
-            emailVerificationToken: null,
-            emailVerificationExpires: null,
-          },
+          where: { id: inq.id },
+          data: { emailVerified: true, status: inq.status === "PENDING_VERIFICATION" ? "OPEN" : inq.status, ...CLEAR_TOKENS },
         });
       }
+      verifiedInquiryId = inq.id;
+      verifiedReferenceCode = inq.referenceCode;
+      ownedTokens[inq.id] = inq.accessToken;
 
-      verifiedInquiryId = inquiry.id;
-      verifiedReferenceCode = inquiry.referenceCode;
-      ownedTokens[inquiry.id] = inquiry.accessToken;
-
-      const snapForMatch = await getMarketplaceSnapshot({
-        ownedTokens,
-        sessionUserId: session?.userId ?? null,
-        sessionOrgId: session?.organizationId ?? null,
-        sessionEmail: session?.email ?? null,
-        vendorCookieId,
-      });
+      const snapForMatch = await snapshotForContext(ctx, { ownedTokens, vendorCookieId });
       await notifyMatchedProvidersForInquiry(
-        inquiry,
-        snapForMatch.vendors,
-        Array.isArray(inquiry.invitedVendorEmails)
-          ? inquiry.invitedVendorEmails.map(String)
-          : []
+        inq, snapForMatch.vendors, Array.isArray(inq.invitedVendorEmails) ? inq.invitedVendorEmails.map(String) : []
       );
     } else {
-      const vendor = input.token
-        ? await prisma.marketplaceVendor.findFirst({
-            where: { emailVerificationToken: input.token },
-          })
-        : await prisma.marketplaceVendor.findFirst({
-            where: {
-              ...(input.id ? { id: input.id } : {}),
-              ...(input.email ? { contactEmail: input.email } : {}),
-              emailVerificationCode: input.code,
-            },
-          });
-
-      if (!vendor) {
-        return NextResponse.json(
-          { error: "Invalid verification code or link. Please double-check and try again." },
-          { status: 400 }
-        );
-      }
-
-      if (!vendor.emailVerified || !vendor.isActive || !vendor.verified) {
-        if (
-          vendor.emailVerificationExpires &&
-          vendor.emailVerificationExpires < now
-        ) {
-          return NextResponse.json(
-            { error: "Verification code expired. Click Resend Code to get a new one." },
-            { status: 410 }
-          );
+      const v = await prisma.marketplaceVendor.findFirst({
+        where: input.token
+          ? { emailVerificationToken: input.token }
+          : { ...(input.id ? { id: input.id } : {}), ...(input.email ? { contactEmail: input.email } : {}), emailVerificationCode: input.code },
+      });
+      if (!v) return fail("Invalid verification code or link. Please double-check and try again.", 400);
+      if (!v.emailVerified || !v.isActive || !v.verified) {
+        if (v.emailVerificationExpires && v.emailVerificationExpires < now) {
+          return fail("Verification code expired. Click Resend Code to get a new one.", 410);
         }
-
         await prisma.marketplaceVendor.update({
-          where: { id: vendor.id },
-          data: {
-            verified: true,
-            emailVerified: true,
-            isActive: true,
-            emailVerificationCode: null,
-            emailVerificationToken: null,
-            emailVerificationExpires: null,
-          },
+          where: { id: v.id },
+          data: { verified: true, emailVerified: true, isActive: true, ...CLEAR_TOKENS },
         });
       }
-
-      verifiedVendorId = vendor.id;
-      verifiedCompanyName = vendor.companyName;
-      vendorCookieId = vendor.id;
+      verifiedVendorId = v.id;
+      verifiedCompanyName = v.companyName;
+      vendorCookieId = v.id;
     }
 
-    const snapshot = await getMarketplaceSnapshot({
-      ownedTokens,
-      sessionUserId: session?.userId ?? null,
-      sessionOrgId: session?.organizationId ?? null,
-      vendorCookieId,
+    const res = ok({
+      success: true, verified: true, target: input.type,
+      inquiryId: verifiedInquiryId, referenceCode: verifiedReferenceCode,
+      vendorId: verifiedVendorId, companyName: verifiedCompanyName,
+      snapshot: await snapshotForContext(ctx, { ownedTokens, vendorCookieId }),
     });
 
-    const res = NextResponse.json({
-      success: true,
-      verified: true,
-      target: input.type,
-      inquiryId: verifiedInquiryId,
-      referenceCode: verifiedReferenceCode,
-      vendorId: verifiedVendorId,
-      companyName: verifiedCompanyName,
-      snapshot,
-    });
-
-    if (input.type === "inquiry") {
-      res.cookies.set(RFQ_COOKIE_NAME, JSON.stringify(ownedTokens), {
-        httpOnly: true,
-        sameSite: "lax",
-        secure: process.env.NODE_ENV === "production",
-        path: "/",
-        maxAge: 60 * 60 * 24 * 30,
-      });
-    } else if (verifiedVendorId) {
-      res.cookies.set(VENDOR_COOKIE_NAME, String(verifiedVendorId), {
-        httpOnly: true,
-        sameSite: "lax",
-        secure: process.env.NODE_ENV === "production",
-        path: "/",
-        maxAge: 60 * 60 * 24 * 30,
-      });
-    }
-
+    if (isInquiry) return setMarketplaceCookie(res, RFQ_COOKIE_NAME, JSON.stringify(ownedTokens));
+    if (verifiedVendorId) return setMarketplaceCookie(res, VENDOR_COOKIE_NAME, String(verifiedVendorId));
     return res;
-  } catch (error) {
-    console.error("POST /api/marketplace/verify error:", error);
-    return NextResponse.json(
-      { error: "Verification failed. Please try again." },
-      { status: 500 }
-    );
   }
-}
+);

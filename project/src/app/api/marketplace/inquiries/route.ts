@@ -1,241 +1,137 @@
-import { NextRequest, NextResponse } from "next/server";
-import { cookies } from "next/headers";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getSession } from "@/lib/auth/session";
 import { audit } from "@/lib/audit";
-import { getClientIp, rateLimit, rateLimitResponse } from "@/lib/rateLimit";
+import { fail, ok, withMarketplaceAuth } from "@/lib/api/handler";
 import {
-  ensureMarketplaceReady,
   generateAccessToken,
   generateReferenceCode,
   generateVerificationCode,
   generateVerificationToken,
-  getMarketplaceSnapshot,
-  parseOwnedRfqCookie,
+  MKT_CURRENCY_ENUM,
+  MKT_INCOTERM_ENUM,
+  MKT_SERVICE_MODE_ENUM,
+  mktAttachmentArray,
+  optionalNonNegNumber,
+  optionalPositiveNumber,
+  parseMarketplaceBody,
   RFQ_COOKIE_NAME,
   sendMarketplaceVerificationEmail,
-  VENDOR_COOKIE_NAME,
+  setMarketplaceCookie,
+  snapshotForContext,
 } from "@/lib/marketplace/store";
 import { matchProvidersForInquiry } from "@/lib/marketplace/matching";
 import { notifyMatchedProvidersForInquiry } from "@/lib/marketplace/notifications";
 
+const optStr = (max: number) => z.string().trim().max(max).optional().default("");
 const createInquirySchema = z.object({
   customerType: z.enum(["B2B", "B2C"]).default("B2B"),
-  customerSegment: z
-    .enum(["B2B_EXPORTER", "B2B_IMPORTER", "ECOMMERCE", "B2B_ENTERPRISE", "INDIVIDUAL_B2C"])
-    .optional()
-    .default("B2B_ENTERPRISE"),
+  customerSegment: z.enum(["B2B_EXPORTER", "B2B_IMPORTER", "ECOMMERCE", "B2B_ENTERPRISE", "INDIVIDUAL_B2C"]).optional().default("B2B_ENTERPRISE"),
   customerName: z.string().trim().min(2, "Contact name is required.").max(80),
-  companyName: z.string().trim().max(100).optional().default(""),
+  companyName: optStr(100),
   customerEmail: z.string().trim().email("Valid email address is required.").max(120),
-  customerPhone: z.string().trim().max(40).optional().default(""),
-  serviceMode: z.enum([
-    "COURIER_PARCEL",
-    "AIR_FREIGHT",
-    "SEA_FCL",
-    "SEA_LCL",
-    "ROAD_FREIGHT",
-    "RAIL_FREIGHT",
-    "CUSTOMS_CLEARANCE",
-    "WAREHOUSING",
-    "DOOR_TO_DOOR",
-    "ECOMMERCE_FULFILLMENT",
-  ]),
+  customerPhone: optStr(40),
+  serviceMode: MKT_SERVICE_MODE_ENUM,
   cargoType: z.string().trim().min(2, "Cargo type is required.").max(80),
   originCountry: z.string().trim().min(2, "Origin country is required.").max(60),
   originCity: z.string().trim().min(2, "Origin city is required.").max(60),
-  originPostalCode: z.string().trim().max(24).optional().default(""),
-  destinationCountry: z
-    .string()
-    .trim()
-    .min(2, "Destination country is required.")
-    .max(60),
+  originPostalCode: optStr(24),
+  destinationCountry: z.string().trim().min(2, "Destination country is required.").max(60),
   destinationCity: z.string().trim().min(2, "Destination city is required.").max(60),
-  destinationPostalCode: z.string().trim().max(24).optional().default(""),
+  destinationPostalCode: optStr(24),
   pickupRequired: z.boolean().optional().default(true),
   deliveryRequired: z.boolean().optional().default(true),
-  weightKg: z.coerce
-    .number()
-    .positive("Weight must be greater than 0.")
-    .max(500000),
-  lengthCm: z.preprocess(
-    (v) => (v === "" || v === null || v === undefined ? undefined : Number(v)),
-    z.number().nonnegative().max(5000).optional()
-  ),
-  widthCm: z.preprocess(
-    (v) => (v === "" || v === null || v === undefined ? undefined : Number(v)),
-    z.number().nonnegative().max(5000).optional()
-  ),
-  heightCm: z.preprocess(
-    (v) => (v === "" || v === null || v === undefined ? undefined : Number(v)),
-    z.number().nonnegative().max(5000).optional()
-  ),
-  volumeCbm: z.preprocess(
-    (v) => (v === "" || v === null || v === undefined ? undefined : Number(v)),
-    z.number().nonnegative().max(10000).optional()
-  ),
+  weightKg: z.coerce.number().positive("Weight must be greater than 0.").max(500000),
+  lengthCm: optionalNonNegNumber(5000),
+  widthCm: optionalNonNegNumber(5000),
+  heightCm: optionalNonNegNumber(5000),
+  volumeCbm: optionalNonNegNumber(10000),
   pieces: z.coerce.number().int().min(1).max(100000).default(1),
-  incoterm: z
-    .enum(["DDP", "DAP", "CIF", "FOB", "EXW", "FCA", "CPT", "CIP"])
-    .default("DDP"),
-  targetDate: z.string().trim().max(30).optional().default(""),
-  preferredDeliveryTime: z.string().trim().max(60).optional().default(""),
-  expiresAt: z.string().trim().max(30).optional().default(""),
+  incoterm: MKT_INCOTERM_ENUM.default("DDP"),
+  targetDate: optStr(30),
+  preferredDeliveryTime: optStr(60),
+  expiresAt: optStr(30),
   visibility: z.enum(["PUBLIC", "PRIVATE", "INVITE_ONLY"]).optional().default("PUBLIC"),
   invitedVendorIds: z.array(z.coerce.number().int().positive()).max(20).optional().default([]),
   insuranceRequired: z.boolean().optional().default(false),
   customsRequired: z.boolean().optional().default(false),
-  specialHandling: z.string().trim().max(400).optional().default(""),
-  attachments: z
-    .array(
-      z.object({
-        name: z.string().trim().max(160),
-        size: z.number().nonnegative().max(5 * 1024 * 1024),
-        type: z.string().trim().max(120),
-        dataUrl: z.string().max(1500000).optional(),
-      })
-    )
-    .max(5)
-    .optional()
-    .default([]),
+  specialHandling: optStr(400),
+  attachments: mktAttachmentArray(5 * 1024 * 1024),
   saveAsDraft: z.boolean().optional().default(false),
-  budgetMax: z.preprocess(
-    (v) => (v === "" || v === null || v === undefined ? undefined : Number(v)),
-    z.number().positive().max(10000000).optional()
-  ),
-  currency: z
-    .enum(["USD", "EUR", "GBP", "AED", "SAR", "PKR", "CNY", "SGD", "CAD", "AUD", "TRY", "INR"])
-    .default("USD"),
-  notes: z
-    .string()
-    .trim()
-    .min(10, "Please describe your shipment requirements (at least 10 characters).")
-    .max(1200),
+  budgetMax: optionalPositiveNumber(10000000),
+  currency: MKT_CURRENCY_ENUM.default("USD"),
+  notes: z.string().trim().min(10, "Please describe your shipment requirements (at least 10 characters).").max(1200),
 });
 
-export async function POST(req: NextRequest) {
-  try {
-    const ip = getClientIp(req);
-    const limit = rateLimit(`mkt-inquiry:${ip}`, 10, 60 * 60 * 1000);
-    if (!limit.allowed) return rateLimitResponse(limit);
+export const POST = withMarketplaceAuth(
+  {
+    loadVendor: false,
+    rateLimit: { key: "mkt-inquiry", requests: 10, windowMs: 3_600_000 },
+    errorMessage: "Failed to publish shipping inquiry. Please try again.",
+  },
+  async (ctx) => {
+    const parsed = await parseMarketplaceBody(ctx.req, createInquirySchema, "Invalid inquiry data.");
+    if (parsed.error) return parsed.error;
 
-    await ensureMarketplaceReady();
-
-    const body = await req.json();
-    const parsed = createInquirySchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || "Invalid inquiry data." },
-        { status: 400 }
-      );
-    }
-
-    const [session, cookieStore] = await Promise.all([
-      getSession(req).catch(() => null),
-      cookies(),
-    ]);
-
-    const input = parsed.data;
+    const { saveAsDraft, invitedVendorIds, ...input } = parsed.data;
+    const isRegisteredSaasUser = Boolean(ctx.session?.userId);
     const accessToken = generateAccessToken();
-    const isRegisteredSaasUser = Boolean(session?.userId);
     const verificationCode = isRegisteredSaasUser ? null : generateVerificationCode();
     const verificationToken = isRegisteredSaasUser ? null : generateVerificationToken();
-    const verificationExpires = isRegisteredSaasUser
-      ? null
-      : new Date(Date.now() + 30 * 60 * 1000);
+    const verificationExpires = isRegisteredSaasUser ? null : new Date(Date.now() + 30 * 60 * 1000);
 
-    let createdInquiry = null;
-    const dimVolWeight =
-      input.lengthCm && input.widthCm && input.heightCm
-        ? Number((((input.lengthCm * input.widthCm * input.heightCm) / 5000) * input.pieces).toFixed(2))
-        : null;
-    const computedChargeableWeight =
-      dimVolWeight !== null ? Math.max(input.weightKg, dimVolWeight) : input.weightKg;
-    const computedCbm =
-      input.volumeCbm ??
-      (input.lengthCm && input.widthCm && input.heightCm
-        ? Number((((input.lengthCm * input.widthCm * input.heightCm) / 1000000) * input.pieces).toFixed(4))
-        : null);
+    const hasDims = Boolean(input.lengthCm && input.widthCm && input.heightCm);
+    const dimVolWeight = hasDims ? Number((((input.lengthCm! * input.widthCm! * input.heightCm!) / 5000) * input.pieces).toFixed(2)) : null;
+    const chargeableWeightKg = dimVolWeight !== null ? Math.max(input.weightKg, dimVolWeight) : input.weightKg;
+    const volumeCbm = input.volumeCbm ?? (hasDims ? Number((((input.lengthCm! * input.widthCm! * input.heightCm!) / 1_000_000) * input.pieces).toFixed(4)) : null);
 
-    const invitedVendors =
-      input.invitedVendorIds.length > 0
-        ? await prisma.marketplaceVendor.findMany({
-            where: { id: { in: input.invitedVendorIds }, isActive: true, emailVerified: true },
-            select: { contactEmail: true },
-          })
-        : [];
+    const invitedVendors = invitedVendorIds.length
+      ? await prisma.marketplaceVendor.findMany({
+          where: { id: { in: invitedVendorIds }, isActive: true, emailVerified: true },
+          select: { contactEmail: true },
+        })
+      : [];
     const invitedVendorEmails = invitedVendors.map((v) => v.contactEmail.trim().toLowerCase());
 
+    const baseData = {
+      ...input,
+      customerSegment: input.customerSegment || (input.customerType === "B2C" ? "INDIVIDUAL_B2C" : "B2B_ENTERPRISE"),
+      companyName: input.companyName || null,
+      customerPhone: input.customerPhone || null,
+      originPostalCode: input.originPostalCode || null,
+      destinationPostalCode: input.destinationPostalCode || null,
+      targetDate: input.targetDate || null,
+      preferredDeliveryTime: input.preferredDeliveryTime || null,
+      expiresAt: input.expiresAt || null,
+      specialHandling: input.specialHandling || null,
+      lengthCm: input.lengthCm ?? null,
+      widthCm: input.widthCm ?? null,
+      heightCm: input.heightCm ?? null,
+      budgetMax: input.budgetMax ?? null,
+      customerUserId: ctx.session?.userId ?? null,
+      accessToken,
+      chargeableWeightKg,
+      volumeCbm,
+      invitedVendorEmails: invitedVendorEmails.length > 0 ? invitedVendorEmails : undefined,
+      attachments: input.attachments.length > 0 ? input.attachments : undefined,
+      status: saveAsDraft ? "DRAFT" : isRegisteredSaasUser ? "OPEN" : "PENDING_VERIFICATION",
+      emailVerified: isRegisteredSaasUser || saveAsDraft,
+      emailVerificationCode: saveAsDraft ? null : verificationCode,
+      emailVerificationToken: saveAsDraft ? null : verificationToken,
+      emailVerificationExpires: saveAsDraft ? null : verificationExpires,
+    };
+
+    let createdInquiry = null;
     for (let attempt = 0; attempt < 3; attempt++) {
-      const referenceCode = generateReferenceCode();
       try {
         createdInquiry = await prisma.marketplaceInquiry.create({
-          data: {
-            referenceCode,
-            customerType: input.customerType,
-            customerSegment:
-              input.customerSegment ||
-              (input.customerType === "B2C" ? "INDIVIDUAL_B2C" : "B2B_ENTERPRISE"),
-            customerName: input.customerName,
-            companyName: input.companyName || null,
-            customerEmail: input.customerEmail,
-            customerPhone: input.customerPhone || null,
-            customerUserId: session?.userId ?? null,
-            accessToken,
-            serviceMode: input.serviceMode,
-            cargoType: input.cargoType,
-            originCountry: input.originCountry,
-            originCity: input.originCity,
-            originPostalCode: input.originPostalCode || null,
-            destinationCountry: input.destinationCountry,
-            destinationCity: input.destinationCity,
-            destinationPostalCode: input.destinationPostalCode || null,
-            pickupRequired: input.pickupRequired,
-            deliveryRequired: input.deliveryRequired,
-            weightKg: input.weightKg,
-            lengthCm: input.lengthCm ?? null,
-            widthCm: input.widthCm ?? null,
-            heightCm: input.heightCm ?? null,
-            chargeableWeightKg: computedChargeableWeight,
-            volumeCbm: computedCbm,
-            pieces: input.pieces,
-            incoterm: input.incoterm,
-            targetDate: input.targetDate || null,
-            preferredDeliveryTime: input.preferredDeliveryTime || null,
-            expiresAt: input.expiresAt || null,
-            visibility: input.visibility,
-            invitedVendorEmails: invitedVendorEmails.length > 0 ? invitedVendorEmails : undefined,
-            insuranceRequired: input.insuranceRequired,
-            customsRequired: input.customsRequired,
-            specialHandling: input.specialHandling || null,
-            attachments: input.attachments.length > 0 ? input.attachments : undefined,
-            budgetMax: input.budgetMax ?? null,
-            currency: input.currency,
-            notes: input.notes,
-            status: input.saveAsDraft
-              ? "DRAFT"
-              : isRegisteredSaasUser
-                ? "OPEN"
-                : "PENDING_VERIFICATION",
-            emailVerified: isRegisteredSaasUser || input.saveAsDraft,
-            emailVerificationCode: input.saveAsDraft ? null : verificationCode,
-            emailVerificationToken: input.saveAsDraft ? null : verificationToken,
-            emailVerificationExpires: input.saveAsDraft ? null : verificationExpires,
-          },
+          data: { referenceCode: generateReferenceCode(), ...baseData },
         });
         break;
       } catch {
         if (attempt === 2) throw new Error("Failed to allocate unique RFQ code.");
       }
     }
-
-    if (!createdInquiry) {
-      return NextResponse.json(
-        { error: "Unable to create shipping inquiry." },
-        { status: 500 }
-      );
-    }
+    if (!createdInquiry) return fail("Unable to create shipping inquiry.", 500);
 
     if (!isRegisteredSaasUser && verificationCode && verificationToken) {
       try {
@@ -249,111 +145,33 @@ export async function POST(req: NextRequest) {
       } catch (emailError) {
         console.error("Inquiry verification email failed:", emailError);
         await prisma.marketplaceInquiry.delete({ where: { id: createdInquiry.id } }).catch(() => null);
-        return NextResponse.json(
-          {
-            error:
-              "We could not send the verification email to that address. Please check your email and try again.",
-          },
-          { status: 502 }
-        );
+        return fail("We could not send the verification email to that address. Please check your email and try again.", 502);
       }
-
-      return NextResponse.json(
-        {
-          success: true,
-          requiresVerification: true,
-          verificationTarget: "inquiry",
-          id: createdInquiry.id,
-          referenceCode: createdInquiry.referenceCode,
-          email: input.customerEmail,
-        },
-        { status: 202 }
-      );
+      return ok({
+        success: true, requiresVerification: true, verificationTarget: "inquiry",
+        id: createdInquiry.id, referenceCode: createdInquiry.referenceCode, email: input.customerEmail,
+      }, 202);
     }
 
-    const ownedTokens = parseOwnedRfqCookie(
-      cookieStore.get(RFQ_COOKIE_NAME)?.value
-    );
-    ownedTokens[createdInquiry.id] = accessToken;
-
-    const vendorCookieRaw = cookieStore.get(VENDOR_COOKIE_NAME)?.value;
-    const vendorCookieId =
-      vendorCookieRaw && !Number.isNaN(Number(vendorCookieRaw))
-        ? Number(vendorCookieRaw)
-        : null;
-
-    const snapshot = await getMarketplaceSnapshot({
-      ownedTokens,
-      sessionUserId: session?.userId ?? null,
-      sessionOrgId: session?.organizationId ?? null,
-      sessionEmail: session?.email ?? null,
-      vendorCookieId,
-    });
+    const ownedTokens = { ...ctx.ownedRfqTokens, [createdInquiry.id]: accessToken };
+    const snapshot = await snapshotForContext(ctx, { ownedTokens });
 
     if (createdInquiry.status === "OPEN") {
-      const matched = matchProvidersForInquiry(
-        {
-          originCountry: createdInquiry.originCountry,
-          destinationCountry: createdInquiry.destinationCountry,
-          serviceMode: createdInquiry.serviceMode,
-          cargoType: createdInquiry.cargoType,
-          customsRequired: createdInquiry.customsRequired,
-          insuranceRequired: createdInquiry.insuranceRequired,
-          budgetMax: createdInquiry.budgetMax,
-          preferredDeliveryTime: createdInquiry.preferredDeliveryTime,
-        },
-        snapshot.vendors,
-        invitedVendorEmails
-      ).slice(0, 5);
-
+      const matched = matchProvidersForInquiry(createdInquiry, snapshot.vendors, invitedVendorEmails).slice(0, 5);
       await Promise.all([
         audit(
-          session?.userId
-            ? {
-                userId: session.userId,
-                email: session.email,
-                organizationId: session.organizationId ?? null,
-              }
-            : null,
-          req,
-          "marketplace.inquiry.created",
-          "MarketplaceInquiry",
-          createdInquiry.id,
-          {
-            referenceCode: createdInquiry.referenceCode,
-            matchedProviders: matched.map((m) => ({ id: m.vendor.id, score: m.score })),
-          }
+          ctx.session?.userId ? { userId: ctx.session.userId, email: ctx.session.email, organizationId: ctx.session.organizationId ?? null } : null,
+          ctx.req, "marketplace.inquiry.created", "MarketplaceInquiry", createdInquiry.id,
+          { referenceCode: createdInquiry.referenceCode, matchedProviders: matched.map((m) => ({ id: m.vendor.id, score: m.score })) }
         ),
-        notifyMatchedProvidersForInquiry(
-          createdInquiry,
-          snapshot.vendors,
-          invitedVendorEmails
-        ),
+        notifyMatchedProvidersForInquiry(createdInquiry, snapshot.vendors, invitedVendorEmails),
       ]);
     }
 
-    const res = NextResponse.json({
-      success: true,
-      requiresVerification: false,
-      inquiryId: createdInquiry.id,
-      referenceCode: createdInquiry.referenceCode,
-      snapshot,
-    });
-
-    res.cookies.set(RFQ_COOKIE_NAME, JSON.stringify(ownedTokens), {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      path: "/",
-      maxAge: 60 * 60 * 24 * 30,
-    });
-
-    return res;
-  } catch (error) {
-    console.error("POST /api/marketplace/inquiries error:", error);
-    return NextResponse.json(
-      { error: "Failed to publish shipping inquiry. Please try again." },
-      { status: 500 }
+    return setMarketplaceCookie(
+      ok({ success: true, requiresVerification: false, inquiryId: createdInquiry.id, referenceCode: createdInquiry.referenceCode, snapshot }),
+      RFQ_COOKIE_NAME,
+      JSON.stringify(ownedTokens)
     );
   }
-}
+);

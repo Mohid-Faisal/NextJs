@@ -1,13 +1,9 @@
-import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { createHandler, ok } from "@/lib/api/handler";
 
 export const dynamic = "force-dynamic";
 
-/**
- * GET /api/health — liveness/readiness probe for uptime monitors.
- * Verifies process is up AND the database answers a trivial query.
- */
-export async function GET() {
+export const GET = createHandler({ auth: "none" }, async () => {
   const startedAt = Date.now();
   let dbOk = false;
   try {
@@ -16,15 +12,13 @@ export async function GET() {
   } catch {
     dbOk = false;
   }
-
-  const healthy = dbOk;
-  return NextResponse.json(
+  return ok(
     {
-      status: healthy ? "ok" : "degraded",
+      status: dbOk ? "ok" : "degraded",
       checks: { database: dbOk ? "ok" : "fail" },
       latencyMs: Date.now() - startedAt,
       timestamp: new Date().toISOString(),
     },
-    { status: healthy ? 200 : 503 }
+    dbOk ? 200 : 503
   );
-}
+});

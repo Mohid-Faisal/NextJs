@@ -1,11 +1,10 @@
 import { prisma } from "@/lib/prisma";
-import { nextJournalEntryNumber } from "@/lib/tenant/orgJournalChart";
+import { nextJournalEntryNumber } from "@/lib/core/tenant";
 import { parseDateInputAsLocalDate } from "@/lib/noteFormats";
 
 /**
  * Creates a balanced journal entry for a payment processed via /api/accounts/payments/process.
- * Pass the transaction client as `db` so the JE number reservation and row
- * inserts commit or roll back with the payment itself.
+ * Pass the transaction client as `db` so the JE number and inserts commit/roll back atomically.
  */
 export async function createJournalEntryForPaymentProcess(
   payment: { id: number; date?: Date | null },
@@ -23,7 +22,6 @@ export async function createJournalEntryForPaymentProcess(
   db: any = prisma
 ) {
   const entryNumber = await nextJournalEntryNumber(db, organizationId);
-
   const journalEntryDate = body.paymentDate
     ? parseDateInputAsLocalDate(body.paymentDate)
     : payment.date
@@ -31,16 +29,19 @@ export async function createJournalEntryForPaymentProcess(
       : new Date();
 
   const paymentKey = `Payment-${payment.id}`;
+  const label = body.paymentType === "CUSTOMER_PAYMENT" ? "Customer" : "Vendor";
+  const amount = Number(body.paymentAmount);
   const userRef = body.reference ? ` (Ref: ${body.reference})` : "";
+
   const entry = await db.journalEntry.create({
     data: {
       organizationId,
       entryNumber,
       date: journalEntryDate,
-      description: `Invoice Payment: ${body.paymentType === "CUSTOMER_PAYMENT" ? "Customer" : "Vendor"} payment for ${invoice.invoiceNumber} - ${body.description || "No description"}${userRef}`,
+      description: `Invoice Payment: ${label} payment for ${invoice.invoiceNumber} - ${body.description || "No description"}${userRef}`,
       reference: paymentKey,
-      totalDebit: Number(body.paymentAmount),
-      totalCredit: Number(body.paymentAmount),
+      totalDebit: amount,
+      totalCredit: amount,
       isPosted: true,
       postedAt: journalEntryDate,
     },
@@ -52,9 +53,9 @@ export async function createJournalEntryForPaymentProcess(
         organizationId,
         journalEntryId: entry.id,
         accountId: body.debitAccountId,
-        debitAmount: Number(body.paymentAmount),
+        debitAmount: amount,
         creditAmount: 0,
-        description: `Debit: ${body.paymentType === "CUSTOMER_PAYMENT" ? "Customer" : "Vendor"} payment`,
+        description: `Debit: ${label} payment`,
         reference: paymentKey,
       },
     }),
@@ -64,8 +65,8 @@ export async function createJournalEntryForPaymentProcess(
         journalEntryId: entry.id,
         accountId: body.creditAccountId,
         debitAmount: 0,
-        creditAmount: Number(body.paymentAmount),
-        description: `Credit: ${body.paymentType === "CUSTOMER_PAYMENT" ? "Customer" : "Vendor"} payment`,
+        creditAmount: amount,
+        description: `Credit: ${label} payment`,
         reference: paymentKey,
       },
     }),

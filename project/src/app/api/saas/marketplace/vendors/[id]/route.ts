@@ -1,7 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { requireSuperAdmin } from "@/lib/auth/requireSuperAdmin";
+import { createHandler, ok } from "@/lib/api/handler";
 import { ensureMarketplaceReady } from "@/lib/marketplace/store";
 
 const adminUpdateVendorSchema = z.object({
@@ -15,91 +14,31 @@ const adminUpdateVendorSchema = z.object({
   completedShipments: z.coerce.number().int().min(0).max(10000000).optional(),
 });
 
-export async function PATCH(
-  req: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
-  const auth = await requireSuperAdmin(req);
-  if (auth.error) return auth.error;
-
-  try {
+export const PATCH = createHandler(
+  { auth: "superAdmin", parseIdParam: "id", bodySchema: adminUpdateVendorSchema, errorMessage: "Failed to update vendor." },
+  async ({ id, body }) => {
     await ensureMarketplaceReady();
-    const { id } = await context.params;
-    const vendorId = Number(id);
-    if (!Number.isInteger(vendorId) || vendorId <= 0) {
-      return NextResponse.json({ error: "Invalid vendor ID." }, { status: 400 });
-    }
-
-    const body = await req.json();
-    const parsed = adminUpdateVendorSchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || "Invalid vendor update." },
-        { status: 400 }
-      );
-    }
-
-    const input = parsed.data;
+    const { contactPhone, emailVerified, ...rest } = body;
     const updated = await prisma.marketplaceVendor.update({
-      where: { id: vendorId },
+      where: { id },
       data: {
-        ...(input.verified !== undefined && { verified: input.verified }),
-        ...(input.isActive !== undefined && { isActive: input.isActive }),
-        ...(input.companyName !== undefined && { companyName: input.companyName }),
-        ...(input.contactEmail !== undefined && { contactEmail: input.contactEmail }),
-        ...(input.contactPhone !== undefined && { contactPhone: input.contactPhone || null }),
-        ...(input.description !== undefined && { description: input.description }),
-        ...(input.completedShipments !== undefined && {
-          completedShipments: input.completedShipments,
-        }),
-        ...(input.emailVerified !== undefined && {
-          emailVerified: input.emailVerified,
-          ...(input.emailVerified
-            ? {
-                emailVerificationCode: null,
-                emailVerificationToken: null,
-                emailVerificationExpires: null,
-              }
-            : {}),
+        ...rest,
+        ...(contactPhone !== undefined && { contactPhone: contactPhone || null }),
+        ...(emailVerified !== undefined && {
+          emailVerified,
+          ...(emailVerified ? { emailVerificationCode: null, emailVerificationToken: null, emailVerificationExpires: null } : {}),
         }),
       },
     });
-
-    return NextResponse.json({ success: true, vendor: updated });
-  } catch (error) {
-    console.error("PATCH /api/saas/marketplace/vendors/[id] error:", error);
-    return NextResponse.json(
-      { error: "Failed to update vendor." },
-      { status: 500 }
-    );
+    return ok({ success: true, vendor: updated });
   }
-}
+);
 
-export async function DELETE(
-  req: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
-  const auth = await requireSuperAdmin(req);
-  if (auth.error) return auth.error;
-
-  try {
+export const DELETE = createHandler(
+  { auth: "superAdmin", parseIdParam: "id", errorMessage: "Failed to delete vendor." },
+  async ({ id }) => {
     await ensureMarketplaceReady();
-    const { id } = await context.params;
-    const vendorId = Number(id);
-    if (!Number.isInteger(vendorId) || vendorId <= 0) {
-      return NextResponse.json({ error: "Invalid vendor ID." }, { status: 400 });
-    }
-
-    await prisma.marketplaceVendor.delete({
-      where: { id: vendorId },
-    });
-
-    return NextResponse.json({ success: true, deletedId: vendorId });
-  } catch (error) {
-    console.error("DELETE /api/saas/marketplace/vendors/[id] error:", error);
-    return NextResponse.json(
-      { error: "Failed to delete vendor." },
-      { status: 500 }
-    );
+    await prisma.marketplaceVendor.delete({ where: { id } });
+    return ok({ success: true, deletedId: id });
   }
-}
+);

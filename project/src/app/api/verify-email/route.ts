@@ -1,142 +1,71 @@
-import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { createHandler, fail, ok } from "@/lib/api/handler";
+import { attachPlanSelectionCookie, signPlanSelectionToken } from "@/lib/core/auth";
 import { sendUserApprovalEmail } from "@/lib/email";
-import { rateLimit, rateLimitResponse, getClientIp } from "@/lib/rateLimit";
-import {
-  attachPlanSelectionCookie,
-  signPlanSelectionToken,
-} from "@/lib/auth/planSelectionToken";
+import { getClientIp, rateLimit, rateLimitResponse } from "@/lib/rateLimit";
 
-/**
- * SECURITY: 6-digit codes were previously verifiable with unlimited
- * attempts — brute-forceable within the expiry window. Now rate limited
- * per account and per IP.
- */
-export async function POST(request: NextRequest) {
-  try {
-    const ip = getClientIp(request);
-    const ipLimit = rateLimit(`verify-email:ip:${ip}`, 20, 10 * 60 * 1000);
+const msgFail = (message: string, status = 400) => fail(message, status, { message });
+
+export const POST = createHandler(
+  { auth: "none", errorMessage: "Internal server error" },
+  async ({ req }) => {
+    const ipLimit = rateLimit(`verify-email:ip:${getClientIp(req)}`, 20, 10 * 60 * 1000);
     if (!ipLimit.allowed) return rateLimitResponse(ipLimit);
 
-    const body = await request.json();
-    const { userId, verificationCode } = body;
+    const { userId, verificationCode } = await req.json();
+    const parsedUserId = parseInt(String(userId), 10);
+    if (!parsedUserId || isNaN(parsedUserId)) return msgFail("User not found or already verified");
 
-    const parsedUserId = parseInt(userId, 10);
-    if (!parsedUserId || isNaN(parsedUserId)) {
-      return NextResponse.json(
-        { success: false, message: "User not found or already verified" },
-        { status: 400 }
-      );
-    }
-
-    // Brute-force guard per account: 8 attempts per verification window.
     const attemptLimit = rateLimit(`verify-email:user:${parsedUserId}`, 8, 10 * 60 * 1000);
     if (!attemptLimit.allowed) return rateLimitResponse(attemptLimit);
 
-    // Find user with pending verification
     const user = await prisma.user.findFirst({
-      where: {
-        id: parsedUserId,
-        status: {
-          startsWith: "PENDING_VERIFICATION_"
-        }
-      },
+      where: { id: parsedUserId, status: { startsWith: "PENDING_VERIFICATION_" } },
     });
+    if (!user) return msgFail("User not found or already verified");
 
-    if (!user) {
-      return NextResponse.json(
-        { success: false, message: "User not found or already verified" },
-        { status: 400 }
-      );
-    }
+    const statusParts = user.status.split("_");
+    if (statusParts.length !== 4) return msgFail("Invalid verification status");
+    if (statusParts[2] !== String(verificationCode)) return msgFail("Invalid verification code");
+    if (Date.now() > parseInt(statusParts[3], 10)) return msgFail("Verification code has expired");
 
-    // Parse verification data from status field
-    // Format: PENDING_VERIFICATION_<code>_<expiry>
-    const statusParts = user.status.split('_');
-    if (statusParts.length !== 4) {
-      return NextResponse.json(
-        { success: false, message: "Invalid verification status" },
-        { status: 400 }
-      );
-    }
-
-    const storedCode = statusParts[2];
-    const expiryTimestamp = parseInt(statusParts[3]);
-
-    // Check if code matches and hasn't expired
-    if (storedCode !== String(verificationCode)) {
-      return NextResponse.json(
-        { success: false, message: "Invalid verification code" },
-        { status: 400 }
-      );
-    }
-
-    if (Date.now() > expiryTimestamp) {
-      return NextResponse.json(
-        { success: false, message: "Verification code has expired" },
-        { status: 400 }
-      );
-    }
-
-    // Check if the user is the OWNER of an organization (workspace signup).
-    // If so, defer admin approval until they select a plan/submit payment.
     const member = await prisma.organizationMember.findFirst({
-      where: { userId, role: "OWNER" }
+      where: { userId: parsedUserId, role: "OWNER" },
     });
 
     if (member) {
-      // Workspace owner: defer approval — they still need to pick a plan.
       await prisma.user.update({
-        where: { id: userId },
-        data: {
-          status: "PENDING_PLAN_SELECTION",
-          isApproved: false,
-          role: "Admin",
-        },
+        where: { id: parsedUserId },
+        data: { status: "PENDING_PLAN_SELECTION", isApproved: false, role: "Admin" },
       });
-
       const planSelectionToken = await signPlanSelectionToken(user.id);
-      const res = NextResponse.json({
-        success: true,
-        message: "Email verified successfully! Please select a plan to continue.",
-        planSelectionToken,
-      });
-      return attachPlanSelectionCookie(res, planSelectionToken);
+      return attachPlanSelectionCookie(
+        ok({
+          success: true,
+          message: "Email verified successfully! Please select a plan to continue.",
+          planSelectionToken,
+        }),
+        planSelectionToken
+      );
     }
 
-    // Standard user (no workspace): request admin approval immediately.
     await prisma.user.update({
-      where: { id: userId },
-      data: {
-        status: "PENDING_APPROVAL",
-        isApproved: false,
-        role: "USER",
-      },
+      where: { id: parsedUserId },
+      data: { status: "PENDING_APPROVAL", isApproved: false, role: "USER" },
     });
-
-    // Send approval email to admin
     try {
-      const approvalUrl = `${process.env.NEXT_PUBLIC_APP_URL}/dashboard/users/approve/${user.id}`;
       await sendUserApprovalEmail({
         userName: user.name,
         userEmail: user.email,
-        approvalUrl,
+        approvalUrl: `${process.env.NEXT_PUBLIC_APP_URL}/dashboard/users/approve/${user.id}`,
       });
     } catch (emailError) {
-      console.error('Failed to send approval email:', emailError);
-      // Don't fail verification if admin email fails
+      console.error("Failed to send approval email:", emailError);
     }
 
-    return NextResponse.json({
+    return ok({
       success: true,
       message: "Email verified successfully! Your account is now pending admin approval. You will be notified once approved.",
     });
-
-  } catch (error) {
-    console.error("Email verification error:", error);
-    return NextResponse.json(
-      { success: false, message: "Internal server error" },
-      { status: 500 }
-    );
   }
-}
+);

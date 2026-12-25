@@ -1,75 +1,37 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireApiSession } from "@/lib/auth/requireApiSession";
-import { orgWhere } from "@/lib/tenant/prismaScope";
+import { createHandler, fail } from "@/lib/api/handler";
+import { orgWhere } from "@/lib/core/tenant";
 
-export async function GET(req: NextRequest) {
-  try {
-    const auth = await requireApiSession(req);
-    if (auth.error) return auth.error;
-    const session = auth.session;
+const msgFail = (message: string, status: number) => fail(message, status, { message });
 
-    const { searchParams } = new URL(req.url);
+export const GET = createHandler(
+  { auth: "session", errorMessage: "Error downloading file" },
+  async ({ session, searchParams }) => {
     const filename = searchParams.get("filename");
     const service = searchParams.get("service");
-
-    if (!filename || !service) {
-      return NextResponse.json(
-        { success: false, message: "Filename and service are required" },
-        { status: 400 }
-      );
-    }
+    if (!filename || !service) return msgFail("Filename and service are required", 400);
 
     const fileRecord = await prisma.filename.findFirst({
-      where: orgWhere(session, {
-        filename: filename,
-        service: service.toLowerCase(),
-      }),
+      where: orgWhere(session, { filename, service: service.toLowerCase() }),
     });
-
-    if (!fileRecord) {
-      return NextResponse.json(
-        { success: false, message: "File not found in database" },
-        { status: 404 }
-      );
-    }
+    if (!fileRecord) return msgFail("File not found in database", 404);
 
     const zoneData = await prisma.zone.findMany({
-      where: orgWhere(session, {
-        service: service.toLowerCase(),
-      }),
+      where: orgWhere(session, { service: service.toLowerCase() }),
     });
-
-    if (zoneData.length === 0) {
-      return NextResponse.json(
-        { success: false, message: "No zone data found for this service" },
-        { status: 404 }
-      );
-    }
+    if (zoneData.length === 0) return msgFail("No zone data found for this service", 404);
 
     const csvContent = [
       "Code,Country,Zone,Phone Code",
-      ...zoneData.map(zone => 
-        `${zone.code || ""},${zone.country},${zone.zone},${(zone as any).phoneCode || ""}`
-      )
+      ...zoneData.map((z) => `${z.code || ""},${z.country},${z.zone},${(z as { phoneCode?: string }).phoneCode || ""}`),
     ].join("\n");
 
     return new NextResponse(csvContent, {
       headers: {
         "Content-Type": "text/csv",
-        "Content-Disposition": `attachment; filename="${filename.replace(/\.(xlsx|xls)$/, '.csv')}"`,
+        "Content-Disposition": `attachment; filename="${filename.replace(/\.(xlsx|xls)$/, ".csv")}"`,
       },
     });
-
-  } catch (error) {
-    console.error("❌ Error downloading file:", error);
-    return NextResponse.json(
-      {
-        success: false,
-        message: "Error downloading file",
-        error: (error as Error).message,
-      },
-      { status: 500 }
-    );
   }
-}
+);

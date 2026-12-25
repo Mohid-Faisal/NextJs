@@ -1,40 +1,23 @@
-import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { orgWhere } from "@/lib/tenant/prismaScope";
-import { withAuth } from "@/lib/api/withAuth";
+import { createHandler, HttpError, ok } from "@/lib/api/handler";
+import { orgWhere } from "@/lib/core/tenant";
 import { buildTrackingUrl } from "@/lib/trackingToken";
 
-/**
- * GET /api/shipments/[id]/tracking-link
- * Returns a signed, expiring public tracking URL for a shipment belonging
- * to the caller's organization. Safe to print on waybills / QR codes.
- */
-export const GET = withAuth<{ }, { id: string }>(
-  { permission: "view_shipments" },
-  async ({ session, params }) => {
-    const shipmentId = parseInt(params.id, 10);
-    if (isNaN(shipmentId)) {
-      return NextResponse.json({ success: false, error: "Invalid shipment ID" }, { status: 400 });
-    }
-
+export const GET = createHandler(
+  { permission: "view_shipments", parseIdParam: "id" },
+  async ({ session, id }) => {
     const shipment = await prisma.shipment.findFirst({
-      where: orgWhere(session, { id: shipmentId }),
+      where: orgWhere(session, { id }),
       select: { trackingId: true, invoiceNumber: true },
     });
-
-    if (!shipment) {
-      return NextResponse.json({ success: false, error: "Shipment not found" }, { status: 404 });
-    }
+    if (!shipment) throw new HttpError(404, "Shipment not found");
 
     const publicId = shipment.trackingId || shipment.invoiceNumber;
     if (!publicId) {
-      return NextResponse.json(
-        { success: false, error: "Shipment has no tracking or booking reference yet" },
-        { status: 400 }
-      );
+      throw new HttpError(400, "Shipment has no tracking or booking reference yet");
     }
 
-    return NextResponse.json({
+    return ok({
       success: true,
       trackingId: publicId,
       url: buildTrackingUrl(publicId),
