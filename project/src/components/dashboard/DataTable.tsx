@@ -5,7 +5,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
-  MoreHorizontal,
+  EllipsisVertical,
 } from "lucide-react";
 import {
   Table,
@@ -159,10 +159,10 @@ export function DataTable<T, TId extends string | number = number>({
 
   return (
     <div className={cn("w-full", className)}>
-      <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-xs">
+      <div className="rounded-2xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-xs">
         <Table>
-          <TableHeader className="bg-slate-50/90 dark:bg-zinc-800/60">
-            <TableRow>
+          <TableHeader className="bg-slate-50 dark:bg-zinc-950 border-b border-blue-100 dark:border-zinc-800">
+            <TableRow className="hover:bg-transparent">
               {selectable && (
                 <TableHead className="w-10 px-3">
                   <input
@@ -170,7 +170,7 @@ export function DataTable<T, TId extends string | number = number>({
                     aria-label="Select all rows"
                     checked={allSelected}
                     onChange={() => onToggleSelectAll?.(rowIds)}
-                    className="h-4 w-4 rounded border-slate-300 dark:border-zinc-600 cursor-pointer accent-indigo-600"
+                    className="h-4 w-4 rounded border-slate-300 dark:border-zinc-600 cursor-pointer accent-blue-600"
                   />
                 </TableHead>
               )}
@@ -182,9 +182,9 @@ export function DataTable<T, TId extends string | number = number>({
                   <TableHead
                     key={col.id}
                     className={cn(
-                      "h-11 px-3 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-zinc-300 whitespace-nowrap",
+                      "h-10 py-2.5 px-3 text-xs font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap",
                       ALIGN_CLASS[align],
-                      sortable && "cursor-pointer select-none hover:text-foreground",
+                      sortable && "cursor-pointer select-none hover:text-[#0057FF]",
                       col.headerClassName
                     )}
                     onClick={
@@ -193,7 +193,7 @@ export function DataTable<T, TId extends string | number = number>({
                   >
                     <div
                       className={cn(
-                        "inline-flex items-center gap-1.5",
+                        "inline-flex items-center gap-1",
                         align === "right" && "justify-end",
                         align === "center" && "justify-center"
                       )}
@@ -206,19 +206,19 @@ export function DataTable<T, TId extends string | number = number>({
               })}
 
               {hasActionsCol && (
-                <TableHead className="h-11 px-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-zinc-300 whitespace-nowrap">
+                <TableHead className="h-10 py-2.5 px-3 text-right text-xs font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">
                   {actionsHeader}
                 </TableHead>
               )}
             </TableRow>
           </TableHeader>
 
-          <TableBody>
+          <TableBody className="divide-y divide-blue-100/70 dark:divide-zinc-800 text-xs text-slate-700 dark:text-slate-200">
             {loading ? (
               Array.from({ length: skeletonRows }).map((_, rIdx) => (
                 <TableRow key={`sk-${rIdx}`} className="animate-pulse">
                   {Array.from({ length: totalColSpan }).map((__, cIdx) => (
-                    <TableCell key={cIdx} className="px-3 py-3.5">
+                    <TableCell key={cIdx} className="px-3 py-2.5">
                       <div className="h-4 w-full max-w-[140px] rounded bg-slate-200/80 dark:bg-zinc-800" />
                     </TableCell>
                   ))}
@@ -228,9 +228,9 @@ export function DataTable<T, TId extends string | number = number>({
               <TableRow>
                 <TableCell
                   colSpan={Math.max(1, totalColSpan)}
-                  className="py-12 text-center"
+                  className="py-10 text-center"
                 >
-                  <p className="text-sm font-semibold text-slate-700 dark:text-zinc-200">
+                  <p className="text-sm font-medium text-slate-400">
                     {emptyTitle}
                   </p>
                   {emptyDescription && (
@@ -256,14 +256,15 @@ export function DataTable<T, TId extends string | number = number>({
                     data-state={isSelected ? "selected" : undefined}
                     onClick={onRowClick ? () => onRowClick(row) : undefined}
                     className={cn(
+                      "hover:bg-[#F5F9FF]/70 dark:hover:bg-zinc-800/40 transition-colors border-blue-100/70 dark:border-zinc-800",
                       onRowClick && "cursor-pointer",
-                      isSelected && "bg-indigo-50/50 dark:bg-indigo-950/20",
+                      isSelected && "bg-blue-50/50 dark:bg-blue-950/20",
                       customRowCls
                     )}
                   >
                     {selectable && (
                       <TableCell
-                        className="w-10 px-3 py-3"
+                        className="w-10 px-3 py-2.5"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <input
@@ -271,7 +272,7 @@ export function DataTable<T, TId extends string | number = number>({
                           aria-label={`Select row ${String(id)}`}
                           checked={isSelected}
                           onChange={() => onToggleSelect?.(id)}
-                          className="h-4 w-4 rounded border-slate-300 dark:border-zinc-600 cursor-pointer accent-indigo-600"
+                          className="h-4 w-4 rounded border-slate-300 dark:border-zinc-600 cursor-pointer accent-blue-600"
                         />
                       </TableCell>
                     )}
@@ -280,7 +281,7 @@ export function DataTable<T, TId extends string | number = number>({
                       <TableCell
                         key={col.id}
                         className={cn(
-                          "px-3 py-3 text-sm",
+                          "px-3 py-2.5 text-xs",
                           ALIGN_CLASS[col.align ?? "left"],
                           col.className
                         )}
@@ -291,7 +292,7 @@ export function DataTable<T, TId extends string | number = number>({
 
                     {hasActionsCol && (
                       <TableCell
-                        className="px-3 py-3 text-right whitespace-nowrap"
+                        className="px-3 py-2.5 text-right whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
                       >
                         {typeof rowActions === "function" ? (
@@ -394,7 +395,7 @@ function RowActionsMenu<T>({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button type="button" variant="ghost" size="icon" className="h-8 w-8">
-          <MoreHorizontal className="h-4 w-4" />
+          <EllipsisVertical className="h-4 w-4" />
           <span className="sr-only">Open row actions</span>
         </Button>
       </DropdownMenuTrigger>

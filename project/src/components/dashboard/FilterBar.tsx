@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import {
   Calendar,
+  Download,
   FileText,
   Loader2,
   Printer,
@@ -87,7 +88,10 @@ export function ExportMenu({
           variant="outline"
           size="sm"
           disabled={disabled || isLoading}
-          className={cn("h-9 gap-1.5 shrink-0", className)}
+          className={cn(
+            "h-9 px-3 bg-white text-gray-800 hover:bg-gray-100 border-gray-300 dark:bg-gray-800 dark:text-gray-200 dark:border-gray-600 dark:hover:bg-gray-700 gap-1.5 rounded-lg text-xs font-semibold shadow-sm shrink-0",
+            className
+          )}
         >
           {isLoading ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -325,7 +329,7 @@ export function FilterBar({
             onClick={onRefresh}
             disabled={refreshing}
             title="Refresh"
-            className="h-9 w-9 p-0"
+            className="h-9 w-9 p-0 bg-white text-gray-800 hover:bg-gray-100 border-gray-300 dark:bg-gray-800 dark:text-gray-200 dark:border-gray-600 dark:hover:bg-gray-700 rounded-lg shadow-sm cursor-pointer"
           >
             <RefreshCw
               className={cn("h-4 w-4", refreshing && "animate-spin")}
@@ -339,9 +343,9 @@ export function FilterBar({
             variant="outline"
             size="sm"
             onClick={onImport}
-            className="h-9 gap-1.5"
+            className="h-9 px-3 bg-white text-gray-800 hover:bg-gray-100 border-gray-300 dark:bg-gray-800 dark:text-gray-200 dark:border-gray-600 dark:hover:bg-gray-700 gap-1.5 rounded-lg text-xs font-semibold shadow-sm shrink-0"
           >
-            <Upload className="h-3.5 w-3.5" />
+            <Download className="h-3.5 w-3.5" />
             <span>{importLabel}</span>
           </Button>
         )}

@@ -1,11 +1,14 @@
 "use client";
 
-import { useMemo, type ReactNode } from "react";
+import { useId, useMemo, type ReactNode } from "react";
 import {
+  Area,
+  AreaChart,
   Bar,
   CartesianGrid,
   Cell,
   ComposedChart,
+  LabelList,
   Legend,
   Line,
   Pie,
@@ -19,15 +22,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn, formatCompact, formatMoney } from "@/lib/core/format";
 
 export const FINANCIAL_CHART_COLORS = [
-  "#2563eb",
-  "#f97316",
-  "#10b981",
-  "#8b5cf6",
-  "#ef4444",
-  "#06b6d4",
-  "#f59e0b",
-  "#ec4899",
-  "#64748b",
+  "#0057FF",
+  "#10B981",
+  "#F59E0B",
+  "#EF4444",
+  "#8B5CF6",
+  "#06B6D4",
+  "#EC4899",
+  "#64748B",
 ] as const;
 
 export type FinancialTrendMode = "ar_ap" | "pnl" | "cashflow" | "expenses";
@@ -57,59 +59,36 @@ export interface FinancialTrendChartProps {
   currency?: string;
   title?: string;
   subtitle?: string;
+  icon?: ReactNode;
   tabs?: FinancialTrendTabOption[];
   onModeChange?: (mode: FinancialTrendMode) => void;
   headerRight?: ReactNode;
+  subHeader?: ReactNode;
+  darkTooltip?: boolean;
   loading?: boolean;
   height?: number;
   emptyText?: string;
   className?: string;
 }
 
-interface SeriesSpec {
-  key: keyof FinancialTrendPoint;
-  label: string;
-  color: string;
-  type: "bar" | "line";
-  stackId?: string;
-}
+const DARK_TOOLTIP_STYLE = {
+  backgroundColor: "#1F2937",
+  border: "none",
+  borderRadius: "8px",
+  color: "#F9FAFB",
+  fontSize: "12px",
+} as const;
 
-const MODE_SERIES: Record<FinancialTrendMode, SeriesSpec[]> = {
-  ar_ap: [
-    { key: "receivable", label: "Receivables (AR)", color: "#2563eb", type: "bar" },
-    { key: "payable", label: "Payables (AP)", color: "#f97316", type: "bar" },
-  ],
-  pnl: [
-    { key: "revenue", label: "Revenue", color: "#10b981", type: "bar" },
-    { key: "expenses", label: "Expenses", color: "#ef4444", type: "bar" },
-    { key: "netProfit", label: "Net Profit", color: "#2563eb", type: "line" },
-  ],
-  cashflow: [
-    { key: "cashInflow", label: "Cash Inflow", color: "#10b981", type: "bar" },
-    { key: "cashOutflow", label: "Cash Outflow", color: "#f97316", type: "bar" },
-  ],
-  expenses: [
-    {
-      key: "operating",
-      label: "Operating Expenses",
-      color: "#2563eb",
-      type: "bar",
-      stackId: "exp",
-    },
-    {
-      key: "vendor",
-      label: "Vendor Payments",
-      color: "#f97316",
-      type: "bar",
-      stackId: "exp",
-    },
-    { key: "total", label: "Total", color: "#10b981", type: "line" },
-  ],
-};
+const LIGHT_TOOLTIP_STYLE = {
+  borderRadius: "10px",
+  border: "1px solid #e2e8f0",
+  fontSize: "12px",
+} as const;
 
 /**
- * Shared AR/AP, P&L, Cash Flow, and Expenses trend ComposedChart card used
- * across Overview, Financial Summary, and Expenses Detail pages.
+ * Shared AR/AP (AreaChart), Cash Flow (AreaChart), P&L (ComposedChart), and
+ * Expenses (stacked ComposedChart + top total labels) trend chart card matching
+ * the original dashboard and accounting report visuals.
  */
 export function FinancialTrendChart({
   data,
@@ -117,51 +96,258 @@ export function FinancialTrendChart({
   currency,
   title = "Financial Trend",
   subtitle,
+  icon,
   tabs,
   onModeChange,
   headerRight,
+  subHeader,
+  darkTooltip = false,
   loading = false,
   height = 300,
   emptyText = "No trend data available for the selected period.",
   className,
 }: FinancialTrendChartProps) {
-  const series = MODE_SERIES[mode];
+  const uid = useId().replace(/:/g, "");
+  const gradReceivable = `gradRec-${uid}`;
+  const gradPayable = `gradPay-${uid}`;
+  const gradInflow = `gradIn-${uid}`;
+  const gradOutflow = `gradOut-${uid}`;
+
+  const tooltipStyle = darkTooltip ? DARK_TOOLTIP_STYLE : LIGHT_TOOLTIP_STYLE;
+  const formatVal = (value: unknown) => {
+    const n = Number(value || 0);
+    return currency ? `${currency} ${n.toLocaleString()}` : formatMoney(n);
+  };
+
+  const renderChart = () => {
+    if (mode === "ar_ap") {
+      return (
+        <AreaChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 4 }}>
+          <defs>
+            <linearGradient id={gradReceivable} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor="#10B981" stopOpacity={0.75} />
+              <stop offset="95%" stopColor="#10B981" stopOpacity={0.08} />
+            </linearGradient>
+            <linearGradient id={gradPayable} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor="#EF4444" stopOpacity={0.75} />
+              <stop offset="95%" stopColor="#EF4444" stopOpacity={0.08} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid strokeDasharray="3 3" stroke="#374151" opacity={0.1} />
+          <XAxis dataKey="month" stroke="#6B7280" fontSize={11} minTickGap={16} />
+          <YAxis
+            stroke="#6B7280"
+            fontSize={11}
+            width={52}
+            tickFormatter={(v: number) => formatCompact(Number(v || 0))}
+            tickMargin={6}
+          />
+          <Tooltip
+            contentStyle={tooltipStyle}
+            formatter={(value: unknown, name: unknown) => [
+              formatVal(value),
+              name === "receivable" ? "Receivable" : "Payable",
+            ]}
+          />
+          <Legend
+            wrapperStyle={{ fontSize: "12px" }}
+            formatter={(value: string) =>
+              value === "receivable" ? "Receivable" : "Payable"
+            }
+          />
+          <Area
+            type="monotone"
+            dataKey="receivable"
+            stroke="#10B981"
+            strokeWidth={2.5}
+            fill={`url(#${gradReceivable})`}
+            name="receivable"
+          />
+          <Area
+            type="monotone"
+            dataKey="payable"
+            stroke="#EF4444"
+            strokeWidth={2.5}
+            fill={`url(#${gradPayable})`}
+            name="payable"
+          />
+        </AreaChart>
+      );
+    }
+
+    if (mode === "cashflow") {
+      return (
+        <AreaChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 4 }}>
+          <defs>
+            <linearGradient id={gradInflow} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor="#10B981" stopOpacity={0.75} />
+              <stop offset="95%" stopColor="#10B981" stopOpacity={0.08} />
+            </linearGradient>
+            <linearGradient id={gradOutflow} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor="#F59E0B" stopOpacity={0.75} />
+              <stop offset="95%" stopColor="#F59E0B" stopOpacity={0.08} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid strokeDasharray="3 3" stroke="#374151" opacity={0.1} />
+          <XAxis dataKey="month" stroke="#6B7280" fontSize={11} minTickGap={16} />
+          <YAxis
+            stroke="#6B7280"
+            fontSize={11}
+            width={52}
+            tickFormatter={(v: number) => formatCompact(Number(v || 0))}
+            tickMargin={6}
+          />
+          <Tooltip
+            contentStyle={tooltipStyle}
+            formatter={(value: unknown, name: unknown) => [formatVal(value), String(name ?? "")]}
+          />
+          <Legend wrapperStyle={{ fontSize: "12px" }} />
+          <Area
+            type="monotone"
+            dataKey="cashInflow"
+            name="Cash Inflow"
+            stroke="#10B981"
+            strokeWidth={2.5}
+            fill={`url(#${gradInflow})`}
+          />
+          <Area
+            type="monotone"
+            dataKey="cashOutflow"
+            name="Cash Outflow"
+            stroke="#F59E0B"
+            strokeWidth={2.5}
+            fill={`url(#${gradOutflow})`}
+          />
+        </AreaChart>
+      );
+    }
+
+    if (mode === "expenses") {
+      return (
+        <ComposedChart data={data} margin={{ top: 24, right: 16, left: 0, bottom: 0 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" className="dark:opacity-20" />
+          <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+          <YAxis
+            tickFormatter={(v: number) => formatCompact(Number(v || 0))}
+            tick={{ fontSize: 11 }}
+            width={52}
+          />
+          <Tooltip
+            formatter={(value: unknown, name: unknown) => [formatVal(value), String(name ?? "")]}
+            contentStyle={LIGHT_TOOLTIP_STYLE}
+          />
+          <Legend wrapperStyle={{ fontSize: "12px" }} />
+          <Bar
+            dataKey="operating"
+            name="Operating / Direct"
+            stackId="exp"
+            fill="#f59e0b"
+            radius={[0, 0, 0, 0]}
+          />
+          <Bar
+            dataKey="vendor"
+            name="Vendor Payments"
+            stackId="exp"
+            fill="#2563eb"
+            radius={[4, 4, 0, 0]}
+          />
+          <Line
+            type="monotone"
+            dataKey="total"
+            name="Total"
+            stroke="#e11d48"
+            strokeWidth={2}
+            dot={{ r: 3 }}
+          >
+            <LabelList
+              dataKey="total"
+              position="top"
+              offset={8}
+              formatter={(v: unknown) => formatCompact(Number(v || 0))}
+              style={{ fontSize: 11, fontWeight: 700, fill: "#be123c" }}
+            />
+          </Line>
+        </ComposedChart>
+      );
+    }
+
+    // pnl mode
+    return (
+      <ComposedChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 4 }}>
+        <CartesianGrid strokeDasharray="3 3" stroke="#374151" opacity={0.1} />
+        <XAxis dataKey="month" stroke="#6B7280" fontSize={11} minTickGap={16} />
+        <YAxis
+          stroke="#6B7280"
+          fontSize={11}
+          width={52}
+          tickFormatter={(v: number) => formatCompact(Number(v || 0))}
+          tickMargin={6}
+        />
+        <Tooltip
+          contentStyle={tooltipStyle}
+          formatter={(value: unknown, name: unknown) => [formatVal(value), String(name ?? "")]}
+        />
+        <Legend wrapperStyle={{ fontSize: "12px" }} />
+        <Bar dataKey="revenue" name="Revenue" fill="#0057FF" radius={[4, 4, 0, 0]} />
+        <Bar dataKey="expenses" name="Expenses" fill="#F43F5E" radius={[4, 4, 0, 0]} />
+        <Line
+          type="monotone"
+          dataKey="netProfit"
+          name="Net Profit"
+          stroke="#10B981"
+          strokeWidth={2.5}
+          dot={{ r: 3 }}
+        />
+      </ComposedChart>
+    );
+  };
 
   return (
-    <Card className={cn("border-slate-200/80 dark:border-zinc-800", className)}>
-      <CardHeader className="pb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <CardTitle className="text-base font-semibold">{title}</CardTitle>
-          {subtitle && (
-            <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>
-          )}
+    <Card className={cn("border-gray-200 dark:border-gray-700 rounded-2xl", className)}>
+      <CardHeader className="pb-2">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <CardTitle className="text-base sm:text-lg font-semibold text-gray-800 dark:text-white flex items-center gap-2">
+              {icon}
+              {title}
+            </CardTitle>
+            {subtitle && (
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{subtitle}</p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {tabs && tabs.length > 0 && onModeChange && (
+              <div className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-900/70 p-1">
+                {tabs.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => onModeChange(tab.id)}
+                    className={cn(
+                      "px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer",
+                      mode === tab.id
+                        ? "bg-white dark:bg-slate-800 text-[#0057FF] shadow-xs"
+                        : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                    )}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {headerRight}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {tabs && tabs.length > 0 && onModeChange && (
-            <div className="inline-flex rounded-lg bg-slate-100 dark:bg-zinc-800 p-0.5">
-              {tabs.map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => onModeChange(tab.id)}
-                  className={cn(
-                    "px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer",
-                    mode === tab.id
-                      ? "bg-white dark:bg-zinc-900 text-slate-900 dark:text-white shadow-xs"
-                      : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white"
-                  )}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-          )}
-          {headerRight}
-        </div>
+        {subHeader && (
+          <div className="mt-2 pb-2 border-b border-gray-100 dark:border-gray-700/70">
+            {subHeader}
+          </div>
+        )}
       </CardHeader>
 
-      <CardContent>
+      <CardContent className="pt-1">
         {loading ? (
           <div
             style={{ height }}
@@ -177,64 +363,7 @@ export function FinancialTrendChart({
         ) : (
           <div style={{ width: "100%", height }}>
             <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart
-                data={data}
-                margin={{ top: 8, right: 12, left: 0, bottom: 4 }}
-              >
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  vertical={false}
-                  stroke="#e2e8f0"
-                />
-                <XAxis
-                  dataKey="month"
-                  tick={{ fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  tickFormatter={(v: number) => formatCompact(Number(v || 0))}
-                  tick={{ fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={54}
-                />
-                <Tooltip
-                  formatter={(value: unknown, name: unknown) => [
-                    formatMoney(Number(value || 0), { currency }),
-                    String(name ?? ""),
-                  ]}
-                  contentStyle={{
-                    borderRadius: 10,
-                    border: "1px solid #e2e8f0",
-                    fontSize: 12,
-                  }}
-                />
-                <Legend wrapperStyle={{ fontSize: 12 }} />
-                {series.map((s) =>
-                  s.type === "bar" ? (
-                    <Bar
-                      key={s.key}
-                      dataKey={s.key}
-                      name={s.label}
-                      fill={s.color}
-                      stackId={s.stackId}
-                      radius={[4, 4, 0, 0]}
-                      maxBarSize={36}
-                    />
-                  ) : (
-                    <Line
-                      key={s.key}
-                      type="monotone"
-                      dataKey={s.key}
-                      name={s.label}
-                      stroke={s.color}
-                      strokeWidth={2.5}
-                      dot={{ r: 3 }}
-                    />
-                  )
-                )}
-              </ComposedChart>
+              {renderChart()}
             </ResponsiveContainer>
           </div>
         )}
@@ -256,6 +385,8 @@ export interface BreakdownDonutCardProps {
   currency?: string;
   title?: string;
   subtitle?: string;
+  icon?: ReactNode;
+  headerAction?: ReactNode;
   maxSlices?: number;
   loading?: boolean;
   emptyText?: string;
@@ -264,7 +395,8 @@ export interface BreakdownDonutCardProps {
 }
 
 /**
- * Shared donut breakdown + legend list card for Expense / Revenue category splits.
+ * Shared donut breakdown + center TOTAL overlay + legend list card matching
+ * the original Overview, Financial Summary, and Expenses Detail visuals.
  */
 export function BreakdownDonutCard({
   items,
@@ -272,6 +404,8 @@ export function BreakdownDonutCard({
   currency,
   title = "Expense Breakdown",
   subtitle,
+  icon,
+  headerAction,
   maxSlices = 7,
   loading = false,
   emptyText = "No breakdown data for this period.",
@@ -300,7 +434,7 @@ export function BreakdownDonutCard({
           name: "Other",
           amount: Math.round(otherAmount * 100) / 100,
           count: otherCount > 0 ? otherCount : undefined,
-          sharePct: sum > 0 ? (otherAmount / sum) * 100 : 0,
+          sharePct: sum > 0 ? Math.round((otherAmount / sum) * 10000) / 100 : 0,
         },
       ],
       computedTotal: sum,
@@ -308,32 +442,48 @@ export function BreakdownDonutCard({
   }, [items, explicitTotal, maxSlices]);
 
   return (
-    <Card className={cn("border-slate-200/80 dark:border-zinc-800", className)}>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base font-semibold">{title}</CardTitle>
-        {subtitle && (
-          <p className="text-xs text-muted-foreground">{subtitle}</p>
-        )}
+    <Card className={cn("border-gray-200 dark:border-gray-700 rounded-2xl flex flex-col", className)}>
+      <CardHeader className="pb-1.5">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <CardTitle className="text-base font-semibold text-gray-800 dark:text-white flex items-center gap-1.5">
+              {icon}
+              {title}
+            </CardTitle>
+            {subtitle && (
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{subtitle}</p>
+            )}
+          </div>
+          {headerAction}
+        </div>
       </CardHeader>
-      <CardContent>
+      <CardContent className="flex-1 flex flex-col justify-between pt-1">
         {loading ? (
-          <div className="h-[280px] w-full animate-pulse rounded-lg bg-slate-100 dark:bg-zinc-800/70" />
+          <div className="flex-1 flex items-center justify-center min-h-[200px]">
+            <div className="w-24 h-24 rounded-full border-4 border-slate-200 dark:border-slate-700 border-t-[#0057FF] animate-spin" />
+          </div>
         ) : slices.length === 0 ? (
-          <div className="h-[260px] flex items-center justify-center text-sm text-muted-foreground">
+          <div className="flex-1 flex items-center justify-center text-xs text-gray-400 min-h-[200px]">
             {emptyText}
           </div>
         ) : (
-          <div className="space-y-3">
-            <div className="h-[190px] w-full">
+          <div className="flex-1 flex flex-col justify-between gap-2">
+            <div className="h-[195px] w-full relative">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
                     data={slices as unknown as Record<string, unknown>[]}
                     dataKey="amount"
                     nameKey="name"
-                    innerRadius={52}
-                    outerRadius={80}
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={50}
+                    outerRadius={78}
                     paddingAngle={2}
+                    label={({ percent }: { percent?: number }) =>
+                      percent && percent >= 0.06 ? `${Math.round(percent * 100)}%` : ""
+                    }
+                    labelLine={false}
                     onClick={(entry) =>
                       onSliceClick?.(entry as unknown as BreakdownPoint)
                     }
@@ -351,33 +501,52 @@ export function BreakdownDonutCard({
                     ))}
                   </Pie>
                   <Tooltip
-                    formatter={(value: unknown, name: unknown) => [
-                      formatMoney(Number(value || 0), { currency }),
-                      String(name ?? ""),
-                    ]}
+                    formatter={(value: unknown, _name: unknown, item: { payload?: BreakdownPoint }) => {
+                      const amt = Number(value || 0);
+                      const pct =
+                        computedTotal > 0
+                          ? Math.round((amt / computedTotal) * 10000) / 100
+                          : 0;
+                      const formatted = currency
+                        ? formatMoney(amt, { currency })
+                        : amt.toLocaleString("en-US", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          });
+                      return [`${formatted} (${pct}%)`, item?.payload?.name || "Account"];
+                    }}
+                    contentStyle={LIGHT_TOOLTIP_STYLE}
                   />
                 </PieChart>
               </ResponsiveContainer>
+              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">
+                  Total
+                </span>
+                <span className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">
+                  {formatCompact(computedTotal)}
+                </span>
+              </div>
             </div>
 
-            <div className="space-y-1.5 max-h-[170px] overflow-y-auto pr-1">
+            <div className="space-y-1.5 max-h-[120px] overflow-y-auto pr-1">
               {slices.map((slice, idx) => {
                 const pct =
                   slice.sharePct ??
                   (computedTotal > 0
-                    ? (slice.amount / computedTotal) * 100
+                    ? Math.round((slice.amount / computedTotal) * 10000) / 100
                     : 0);
                 return (
                   <div
                     key={slice.name}
                     onClick={() => onSliceClick?.(slice)}
                     className={cn(
-                      "flex items-center justify-between gap-2 text-xs py-1 px-1.5 rounded-md",
+                      "flex items-center justify-between gap-2 text-[11px] py-0.5 px-1 rounded-md",
                       onSliceClick &&
                         "cursor-pointer hover:bg-slate-50 dark:hover:bg-zinc-800/60"
                     )}
                   >
-                    <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center gap-1.5 min-w-0 text-slate-700 dark:text-slate-300">
                       <span
                         className="w-2.5 h-2.5 rounded-full shrink-0"
                         style={{
@@ -387,18 +556,15 @@ export function BreakdownDonutCard({
                             ],
                         }}
                       />
-                      <span className="truncate font-medium text-slate-700 dark:text-zinc-200">
-                        {slice.name}
-                      </span>
+                      <span className="truncate">{slice.name}</span>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0 tabular-nums">
-                      <span className="font-semibold text-slate-900 dark:text-white">
-                        {formatMoney(slice.amount, { currency })}
-                      </span>
-                      <span className="text-muted-foreground w-10 text-right">
-                        {pct.toFixed(1)}%
-                      </span>
-                    </div>
+                    <span className="font-semibold text-slate-900 dark:text-white whitespace-nowrap tabular-nums">
+                      {Number(slice.amount || 0).toLocaleString("en-US", {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}{" "}
+                      <span className="text-slate-400 font-medium">({pct}%)</span>
+                    </span>
                   </div>
                 );
               })}

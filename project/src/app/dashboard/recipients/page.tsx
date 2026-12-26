@@ -3,7 +3,7 @@
 import { useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Eye, MapPinOff, Pencil, PlusCircle, Send, Trash2, User } from "lucide-react";
+import { Eye, Pencil, PlusCircle, Send, Trash2, User } from "lucide-react";
 import type { Recipients } from "@prisma/client";
 import type { ColumnOption } from "@/components/TableViewOptions";
 import { CountPill, PartyDirectoryView } from "@/components/dashboard/crm/PartyDirectoryView";
@@ -36,21 +36,29 @@ export default function RecipientsPage() {
   return (
     <PartyDirectoryView<RecipientRow, RecipientsResponse, RecipientTab>
       entity="recipient" title="Recipients" description="Manage delivery consignees and remote locations"
-      icon={<User className="w-8 h-8 text-blue-600" />} apiUrl="/api/recipients" responseKey="recipients"
+      icon={<User className="w-8 sm:w-10 h-8 sm:h-10 text-blue-600" />} apiUrl="/api/recipients" responseKey="recipients"
       entityName="recipients" searchPlaceholder="Search by company, contact person..."
       columnOptions={COLUMN_OPTIONS} initialTab="all"
       getTabParams={getTabParams}
       getTabSubtitle={(tab) => (tab === "all" ? "Showing all registered recipients" : "Showing only remote recipients")}
       rowClassName={(row) => (row.isRemoteArea ? "bg-red-50/70 dark:bg-red-950/30 hover:bg-red-50 dark:hover:bg-red-950/40" : "")}
-      buildKpis={({ response, total, activeTab, selectTab }) => {
+      buildHeaderTabs={({ response, total, activeTab, selectTab }) => {
         if (activeTab === "all" && typeof response?.total === "number") grandTotalRef.current = response.total;
-        return {
-          columns: 2,
-          items: [
-            { id: "all", title: "All Recipients", value: activeTab === "all" ? total : grandTotalRef.current, icon: <User className="h-5 w-5" />, iconBgClass: "bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400", active: activeTab === "all", onClick: () => selectTab("all") },
-            { id: "remote", title: "Remote Recipients", value: response?.remoteTotal ?? 0, icon: <MapPinOff className="h-5 w-5" />, iconBgClass: "bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400", valueClassName: "text-rose-600 dark:text-rose-400", active: activeTab === "remote", onClick: () => selectTab("remote") },
-          ],
-        };
+        return [
+          {
+            id: "all", label: "All Recipients", value: activeTab === "all" ? total : grandTotalRef.current,
+            minWidthClass: "min-w-[130px]", valueClassName: "text-blue-600 dark:text-blue-300",
+            activeClassName: "bg-blue-50 dark:bg-blue-900/30 text-indigo-600 dark:text-indigo-400 shadow-sm",
+            active: activeTab === "all", onClick: () => selectTab("all"),
+          },
+          {
+            id: "remote", label: "Remote Recipients", value: response?.remoteTotal ?? 0,
+            minWidthClass: "min-w-[130px]", valueClassName: "text-red-600 dark:text-red-300",
+            activeClassName: "bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 shadow-sm",
+            hoverClassName: "hover:bg-red-50/60 dark:hover:bg-red-900/20 hover:text-red-700 dark:hover:text-red-300",
+            active: activeTab === "remote", onClick: () => selectTab("remote"),
+          },
+        ];
       }}
       columns={(helpers) => [
         { id: "id", header: "ID", sortKey: "id", className: "font-medium tabular-nums", cell: (r) => r.id },
@@ -73,7 +81,7 @@ export default function RecipientsPage() {
       }}
       importTemplate={IMPORT_TEMPLATE}
       renderPrimaryAction={() => (
-        <Button asChild size="sm" className="h-9 gap-1.5">
+        <Button asChild size="sm" className="h-9 bg-blue-500 hover:bg-blue-600 text-white gap-1.5 text-xs font-semibold px-3 rounded-lg shadow-sm shrink-0">
           <Link href="/dashboard/recipients/add-recipients"><PlusCircle className="w-4 h-4" /><span>Add New</span></Link>
         </Button>
       )}

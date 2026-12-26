@@ -2,7 +2,7 @@
 
 import { useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, DollarSign, Eye, Inbox, Pencil, PlusCircle, Send, Trash2, UserX, Users, Wallet } from "lucide-react";
+import { DollarSign, Eye, Inbox, Pencil, PlusCircle, Send, Trash2, Users, Wallet } from "lucide-react";
 import type { Customers } from "@prisma/client";
 import type { DataTableColumn } from "@/components/dashboard";
 import type { ColumnOption } from "@/components/TableViewOptions";
@@ -70,19 +70,16 @@ export default function CustomersPage() {
   return (
     <PartyDirectoryView<CustomerRow, CustomersResponse, CustomerTab>
       entity="customer" title="Customers" description="Manage your clients and track their balances"
-      icon={<Users className="w-8 h-8 text-blue-600" />} apiUrl="/api/customers" responseKey="customers"
+      icon={<Users className="w-8 sm:w-10 h-8 sm:h-10 text-blue-600" />} apiUrl="/api/customers" responseKey="customers"
       entityName="customers" searchPlaceholder="Search by company, person name..."
       columns={columns} columnOptions={COLUMN_OPTIONS} initialTab="all"
       getTabParams={getTabParams} getTabSubtitle={(t) => TAB_SUBTITLES[t]}
-      buildKpis={({ response, total, activeTab, selectTab }) => ({
-        columns: 4,
-        items: [
-          { id: "all", title: "Total Customers", value: response?.grandTotal ?? total, icon: <Users className="h-5 w-5" />, iconBgClass: "bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400", active: activeTab === "all", onClick: () => selectTab("all") },
-          { id: "withBalance", title: "With Balance", value: response?.withBalanceTotal ?? 0, icon: <Wallet className="h-5 w-5" />, iconBgClass: "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400", active: activeTab === "withBalance", onClick: () => selectTab("withBalance") },
-          { id: "active", title: "Active", value: response?.activeTotal ?? 0, icon: <CheckCircle2 className="h-5 w-5" />, iconBgClass: "bg-indigo-50 text-indigo-600 dark:bg-indigo-950/40 dark:text-indigo-400", active: activeTab === "active", onClick: () => selectTab("active") },
-          { id: "inactive", title: "Inactive", value: response?.inactiveTotal ?? 0, icon: <UserX className="h-5 w-5" />, iconBgClass: "bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400", active: activeTab === "inactive", onClick: () => selectTab("inactive") },
-        ],
-      })}
+      buildHeaderTabs={({ response, total, activeTab, selectTab }) => [
+        { id: "all", label: "Total Customers", value: response?.grandTotal ?? total, valueClassName: "text-blue-600 dark:text-blue-300", active: activeTab === "all", onClick: () => selectTab("all") },
+        { id: "withBalance", label: "With Balance", value: response?.withBalanceTotal ?? 0, valueClassName: "text-emerald-600 dark:text-emerald-300", hoverClassName: "hover:bg-emerald-50/60 dark:hover:bg-emerald-900/20", active: activeTab === "withBalance", onClick: () => selectTab("withBalance") },
+        { id: "active", label: "Active", value: response?.activeTotal ?? 0, valueClassName: "text-indigo-600 dark:text-indigo-300", active: activeTab === "active", onClick: () => selectTab("active") },
+        { id: "inactive", label: "Inactive", value: response?.inactiveTotal ?? 0, valueClassName: "text-rose-600 dark:text-rose-300", active: activeTab === "inactive", onClick: () => selectTab("inactive") },
+      ]}
       exportConfig={{
         title: "Customers Report", filename: "customers",
         headers: ["ID", "Company Name", "Contact Person", "Phone", "City", "Country", "Status"],

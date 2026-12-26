@@ -86,6 +86,14 @@ interface AgencyOption {
 }
 
 const STATUS_TABS = ["All", "Unpaid", "Paid", "Partial", "Overdue"] as const;
+const STATUS_TAB_STYLES: Record<(typeof STATUS_TABS)[number], { active: string; hover: string; num: string }> = {
+  All: { active: "bg-blue-50 dark:bg-blue-900/30 text-indigo-600 dark:text-indigo-400 shadow-sm", hover: "hover:bg-blue-50/60 dark:hover:bg-blue-900/20", num: "text-blue-600 dark:text-blue-300" },
+  Unpaid: { active: "bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 shadow-sm", hover: "hover:bg-red-50/60 dark:hover:bg-red-900/20", num: "text-red-600 dark:text-red-300" },
+  Paid: { active: "bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 shadow-sm", hover: "hover:bg-emerald-50/60 dark:hover:bg-emerald-900/20", num: "text-emerald-600 dark:text-emerald-300" },
+  Partial: { active: "bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 shadow-sm", hover: "hover:bg-blue-50/60 dark:hover:bg-blue-900/20", num: "text-blue-600 dark:text-blue-300" },
+  Overdue: { active: "bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 shadow-sm", hover: "hover:bg-amber-50/60 dark:hover:bg-amber-900/20", num: "text-amber-600 dark:text-amber-300" },
+};
+
 const STATUS_CHOICES = ["Unpaid", "Paid", "Overdue", "Partial", "Cancelled"] as const;
 
 function formatInvoiceDateTime(value: string): string {
@@ -526,11 +534,12 @@ export function InvoicesLedgerView({ profile }: { profile: InvoiceProfileMode })
         }
         actions={
           !isAll ? (
-            <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-zinc-800 rounded-lg p-1 flex-wrap">
+            <div className="flex items-center gap-2 bg-gray-100 dark:bg-gray-800 rounded-lg p-1 flex-wrap">
               {STATUS_TABS.map((tab) => {
                 const count =
                   tab === "All" ? allStatusCount : (statusCounts[tab] ?? 0);
                 const active = statusFilter === tab;
+                const st = STATUS_TAB_STYLES[tab];
                 return (
                   <button
                     key={tab}
@@ -539,22 +548,22 @@ export function InvoicesLedgerView({ profile }: { profile: InvoiceProfileMode })
                       setStatusFilter(tab);
                       table.setPage(1);
                     }}
-                    className={`px-3 py-1.5 rounded-md flex flex-col items-center min-w-[74px] text-xs transition-colors cursor-pointer ${
+                    className={`px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium rounded-md flex flex-col items-center justify-center transition-all min-w-[90px] cursor-pointer ${
                       active
-                        ? "bg-white dark:bg-zinc-900 text-indigo-600 dark:text-indigo-400 shadow-xs font-semibold"
-                        : "text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-zinc-700/50"
+                        ? st.active
+                        : `bg-transparent text-gray-600 dark:text-gray-300 ${st.hover}`
                     }`}
                   >
-                    <span className="text-base font-bold tabular-nums">{count}</span>
-                    <span className="text-[11px]">{tab}</span>
+                    <span className={`text-lg sm:text-xl font-bold tabular-nums ${st.num}`}>{count}</span>
+                    <span className="text-[11px] sm:text-xs text-gray-500 dark:text-gray-300 mt-0.5">{tab}</span>
                   </button>
                 );
               })}
-              <div className="px-3 py-1.5 rounded-md flex flex-col items-center min-w-[105px] bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800">
-                <span className="text-base font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
+              <div className="px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium rounded-md flex flex-col items-center justify-center bg-green-50 dark:bg-green-900/30 border border-green-200 dark:border-green-800 min-w-[120px] select-none">
+                <span className="text-lg sm:text-xl font-bold text-green-700 dark:text-green-300 tabular-nums">
                   {Math.round(totalAmount).toLocaleString()}
                 </span>
-                <span className="text-[11px] text-muted-foreground">Total Amount</span>
+                <span className="text-[11px] sm:text-xs text-gray-500 dark:text-gray-300 mt-0.5">Total Amount</span>
               </div>
             </div>
           ) : (

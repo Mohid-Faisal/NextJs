@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { format, parseISO } from "date-fns";
 import {
   Activity, ArrowDownLeft, Banknote, BarChart3, Briefcase, Building2, CreditCard,
-  DollarSign, FileText, Landmark, Layers, Printer, Scale, TrendingDown, TrendingUp, Users, Wallet,
+  DollarSign, FileText, Landmark, Layers, PieChart as PieChartIcon, Printer, Scale, TrendingDown, TrendingUp, Users, Wallet,
 } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Card, CardContent } from "@/components/ui/card";
@@ -223,7 +223,7 @@ export default function FinancialSummaryPage() {
               height={320}
               className="xl:col-span-2"
             />
-            <BreakdownDonutCard items={data.expenseBreakdown} maxSlices={5} title="Expense Breakdown" subtitle="Top operating expense accounts" />
+            <BreakdownDonutCard items={data.expenseBreakdown} maxSlices={5} title="Expense Breakdown" subtitle="Top operating expense accounts" icon={<PieChartIcon className="w-4 h-4 text-[#0057FF]" />} />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

@@ -1,6 +1,12 @@
 export { PageHeader, type PageHeaderProps } from "./PageHeader";
 
 export {
+  HeaderStatTabs,
+  type HeaderStatTabItem,
+  type HeaderStatTabsProps,
+} from "./HeaderStatTabs";
+
+export {
   KpiGrid,
   DeltaBadge,
   AccessOverlay,

@@ -121,6 +121,7 @@ export interface KpiItem {
   subtitle?: string;
   secondaryLabel?: string;
   secondaryValue?: string;
+  secondaryPillClassName?: string;
   changePct?: number | null;
   invertDelta?: boolean;
   deltaSuffix?: string;
@@ -139,6 +140,7 @@ export interface KpiItem {
 export interface KpiGridProps {
   items: KpiItem[];
   columns?: 2 | 3 | 4 | 5 | 6;
+  variant?: "default" | "overview";
   loading?: boolean;
   skeletonCount?: number;
   className?: string;
@@ -159,6 +161,7 @@ const GRID_COLS: Record<NonNullable<KpiGridProps["columns"]>, string> = {
 export function KpiGrid({
   items,
   columns = 4,
+  variant = "default",
   loading = false,
   skeletonCount,
   className,
@@ -181,6 +184,112 @@ export function KpiGrid({
             </CardContent>
           </Card>
         ))}
+      </div>
+    );
+  }
+
+  if (variant === "overview") {
+    return (
+      <div className={cn("grid gap-3 mb-4 items-stretch", colClass, className)}>
+        {items.map((item, idx) => {
+          const valStr = String(item.value);
+          const fontSizeClass =
+            valStr.length > 13
+              ? "text-sm sm:text-base lg:text-lg font-bold"
+              : valStr.length > 10
+                ? "text-base sm:text-lg lg:text-xl font-bold"
+                : "text-lg sm:text-xl lg:text-2xl font-bold";
+          const pct = item.changePct ?? 0;
+
+          return (
+            <div
+              key={item.id ?? `${item.title}-${idx}`}
+              className="relative overflow-hidden rounded-xl h-full"
+            >
+              <div
+                onClick={item.restricted ? undefined : item.onClick}
+                className={cn(
+                  "relative bg-white dark:bg-slate-800 p-3.5 sm:p-4 rounded-xl sm:rounded-2xl shadow-lg border border-gray-200 dark:border-gray-700 hover:shadow-xl transition-all duration-300 h-full flex flex-col justify-between",
+                  item.onClick && !item.restricted && "cursor-pointer hover:scale-[1.02]"
+                )}
+              >
+                <div className="flex items-center mb-2 relative">
+                  <div className="flex items-center gap-3 flex-1 min-w-0">
+                    {item.icon && (
+                      <div
+                        className={cn(
+                          "p-2 sm:p-2.5 rounded-lg sm:rounded-xl shrink-0",
+                          item.iconBgClass || "bg-indigo-600 text-white"
+                        )}
+                      >
+                        {item.icon}
+                      </div>
+                    )}
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-400 mb-1 pr-16 sm:pr-20 truncate">
+                        {item.title}
+                      </p>
+                      <h3
+                        className={cn(
+                          fontSizeClass,
+                          "text-gray-900 dark:text-white whitespace-nowrap truncate",
+                          item.valueClassName
+                        )}
+                        title={valStr}
+                      >
+                        {item.value}
+                      </h3>
+                    </div>
+                  </div>
+                  {item.changePct !== undefined && (
+                    <div className="absolute top-0 right-0">
+                      <div
+                        className={cn(
+                          "flex items-center text-xs sm:text-sm font-medium",
+                          pct >= 0 ? "text-green-600" : "text-red-600"
+                        )}
+                      >
+                        {pct >= 0 ? (
+                          <ArrowUpRight className="w-3 h-3 sm:w-4 sm:h-4 mr-1" />
+                        ) : (
+                          <ArrowDownRight className="w-3 h-3 sm:w-4 sm:h-4 mr-1" />
+                        )}
+                        {Math.abs(pct)}%
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {item.secondaryValue !== undefined && (
+                  <div className="mt-2 flex items-center justify-end gap-2">
+                    <span className="text-xs sm:text-sm text-gray-600 dark:text-gray-400 text-right">
+                      {item.secondaryLabel || "This month"}
+                    </span>
+                    <div
+                      className={cn(
+                        "px-2.5 py-1 rounded-full",
+                        item.secondaryPillClassName ||
+                          "bg-gray-100 dark:bg-gray-900/20 text-gray-700 dark:text-gray-300"
+                      )}
+                    >
+                      <span className="text-xs sm:text-sm font-semibold">
+                        {item.secondaryValue}
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {item.restricted && (
+                <AccessOverlay
+                  type={item.restricted.type}
+                  title={item.restricted.title}
+                  message={item.restricted.message}
+                />
+              )}
+            </div>
+          );
+        })}
       </div>
     );
   }

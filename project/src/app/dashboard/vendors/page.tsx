@@ -38,13 +38,13 @@ export default function VendorsPage() {
   return (
     <PartyDirectoryView<Vendors, { vendors?: Vendors[]; total?: number }>
       entity="vendor" title="All Vendors" description="Manage third-party logistics and carrier vendors"
-      icon={<Briefcase className="w-8 h-8 text-blue-600" />} apiUrl="/api/vendors" responseKey="vendors"
+      icon={<Briefcase className="w-8 sm:w-10 h-8 sm:h-10 text-blue-600" />} apiUrl="/api/vendors" responseKey="vendors"
       entityName="vendors" searchPlaceholder="Search by company, person name..."
       columns={COLUMNS} columnOptions={COLUMN_OPTIONS}
-      buildKpis={({ total }) => ({
-        columns: 2,
-        items: [{ id: "total", title: "Total Vendors", value: total, subtitle: "Showing all vendor accounts", icon: <Briefcase className="h-5 w-5" />, iconBgClass: "bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400" }],
-      })}
+      getTabSubtitle={() => "Showing all vendor accounts"}
+      buildHeaderTabs={({ total }) => [
+        { id: "total", label: "Total Vendors", value: total, minWidthClass: "min-w-[120px]", valueClassName: "text-blue-600 dark:text-blue-300" },
+      ]}
       exportConfig={{
         title: "Vendors Report", filename: "vendors",
         headers: ["ID", "Company Name", "Contact Person", "Phone", "City", "Country"],
@@ -53,7 +53,7 @@ export default function VendorsPage() {
       importTemplate={IMPORT_TEMPLATE}
       startingBalance={{ apiPath: (id) => `/api/accounts/transactions/vendor/${id}`, negativeIsDebit: false, hint: "Negative = you owe them, Positive = they owe you" }}
       renderPrimaryAction={() => (
-        <Button asChild size="sm" className="h-9 gap-1.5">
+        <Button asChild size="sm" className="h-9 bg-blue-500 hover:bg-blue-600 text-white gap-1.5 text-xs font-semibold px-3 rounded-lg shadow-sm shrink-0">
           <Link href="/dashboard/vendors/add-vendors"><PlusCircle className="w-4 h-4" /><span>Add New</span></Link>
         </Button>
       )}

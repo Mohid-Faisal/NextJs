@@ -1,11 +1,11 @@
 "use client";
 
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, Download, FileText, Trash2, Upload } from "lucide-react";
+import { Check, Download, FileText, Upload } from "lucide-react";
 import { toast } from "sonner";
 import {
-  DataTable, FilterBar, FormDialog, KpiGrid, PageHeader,
-  type BulkImportTemplate, type DataTableAction, type DataTableColumn, type KpiItem,
+  DataTable, FilterBar, FormDialog, HeaderStatTabs,
+  type BulkImportTemplate, type DataTableAction, type DataTableColumn, type HeaderStatTabItem,
 } from "@/components/dashboard";
 import type { ColumnOption } from "@/components/TableViewOptions";
 import DeleteDialog from "@/components/DeleteDialog";
@@ -77,10 +77,7 @@ export interface PartyDirectoryViewProps<
   initialTab?: TTab;
   getTabParams?: (tab: TTab) => QueryParams;
   getTabSubtitle?: (tab: TTab) => string;
-  buildKpis?: (args: { response: TResponse | undefined; total: number; activeTab: TTab; selectTab: (tab: TTab) => void }) => {
-    items: KpiItem[];
-    columns?: 2 | 3 | 4 | 5 | 6;
-  };
+  buildHeaderTabs?: (args: { response: TResponse | undefined; total: number; activeTab: TTab; selectTab: (tab: TTab) => void }) => HeaderStatTabItem[];
   exportConfig: { title: string; filename: string; headers: string[]; mapRow: (row: T) => ExportCell[] };
   importTemplate: BulkImportTemplate;
   startingBalance?: { apiPath: (id: number) => string; negativeIsDebit: boolean; hint: string };
@@ -98,7 +95,7 @@ export function PartyDirectoryView<
   TTab extends string = string,
 >({
   entity, title, description, icon, apiUrl, responseKey, entityName, searchPlaceholder,
-  columns, columnOptions, initialTab, getTabParams, getTabSubtitle, buildKpis,
+  columns, columnOptions, initialTab, getTabParams, getTabSubtitle, buildHeaderTabs,
   exportConfig, importTemplate, startingBalance, rowClassName,
   renderPrimaryAction, buildRowActions, renderExtraDialogs,
 }: PartyDirectoryViewProps<T, TResponse, TTab>) {
@@ -137,7 +134,7 @@ export function PartyDirectoryView<
   const total = typeof response?.total === "number" ? response.total : 0;
 
   const selectTab = (next: TTab) => { setActiveTab(next); table.setPage(1); table.clearSelection(); };
-  const kpiConfig = buildKpis?.({ response, total, activeTab, selectTab });
+  const headerTabs = buildHeaderTabs?.({ response, total, activeTab, selectTab });
   const tabSubtitle = getTabSubtitle?.(activeTab);
 
   const helpers: PartyDirectoryHelpers<T> = {
@@ -185,10 +182,22 @@ export function PartyDirectoryView<
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 w-full min-w-0">
-      <PageHeader title={title} description={tabSubtitle ? `${description} — ${tabSubtitle}` : description} icon={icon} />
-
-      {kpiConfig && <KpiGrid items={kpiConfig.items} columns={kpiConfig.columns ?? 4} loading={loading && !response} />}
+    <div className="p-3 sm:p-4 lg:p-5 w-full min-w-0 bg-white dark:bg-zinc-900 transition-all duration-300 ease-in-out">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-3 gap-3">
+        <div>
+          <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white flex items-center gap-3">
+            {icon}
+            {title}
+          </h2>
+          <p className="text-gray-600 dark:text-gray-400 mt-2">{description}</p>
+          {tabSubtitle && (
+            <p className="text-sm text-blue-600 dark:text-blue-400 mt-1 font-medium">
+              {tabSubtitle}
+            </p>
+          )}
+        </div>
+        {headerTabs && headerTabs.length > 0 && <HeaderStatTabs items={headerTabs} />}
+      </div>
 
       <FilterBar
         search={table.searchTerm} onSearchChange={table.setSearchTerm} searchPlaceholder={searchPlaceholder}
@@ -197,6 +206,7 @@ export function PartyDirectoryView<
         onImport={() => setImportOpen(true)} importLabel="Import"
         getExportOptions={() => ({ title: exportConfig.title, filename: exportConfig.filename, headers: exportConfig.headers, rows: rows.map(exportConfig.mapRow), total })}
         primaryAction={renderPrimaryAction(() => void refetch())}
+        className="mb-3"
       />
 
       <DataTable<T, number>
@@ -207,14 +217,6 @@ export function PartyDirectoryView<
         emptyTitle={`No ${entityName} found`}
         sortField={table.sortField} sortOrder={table.sortOrder} onSort={table.handleSort}
         visibleColumns={table.visibleColumns}
-        selectable selectedIds={table.selectedIds} onToggleSelect={table.toggleSelect}
-        onToggleSelectAll={table.toggleSelectAll} onClearSelection={table.clearSelection}
-        bulkActions={
-          <Button type="button" variant="destructive" size="sm" className="h-7 gap-1.5 text-xs"
-            onClick={() => setDeleteTarget({ id: table.selectedIds[0], ids: table.selectedIds })}>
-            <Trash2 className="h-3.5 w-3.5" /> Delete Selected
-          </Button>
-        }
         rowClassName={rowClassName}
         rowActions={buildRowActions(helpers)}
         pagination={{

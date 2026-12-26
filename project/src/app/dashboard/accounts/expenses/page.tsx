@@ -2,18 +2,16 @@
 
 import { useMemo, useState } from "react";
 import { format, parseISO } from "date-fns";
-import { BarChart3, Building2, CreditCard, Layers, Receipt, TrendingDown, Wallet } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, BarChart3, Building2, CreditCard, Layers, PieChart as PieChartIcon, Receipt, TrendingDown, Wallet } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ReportBackButton } from "@/components/ReportBackButton";
 import {
   BreakdownDonutCard,
   DataTable,
   FilterBar,
   FinancialTrendChart,
-  KpiGrid,
-  PageHeader,
   type DataTableColumn,
-  type KpiItem,
 } from "@/components/dashboard";
 import { REPORT_PERIOD_OPTIONS, useApiQuery, usePeriodFilter, useTableState, type DashboardPeriod } from "@/hooks";
 import { formatCompact, formatMoney } from "@/lib/core/format";
@@ -86,26 +84,8 @@ export default function ExpensesDetailReportPage() {
   const kpis = data?.kpis;
   const scopeLabel = scope === "operating" ? "Operating / Direct" : scope === "vendor" ? "Vendor Payments" : "All Expenses";
   const hasActiveFilters = pf.period !== "month" || scope !== "all" || categoryFilter !== "all" || modeFilter !== "all" || table.searchTerm.trim() !== "";
-
-  const kpiItems: KpiItem[] = [
-    {
-      title: "Total Expenses", value: formatMoney(kpis?.totalExpenses ?? 0), subtitle: `${kpis?.transactionCount ?? 0} txns`,
-      changePct: kpis?.changePct ?? undefined, invertDelta: true,
-      icon: <TrendingDown className="w-5 h-5" />, iconBgClass: "bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400",
-    },
-    {
-      title: "Operating / Direct", value: formatMoney(kpis?.operatingExpenses ?? 0), subtitle: `${pctShare(kpis?.operatingExpenses ?? 0, kpis?.totalExpenses ?? 0)}% of total`,
-      icon: <Wallet className="w-5 h-5" />, iconBgClass: "bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400",
-    },
-    {
-      title: "Vendor Payments", value: formatMoney(kpis?.vendorExpenses ?? 0), subtitle: `${pctShare(kpis?.vendorExpenses ?? 0, kpis?.totalExpenses ?? 0)}% of total`,
-      icon: <Building2 className="w-5 h-5" />, iconBgClass: "bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400",
-    },
-    {
-      title: "Avg / GL Total", value: formatMoney(kpis?.averageExpense ?? 0), subtitle: `GL: ${formatCompact(kpis?.glTotalExpense ?? 0)}`,
-      icon: <Layers className="w-5 h-5" />, iconBgClass: "bg-violet-50 text-violet-600 dark:bg-violet-950/40 dark:text-violet-400",
-    },
-  ];
+  const operatingShare = pctShare(kpis?.operatingExpenses ?? 0, kpis?.totalExpenses ?? 0);
+  const vendorShare = pctShare(kpis?.vendorExpenses ?? 0, kpis?.totalExpenses ?? 0);
 
   const txColumns: DataTableColumn<ExpenseTx>[] = [
     { id: "date", header: "Date", sortKey: "date", className: "whitespace-nowrap tabular-nums", cell: (t) => format(parseISO(t.date), "dd/MM/yyyy") },
@@ -140,8 +120,62 @@ export default function ExpensesDetailReportPage() {
 
   return (
     <div className="w-full min-h-full p-3 sm:p-4 lg:p-5 bg-white dark:bg-zinc-900 space-y-4">
-      <PageHeader showBackButton title="Expenses Detail Report" description={`Expense breakdown, spending trends, and GL account totals — ${subtitle}`} icon={<Receipt className="w-7 h-7 text-rose-600" />} />
-      <KpiGrid items={kpiItems} columns={4} loading={loading && !data} className="mb-4" />
+      <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-3">
+        <div className="min-w-0">
+          <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white flex items-center gap-2.5 whitespace-nowrap">
+            <ReportBackButton />
+            <Receipt className="w-7 sm:w-8 h-7 sm:h-8 text-rose-600 shrink-0" />
+            Expenses Detail Report
+          </h2>
+          <p className="text-gray-600 dark:text-gray-400 mt-1 text-xs sm:text-sm truncate">
+            Expense breakdown, spending trends, and GL account totals
+          </p>
+          <p className="text-xs text-blue-600 dark:text-blue-400 mt-0.5 font-medium">{subtitle}</p>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 w-full xl:w-auto xl:shrink-0">
+          <div className="rounded-xl border border-rose-200/70 dark:border-rose-900/40 bg-linear-to-br from-rose-50/80 to-white dark:from-rose-950/25 dark:to-zinc-900 px-3 py-2.5 min-w-[148px]">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-rose-700/80 dark:text-rose-300">Total Expenses</p>
+              <TrendingDown className="w-3.5 h-3.5 text-rose-600 dark:text-rose-300 shrink-0" />
+            </div>
+            <p className="text-base sm:text-lg font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums leading-tight">{loading ? "—" : formatMoney(kpis?.totalExpenses ?? 0)}</p>
+            <div className="mt-0.5 flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400 gap-1">
+              <span>{kpis?.transactionCount ?? 0} txns</span>
+              {kpis?.changePct !== null && kpis?.changePct !== undefined && (
+                <span className={`inline-flex items-center font-semibold ${kpis.changePct > 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
+                  {kpis.changePct > 0 ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}
+                  {Math.abs(kpis.changePct)}%
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="rounded-xl border border-amber-200/70 dark:border-amber-900/40 bg-linear-to-br from-amber-50/80 to-white dark:from-amber-950/25 dark:to-zinc-900 px-3 py-2.5 min-w-[140px]">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-amber-700/80 dark:text-amber-300">Operating</p>
+              <Wallet className="w-3.5 h-3.5 text-amber-600 dark:text-amber-300 shrink-0" />
+            </div>
+            <p className="text-base sm:text-lg font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums leading-tight">{loading ? "—" : formatMoney(kpis?.operatingExpenses ?? 0)}</p>
+            <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">{operatingShare}% of total</p>
+          </div>
+          <div className="rounded-xl border border-blue-200/70 dark:border-blue-900/40 bg-linear-to-br from-blue-50/80 to-white dark:from-blue-950/25 dark:to-zinc-900 px-3 py-2.5 min-w-[148px]">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-blue-700/80 dark:text-blue-300">Vendor Payments</p>
+              <Building2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-300 shrink-0" />
+            </div>
+            <p className="text-base sm:text-lg font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums leading-tight">{loading ? "—" : formatMoney(kpis?.vendorExpenses ?? 0)}</p>
+            <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">{vendorShare}% of total</p>
+          </div>
+          <div className="rounded-xl border border-violet-200/70 dark:border-violet-900/40 bg-linear-to-br from-violet-50/80 to-white dark:from-violet-950/25 dark:to-zinc-900 px-3 py-2.5 min-w-[148px]">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-violet-700/80 dark:text-violet-300">Avg / GL Total</p>
+              <Layers className="w-3.5 h-3.5 text-violet-600 dark:text-violet-300 shrink-0" />
+            </div>
+            <p className="text-base sm:text-lg font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums leading-tight">{loading ? "—" : formatMoney(kpis?.averageExpense ?? 0)}</p>
+            <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400 tabular-nums truncate">GL: {formatCompact(kpis?.glTotalExpense ?? 0)}</p>
+          </div>
+        </div>
+      </div>
 
       <FilterBar
         search={table.searchTerm}
@@ -181,8 +215,8 @@ export default function ExpensesDetailReportPage() {
       {error && <div className="rounded-xl border border-red-200 dark:border-red-900 bg-red-50/70 dark:bg-red-950/20 p-4 text-sm text-red-700 dark:text-red-300">{error}</div>}
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-        <FinancialTrendChart mode="expenses" data={data?.monthlyTrend ?? []} loading={loading} title="Monthly Expense Trend" subtitle="Operating / direct expenses vs. vendor payments with total spend line" height={320} className="xl:col-span-2" />
-        <BreakdownDonutCard items={data?.categoryBreakdown ?? []} total={kpis?.totalExpenses} maxSlices={7} loading={loading} title="Expense Share by Category" subtitle="Percentage distribution across categories" onSliceClick={(i) => { if (i.name && i.name !== "Other") setCategoryFilter(i.name); }} />
+        <FinancialTrendChart mode="expenses" data={data?.monthlyTrend ?? []} loading={loading} title="Monthly Expense Trend" subtitle="Operating / direct expenses vs. vendor payments with total spend line" icon={<BarChart3 className="w-4.5 h-4.5 text-blue-600" />} height={320} className="xl:col-span-2" />
+        <BreakdownDonutCard items={data?.categoryBreakdown ?? []} total={kpis?.totalExpenses} maxSlices={7} loading={loading} title="Expense Share by Category" subtitle="Percentage distribution across categories" icon={<PieChartIcon className="w-4.5 h-4.5 text-rose-600" />} onSliceClick={(i) => { if (i.name && i.name !== "Other") setCategoryFilter(i.name); }} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
