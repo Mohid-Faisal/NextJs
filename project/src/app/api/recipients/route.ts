@@ -18,11 +18,12 @@ export const GET = createHandler(async ({ session, searchParams }) => {
     ...(search ? { OR: buildCountrySearchOr(search, ["CompanyName", "PersonName", "Phone", "City", "Country"]) } : {}),
   });
 
-  const [recipients, total, remoteTotal] = await Promise.all([
+  const [recipients, total, remoteCount] = await Promise.all([
     prisma.recipients.findMany({ where, orderBy: resolveListSort(searchParams, SORT_FIELDS), skip, take }),
     prisma.recipients.count({ where }),
-    prisma.recipients.count({ where: { ...where, isRemoteArea: true } }),
+    onlyRemote ? Promise.resolve(-1) : prisma.recipients.count({ where: { ...where, isRemoteArea: true } }),
   ]);
+  const remoteTotal = onlyRemote ? total : remoteCount;
 
   const companyNames = recipients.map((r) => r.CompanyName).filter((n): n is string => typeof n === "string" && n.length > 0);
   const counts = companyNames.length > 0

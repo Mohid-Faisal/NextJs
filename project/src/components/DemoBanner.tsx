@@ -4,21 +4,23 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Sparkles, ChevronDown, ChevronUp, PackagePlus, Users, ShieldCheck, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { fetchOrgCurrentCached } from "@/lib/clientSession";
 
 export default function DemoBanner() {
   const [isDemo, setIsDemo] = useState(false);
   const [expanded, setExpanded] = useState(true);
 
-  // Demo detection via the organization endpoint (session is httpOnly).
+  // Demo detection via the shared organization endpoint cache (session is httpOnly).
   useEffect(() => {
-    fetch("/api/org/current")
-      .then((res) => res.json())
+    let cancelled = false;
+    fetchOrgCurrentCached()
       .then((data) => {
-        if (data?.organization?.slug === "pss-demo") {
+        if (!cancelled && data?.organization?.slug === "pss-demo") {
           setIsDemo(true);
         }
       })
       .catch(() => {});
+    return () => { cancelled = true; };
   }, []);
 
   if (!isDemo) return null;

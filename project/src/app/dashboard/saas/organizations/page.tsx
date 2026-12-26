@@ -3,7 +3,7 @@
 import Link from "next/link";
 import {
   AlertTriangle, ArrowRight, Building2, CheckCircle2, Clock, DollarSign, FileText,
-  HelpCircle, Landmark, Layers, Lock, Receipt, TrendingUp, Wallet,
+  HelpCircle, Landmark, Layers, Lock, Receipt, TrendingUp, Truck, Wallet,
 } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "@/components/charts";
 import { KpiGrid, PageHeader, SuperAdminGuard } from "@/components/dashboard";
@@ -20,6 +20,7 @@ const QUICK_NAV = [
   { href: "/dashboard/saas/subscriptions", label: "Subscriptions", icon: <FileText className="h-4 w-4 text-blue-500" /> },
   { href: "/dashboard/saas/wallets", label: "Wallets", icon: <Wallet className="h-4 w-4 text-emerald-500" /> },
   { href: "/dashboard/saas/invoices", label: "Invoices", icon: <Receipt className="h-4 w-4 text-orange-500" /> },
+  { href: "/dashboard/saas/carriers", label: "Carriers", icon: <Truck className="h-4 w-4 text-amber-500" /> },
 ];
 
 function SaasOrganizationsContent() {

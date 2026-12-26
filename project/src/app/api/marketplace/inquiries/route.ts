@@ -7,6 +7,7 @@ import {
   generateReferenceCode,
   generateVerificationCode,
   generateVerificationToken,
+  invalidateMarketplaceCache,
   MKT_CURRENCY_ENUM,
   MKT_INCOTERM_ENUM,
   MKT_SERVICE_MODE_ENUM,
@@ -153,6 +154,7 @@ export const POST = withMarketplaceAuth(
       }, 202);
     }
 
+    invalidateMarketplaceCache();
     const ownedTokens = { ...ctx.ownedRfqTokens, [createdInquiry.id]: accessToken };
     const snapshot = await snapshotForContext(ctx, { ownedTokens });
 

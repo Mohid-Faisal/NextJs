@@ -1,13 +1,15 @@
+import { NextResponse } from "next/server";
 import { createHandler, ok } from "@/lib/api/handler";
 import { getDefaultUsdRates, type ExchangeRateSnapshot } from "@/lib/marketplace/currency";
 import { SUPPORTED_CURRENCIES } from "@/lib/marketplace/types";
 
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const CACHE_HEADERS = { "Cache-Control": "public, max-age=300, s-maxage=1800, stale-while-revalidate=3600" };
 let cachedRates: { data: ExchangeRateSnapshot; expiresAt: number } | null = null;
 
 export const GET = createHandler({ auth: "none" }, async () => {
   if (cachedRates && cachedRates.expiresAt > Date.now()) {
-    return ok(cachedRates.data);
+    return NextResponse.json(cachedRates.data, { headers: CACHE_HEADERS });
   }
 
   const fallback = getDefaultUsdRates();
@@ -35,7 +37,7 @@ export const GET = createHandler({ auth: "none" }, async () => {
           updatedAt: new Date().toISOString(),
         };
         cachedRates = { data: snapshot, expiresAt: Date.now() + CACHE_TTL_MS };
-        return ok(snapshot);
+        return NextResponse.json(snapshot, { headers: CACHE_HEADERS });
       }
     }
   } catch {

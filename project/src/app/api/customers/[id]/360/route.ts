@@ -4,6 +4,30 @@ import { creditNoteOrgFilter, orgWhere } from "@/lib/core/tenant";
 import { generateVendorInvoiceNumber, money } from "@/lib/core/format";
 import { buildCustomer360Analytics, resolvePeriodBounds } from "@/lib/customers/customer360";
 
+const ORG_REV_CACHE_TTL_MS = 60 * 1000;
+type OrgRevEntry = { expiresAt: number; rows: Array<{ name: string; revenue: number }>; totalRevenue: number };
+const orgRevenueCache = new Map<number, OrgRevEntry>();
+
+async function getOrgRevenueRankings(session: Parameters<typeof orgWhere>[0]): Promise<OrgRevEntry> {
+  const cached = orgRevenueCache.get(session.organizationId);
+  if (cached && cached.expiresAt > Date.now()) return cached;
+
+  const groups = await prisma.shipment.groupBy({
+    by: ["senderName"],
+    where: orgWhere(session),
+    _sum: { totalCost: true },
+  });
+  const rows = groups
+    .filter((g) => Boolean((g.senderName || "").trim()))
+    .map((g) => ({ name: (g.senderName || "").trim(), revenue: money(g._sum.totalCost) }))
+    .sort((a, b) => b.revenue - a.revenue);
+  const totalRevenue = rows.reduce((s, g) => s + g.revenue, 0);
+  const entry: OrgRevEntry = { expiresAt: Date.now() + ORG_REV_CACHE_TTL_MS, rows, totalRevenue };
+  if (orgRevenueCache.size > 500) orgRevenueCache.clear();
+  orgRevenueCache.set(session.organizationId, entry);
+  return entry;
+}
+
 export const GET = createHandler(
   { permission: "view_customers", parseIdParam: "id", errorMessage: "Failed to load Customer 360° profile" },
   async ({ session, id: customerId, searchParams }) => {
@@ -74,7 +98,7 @@ export const GET = createHandler(
           take: 1000,
         }),
         prisma.customers.count({ where: orgWhere(session) }),
-        prisma.shipment.groupBy({ by: ["senderName"], where: orgWhere(session), _sum: { totalCost: true } }),
+        getOrgRevenueRankings(session),
       ]);
 
     const sentShipments = allShipments.filter((s) => s.senderName === companyName);
@@ -111,13 +135,8 @@ export const GET = createHandler(
       if (cInvNo) vendorCostByCustomerInvoiceNumber.set(cInvNo, amt);
     }
 
-    const sortedOrgRevenues = orgRevenueGroups
-      .filter((g) => Boolean((g.senderName || "").trim()))
-      .map((g) => ({ name: (g.senderName || "").trim(), revenue: money(g._sum.totalCost) }))
-      .sort((a, b) => b.revenue - a.revenue);
-
-    const orgTotalRevenue = sortedOrgRevenues.reduce((s, g) => s + g.revenue, 0);
-    const rankIdx = sortedOrgRevenues.findIndex((g) => g.name.toLowerCase() === companyName.toLowerCase());
+    const orgTotalRevenue = orgRevenueGroups.totalRevenue;
+    const rankIdx = orgRevenueGroups.rows.findIndex((g) => g.name.toLowerCase() === companyName.toLowerCase());
 
     const payload = buildCustomer360Analytics({
       customer, currency, period, sentShipments, receivedShipments, customerInvoices,

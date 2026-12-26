@@ -87,7 +87,27 @@ export default function Shipment360View({ shipmentId }: Shipment360ViewProps) {
   const [updateLocation, setUpdateLocation] = useState("");
   const [updateDescription, setUpdateDescription] = useState("");
   const [savingStatus, setSavingStatus] = useState(false);
+  const [syncingCarrier, setSyncingCarrier] = useState(false);
   const [relatedSearch, setRelatedSearch] = useState("");
+
+  const handleSyncCarrier = async () => {
+    setSyncingCarrier(true);
+    try {
+      const res = await fetch(`/api/shipments/${shipmentId}/sync-carrier`, { method: "POST" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) throw new Error(json?.error || "Failed to sync from carrier");
+      toast.success(
+        json.addedEvents > 0
+          ? `Synced ${json.addedEvents} new ${json.carrierName || "carrier"} event(s) — ${json.latestStatus}`
+          : `Already up to date (${json.latestStatus})`
+      );
+      await refetch(true);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Carrier sync failed");
+    } finally {
+      setSyncingCarrier(false);
+    }
+  };
 
   const handleCopyTrackingLink = async () => {
     setCopyingLink(true);
@@ -451,7 +471,22 @@ export default function Shipment360View({ shipmentId }: Shipment360ViewProps) {
             </SectionCard>
 
             <SectionCard className="xl:col-span-4" contentClassName="p-3 sm:p-4">
-              <h4 className="text-sm font-bold text-slate-900 dark:text-white mb-2.5">Add Tracking Checkpoint</h4>
+              <div className="flex items-center justify-between gap-2 mb-2.5">
+                <h4 className="text-sm font-bold text-slate-900 dark:text-white">Add Tracking Checkpoint</h4>
+                {shipment.trackingId && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={syncingCarrier}
+                    onClick={() => void handleSyncCarrier()}
+                    className="h-7 px-2 text-[11px] font-semibold gap-1 shrink-0"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${syncingCarrier ? "animate-spin" : ""}`} />
+                    {syncingCarrier ? "Syncing..." : "Sync Carrier"}
+                  </Button>
+                )}
+              </div>
               <form onSubmit={handleAddTrackingUpdate} className="space-y-2.5">
                 <div className="space-y-1">
                   <Label className="text-xs">Status</Label>

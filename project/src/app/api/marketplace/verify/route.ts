@@ -5,6 +5,7 @@ import { fail, ok, withMarketplaceAuth } from "@/lib/api/handler";
 import {
   generateVerificationCode,
   generateVerificationToken,
+  invalidateMarketplaceCache,
   parseMarketplaceBody,
   RFQ_COOKIE_NAME,
   sendMarketplaceVerificationEmail,
@@ -101,6 +102,7 @@ export const POST = withMarketplaceAuth(
       verifiedReferenceCode = inq.referenceCode;
       ownedTokens[inq.id] = inq.accessToken;
 
+      invalidateMarketplaceCache();
       const snapForMatch = await snapshotForContext(ctx, { ownedTokens, vendorCookieId });
       await notifyMatchedProvidersForInquiry(
         inq, snapForMatch.vendors, Array.isArray(inq.invitedVendorEmails) ? inq.invitedVendorEmails.map(String) : []
@@ -120,6 +122,7 @@ export const POST = withMarketplaceAuth(
           where: { id: v.id },
           data: { verified: true, emailVerified: true, isActive: true, ...CLEAR_TOKENS },
         });
+        invalidateMarketplaceCache();
       }
       verifiedVendorId = v.id;
       verifiedCompanyName = v.companyName;

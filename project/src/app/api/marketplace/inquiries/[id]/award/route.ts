@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { fail, ok, withMarketplaceAuth } from "@/lib/api/handler";
 import {
   escapeHtml,
+  invalidateMarketplaceCache,
   isInquiryOwner,
   parseMarketplaceBody,
   renderMarketplaceEmail,
@@ -60,6 +61,7 @@ export const POST = withMarketplaceAuth(
       }),
     ]);
 
+    invalidateMarketplaceCache();
     const effectiveOwnedTokens = hasValidBodyToken
       ? { ...ctx.ownedRfqTokens, [inquiry.id]: inquiry.accessToken }
       : ctx.ownedRfqTokens;

@@ -1,9 +1,11 @@
+import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { fail, ok, withMarketplaceAuth } from "@/lib/api/handler";
 import {
   generateVerificationCode,
   generateVerificationToken,
+  invalidateMarketplaceCache,
   MKT_PROVIDER_TYPE_ENUM,
   MKT_SERVICE_MODE_ENUM,
   parseMarketplaceBody,
@@ -17,11 +19,14 @@ import {
 export const GET = withMarketplaceAuth(
   { skipBootstrap: true, loadVendor: false, errorMessage: "Unable to load global providers." },
   async ({ searchParams: sp }) =>
-    ok(await queryPaginatedVendors({
-      page: Number(sp.get("page") || "1"), pageSize: Number(sp.get("pageSize") || "12"),
-      q: sp.get("q") || "", providerType: sp.get("providerType") || "ALL",
-      region: sp.get("region") || "ALL", country: sp.get("country") || "ALL",
-    }))
+    NextResponse.json(
+      await queryPaginatedVendors({
+        page: Number(sp.get("page") || "1"), pageSize: Number(sp.get("pageSize") || "12"),
+        q: sp.get("q") || "", providerType: sp.get("providerType") || "ALL",
+        region: sp.get("region") || "ALL", country: sp.get("country") || "ALL",
+      }),
+      { headers: { "Cache-Control": "public, max-age=30, s-maxage=30, stale-while-revalidate=60" } }
+    )
 );
 
 const optStr = (max: number, def = "") => z.string().trim().max(max).optional().default(def);
@@ -126,6 +131,7 @@ export const POST = withMarketplaceAuth(
       return ok({ success: true, requiresVerification: true, verificationTarget: "vendor", id: vendor.id, companyName: vendor.companyName, email: input.contactEmail }, 202);
     }
 
+    invalidateMarketplaceCache();
     const snapshot = await snapshotForContext(ctx, { vendorCookieId: vendor.id });
     return setMarketplaceCookie(
       ok({ success: true, requiresVerification: false, vendorId: vendor.id, snapshot }),

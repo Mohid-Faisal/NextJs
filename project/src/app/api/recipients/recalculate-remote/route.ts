@@ -9,8 +9,8 @@ export const POST = createHandler({ errorMessage: "Failed to recalculate remote 
     prisma.recipients.findMany({ where: orgWhere(session) }),
   ]);
 
-  let updated = 0;
   let matchedRecipients = 0;
+  const pendingUpdates: Array<{ id: number; isRemoteArea: boolean; remoteAreaCompanies: unknown }> = [];
 
   for (const r of recipients) {
     const status = computeRemoteAreaStatus(remoteAreas, r.Country, r.City, r.Zip);
@@ -18,13 +18,27 @@ export const POST = createHandler({ errorMessage: "Failed to recalculate remote 
     if (status.isRemote) matchedRecipients += 1;
 
     if (r.isRemoteArea !== status.isRemote || r.remoteAreaCompanies !== companiesJson) {
-      await prisma.recipients.update({
-        where: { id: r.id },
-        data: { isRemoteArea: status.isRemote, remoteAreaCompanies: companiesJson as never },
+      pendingUpdates.push({
+        id: r.id,
+        isRemoteArea: status.isRemote,
+        remoteAreaCompanies: companiesJson as never,
       });
-      updated += 1;
     }
   }
+
+  const CHUNK_SIZE = 25;
+  for (let i = 0; i < pendingUpdates.length; i += CHUNK_SIZE) {
+    const chunk = pendingUpdates.slice(i, i + CHUNK_SIZE);
+    await Promise.all(
+      chunk.map((u) =>
+        prisma.recipients.update({
+          where: { id: u.id },
+          data: { isRemoteArea: u.isRemoteArea, remoteAreaCompanies: u.remoteAreaCompanies as never },
+        })
+      )
+    );
+  }
+  const updated = pendingUpdates.length;
 
   return ok({
     success: true,

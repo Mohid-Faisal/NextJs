@@ -1287,7 +1287,11 @@ async function loadPartyVoucherContext(
             ...(isCust ? { customerId: partyId } : {}),
             invoiceNumber: { in: invNums },
           }),
-          include: { shipment: { select: { shipmentDate: true } } },
+          select: {
+            invoiceNumber: true,
+            invoiceDate: true,
+            shipment: { select: { shipmentDate: true } },
+          },
         })
       : Promise.resolve([]),
     payOr.length > 0
@@ -1438,11 +1442,32 @@ export async function getPartyTransactions(
   void healCustomerLedger;
   void healVendorLedger;
 
-  // Load full party history once so running balances are always chronologically exact
-  const allTxns: any[] = await txModel.findMany({
-    where: orgWhere(session, { [idField]: partyId }),
-    orderBy: { createdAt: "asc" },
-  });
+  // Load minimal fields for full party history once so running balances are chronologically exact,
+  // and run search lookup in parallel when requested (no dependency on allTxns).
+  const [allTxns, searchMatchedRows] = await Promise.all([
+    txModel.findMany({
+      where: orgWhere(session, { [idField]: partyId }),
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        type: true,
+        amount: true,
+        createdAt: true,
+        invoice: true,
+        reference: true,
+        ...(validSortField === "description" ? { description: true } : {}),
+      },
+    }) as Promise<any[]>,
+    search
+      ? buildPartySearchWhere(party, session, partyId, search).then(
+          (searchWhere) =>
+            txModel.findMany({
+              where: searchWhere,
+              select: { id: true },
+            }) as Promise<Array<{ id: number }>>
+        )
+      : Promise.resolve(null),
+  ]);
 
   const buildPartyDto = (bal: number) => ({
     id: partyRow.id,
@@ -1505,14 +1530,9 @@ export async function getPartyTransactions(
     });
   }
 
-  // Filter by search criteria
-  if (search) {
-    const searchWhere = await buildPartySearchWhere(party, session, partyId, search);
-    const matched: Array<{ id: number }> = await txModel.findMany({
-      where: searchWhere,
-      select: { id: true },
-    });
-    const matchedIds = new Set(matched.map((m) => m.id));
+  // Filter by pre-fetched search criteria
+  if (searchMatchedRows !== null) {
+    const matchedIds = new Set(searchMatchedRows.map((m) => m.id));
     filtered = filtered.filter((t) => matchedIds.has(t.id));
   }
 
@@ -1529,7 +1549,6 @@ export async function getPartyTransactions(
   }
 
   const total = filtered.length;
-  const metrics = isCust ? await computeCustomerMetrics(session, filtered) : undefined;
 
   // Sort filtered transactions
   filtered.sort((a, b) => {
@@ -1544,8 +1563,9 @@ export async function getPartyTransactions(
   });
 
   const pageSlice = limit ? filtered.slice(skip, skip + limit) : filtered;
+  const pageIds = pageSlice.map((t) => t.id);
 
-  // Enrich ONLY the paginated page with full shipment metadata
+  // Enrich ONLY the paginated page in parallel with customer metrics
   const pageInvNums = Array.from(
     new Set(
       pageSlice
@@ -1553,25 +1573,35 @@ export async function getPartyTransactions(
         .filter((v): v is string => Boolean(v))
     )
   );
-  const fullInvoices = pageInvNums.length
-    ? await prisma.invoice.findMany({
-        where: orgWhere(session, { invoiceNumber: { in: pageInvNums } }),
-        include: {
-          shipment: {
-            select: {
-              trackingId: true,
-              weight: true,
-              destination: true,
-              referenceNumber: true,
-              deliveryStatus: true,
-              shipmentDate: true,
-              recipientName: true,
+  const [metrics, fullInvoices, pageFullTxns] = await Promise.all([
+    isCust ? computeCustomerMetrics(session, filtered) : Promise.resolve(undefined),
+    pageInvNums.length
+      ? prisma.invoice.findMany({
+          where: orgWhere(session, { invoiceNumber: { in: pageInvNums } }),
+          select: {
+            invoiceNumber: true,
+            shipment: {
+              select: {
+                trackingId: true,
+                weight: true,
+                destination: true,
+                referenceNumber: true,
+                deliveryStatus: true,
+                shipmentDate: true,
+                recipientName: true,
+              },
             },
           },
-        },
-      })
-    : [];
+        })
+      : Promise.resolve([]),
+    pageIds.length
+      ? (txModel.findMany({
+          where: orgWhere(session, { id: { in: pageIds } }),
+        }) as Promise<any[]>)
+      : Promise.resolve([]),
+  ]);
   const fullInvMap = new Map(fullInvoices.map((i) => [i.invoiceNumber, i]));
+  const fullTxById = new Map(pageFullTxns.map((row) => [row.id, row]));
 
   const enriched = pageSlice.map((t) => {
     const noteDate = t.reference ? voucherCtx.notesDateMap.get(t.reference) : undefined;
@@ -1605,8 +1635,9 @@ export async function getPartyTransactions(
       : null;
 
     const bal = balanceByTxId.get(t.id);
-    const { voucherDate, resolvedNoteInvoice, ...rawTx } = t;
+    const { voucherDate, resolvedNoteInvoice, ...fallbackTx } = t;
     void resolvedNoteInvoice;
+    const rawTx = fullTxById.get(t.id) ?? fallbackTx;
 
     return {
       ...rawTx,

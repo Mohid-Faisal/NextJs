@@ -4,6 +4,7 @@ import { isSuperAdmin } from "@/lib/core/auth";
 import { fail, ok, withMarketplaceAuth } from "@/lib/api/handler";
 import {
   escapeHtml,
+  invalidateMarketplaceCache,
   parseMarketplaceBody,
   renderMarketplaceEmail,
   sendMarketplaceNotification,
@@ -69,6 +70,7 @@ export const PATCH = withMarketplaceAuth(
       },
     });
 
+    invalidateMarketplaceCache();
     const stageLabel = getShipmentStageLabel(parsed.data.shipmentStage);
     const manageUrl = `${absoluteUrl("/marketplace")}?rfqId=${inquiry.id}&rfqToken=${encodeURIComponent(inquiry.accessToken)}`;
 

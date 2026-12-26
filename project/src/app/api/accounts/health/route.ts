@@ -5,19 +5,57 @@ import { money, round2 } from "@/lib/core/format";
 import { getAccountingLockDate, referencesOverlap } from "@/lib/accounts/accountingGuards";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const SUMMARY_CACHE_TTL_MS = 30_000;
+const PENDING_COS_CAP = 250;
+const DUPLICATE_PAYMENTS_CAP = 100;
+
+type HealthSummary = {
+  pendingCosCount: number;
+  inflatedCosCount: number;
+  partyDriftCount: number;
+  invoiceStatusMismatchCount: number;
+  unbalancedJeCount: number;
+  duplicatePaymentCount: number;
+  totalActionable: number;
+  lockDate: string | null;
+};
+
+type CacheEntry = { data: HealthSummary; expiresAt: number };
+const summaryCache = new Map<number, CacheEntry>();
+
+function pruneExpiredCache(now: number) {
+  if (summaryCache.size <= 100) return;
+  for (const [key, entry] of summaryCache) {
+    if (entry.expiresAt <= now) summaryCache.delete(key);
+  }
+}
 
 export const GET = createHandler(
   { permission: "view_revenue", errorMessage: "Failed to run accounting health check" },
   async ({ session, searchParams }) => {
     const summaryOnly = searchParams.get("summary") === "true";
+    const fresh = searchParams.get("fresh") === "true";
     const orgId = session.organizationId;
-    const since18m = new Date(Date.now() - 548 * DAY_MS);
-    const since12m = new Date(Date.now() - 365 * DAY_MS);
+    const now = Date.now();
+
+    if (summaryOnly && !fresh) {
+      const cached = summaryCache.get(orgId);
+      if (cached && cached.expiresAt > now) {
+        return ok(cached.data);
+      }
+    }
+
+    const since18m = new Date(now - 548 * DAY_MS);
+    const since12m = new Date(now - 365 * DAY_MS);
+
+    const pendingCosWhere = orgWhere(session, {
+      OR: [{ cosPending: true }, { invoices: { some: { profile: "Vendor", status: "Pending Cost" } } }],
+    });
 
     const [
       lockDate,
-      pendingCosShipments,
-      recentShipsForInflated,
+      pendingCosResult,
+      inflatedCosResult,
       vendors,
       customers,
       vendorTxGroups,
@@ -28,70 +66,82 @@ export const GET = createHandler(
       customerOpenInvGroups,
       vendorPayGroups,
       customerPayGroups,
-      allJes,
+      unbalancedJeResult,
       recentPayments,
     ] = await Promise.all([
       getAccountingLockDate(orgId),
-      prisma.shipment.findMany({
-        where: orgWhere(session, {
-          OR: [{ cosPending: true }, { invoices: { some: { profile: "Vendor", status: "Pending Cost" } } }],
-        }),
-        select: {
-          id: true,
-          invoiceNumber: true,
-          trackingId: true,
-          vendor: true,
-          recipientName: true,
-          destination: true,
-          weight: true,
-          totalWeight: true,
-          totalCost: true,
-          cos: true,
-          cosPending: true,
-          shipmentDate: true,
-          invoices: { where: { profile: "Vendor" }, select: { id: true, invoiceNumber: true, status: true } },
-        },
-        orderBy: { shipmentDate: "desc" },
-        take: 250,
-      }),
-      prisma.shipment.findMany({
-        where: orgWhere(session, {
-          cosPending: false,
-          cos: { gt: 0 },
-          totalCost: { gt: 0 },
-          shipmentDate: { gte: since18m },
-        }),
-        select: {
-          id: true,
-          invoiceNumber: true,
-          trackingId: true,
-          vendor: true,
-          recipientName: true,
-          cos: true,
-          totalCost: true,
-          shipmentDate: true,
-        },
-        orderBy: { shipmentDate: "desc" },
-      }),
+      summaryOnly
+        ? prisma.shipment.count({ where: pendingCosWhere })
+        : prisma.shipment.findMany({
+            where: pendingCosWhere,
+            select: {
+              id: true,
+              invoiceNumber: true,
+              trackingId: true,
+              vendor: true,
+              recipientName: true,
+              destination: true,
+              weight: true,
+              totalWeight: true,
+              totalCost: true,
+              cos: true,
+              cosPending: true,
+              shipmentDate: true,
+              invoices: { where: { profile: "Vendor" }, select: { id: true, invoiceNumber: true, status: true } },
+            },
+            orderBy: { shipmentDate: "desc" },
+            take: PENDING_COS_CAP,
+          }),
+      summaryOnly
+        ? prisma.$queryRaw<Array<{ cnt: bigint | number }>>`
+            SELECT COUNT(*) AS cnt
+            FROM Shipment
+            WHERE organizationId = ${orgId}
+              AND cosPending = 0
+              AND cos > 0
+              AND totalCost > 0
+              AND shipmentDate >= ${since18m}
+              AND cos >= totalCost
+          `
+        : prisma.$queryRaw<
+            Array<{
+              id: number;
+              invoiceNumber: string | null;
+              trackingId: string | null;
+              vendor: string | null;
+              recipientName: string;
+              cos: unknown;
+              totalCost: unknown;
+              shipmentDate: Date;
+            }>
+          >`
+            SELECT id, invoiceNumber, trackingId, vendor, recipientName, cos, totalCost, shipmentDate
+            FROM Shipment
+            WHERE organizationId = ${orgId}
+              AND cosPending = 0
+              AND cos > 0
+              AND totalCost > 0
+              AND shipmentDate >= ${since18m}
+              AND cos >= totalCost
+            ORDER BY shipmentDate DESC
+          `,
       prisma.vendors.findMany({
         where: orgWhere(session),
-        select: { id: true, CompanyName: true, currentBalance: true },
+        select: summaryOnly ? { id: true, currentBalance: true } : { id: true, CompanyName: true, currentBalance: true },
       }),
       prisma.customers.findMany({
         where: orgWhere(session),
-        select: { id: true, CompanyName: true, currentBalance: true },
+        select: summaryOnly ? { id: true, currentBalance: true } : { id: true, CompanyName: true, currentBalance: true },
       }),
       prisma.vendorTransaction.groupBy({
         by: ["vendorId", "type"],
         where: orgWhere(session),
         _sum: { amount: true },
-        _count: { _all: true },
       }),
       prisma.customerTransaction.groupBy({
         by: ["customerId", "type"],
         where: orgWhere(session),
         _sum: { amount: true },
-        _count: { _all: true },
       }),
       prisma.invoice.groupBy({
         by: ["vendorId"],
@@ -135,41 +185,75 @@ export const GET = createHandler(
         where: orgWhere(session, { transactionType: "INCOME", fromCustomerId: { not: null } }),
         _sum: { amount: true },
       }),
-      prisma.journalEntry.findMany({
-        where: orgWhere(session),
-        select: { id: true, entryNumber: true, date: true, reference: true, totalDebit: true, totalCredit: true, description: true },
-      }),
+      summaryOnly
+        ? prisma.$queryRaw<Array<{ cnt: bigint | number }>>`
+            SELECT COUNT(*) AS cnt
+            FROM JournalEntry
+            WHERE organizationId = ${orgId}
+              AND ABS(totalDebit - totalCredit) > 0.01
+          `
+        : prisma.$queryRaw<
+            Array<{
+              id: number;
+              entryNumber: string;
+              date: Date;
+              reference: string | null;
+              totalDebit: unknown;
+              totalCredit: unknown;
+              description: string;
+            }>
+          >`
+            SELECT id, entryNumber, date, reference, totalDebit, totalCredit, description
+            FROM JournalEntry
+            WHERE organizationId = ${orgId}
+              AND ABS(totalDebit - totalCredit) > 0.01
+          `,
       prisma.payment.findMany({
-        where: orgWhere(session, { date: { gte: since12m } }),
-        select: {
-          id: true,
-          date: true,
-          amount: true,
-          transactionType: true,
-          fromCustomerId: true,
-          fromCustomer: true,
-          toVendorId: true,
-          toVendor: true,
-          reference: true,
-          invoice: true,
-        },
+        where: orgWhere(session, {
+          date: { gte: since12m },
+          OR: [
+            { transactionType: "EXPENSE", toVendorId: { not: null } },
+            { transactionType: "INCOME", fromCustomerId: { not: null } },
+          ],
+        }),
+        select: summaryOnly
+          ? {
+              id: true,
+              date: true,
+              amount: true,
+              transactionType: true,
+              fromCustomerId: true,
+              toVendorId: true,
+              reference: true,
+              invoice: true,
+            }
+          : {
+              id: true,
+              date: true,
+              amount: true,
+              transactionType: true,
+              fromCustomerId: true,
+              fromCustomer: true,
+              toVendorId: true,
+              toVendor: true,
+              reference: true,
+              invoice: true,
+            },
         orderBy: [{ date: "asc" }, { id: "asc" }],
       }),
     ]);
 
-    const inflatedCosShipments = recentShipsForInflated
-      .filter((s) => money(s.cos) >= money(s.totalCost))
-      .map((s) => ({
-        id: s.id,
-        invoiceNumber: s.invoiceNumber,
-        trackingId: s.trackingId,
-        vendor: s.vendor,
-        recipientName: s.recipientName,
-        cos: round2(money(s.cos)),
-        totalCost: round2(money(s.totalCost)),
-        diff: round2(money(s.cos) - money(s.totalCost)),
-        shipmentDate: s.shipmentDate.toISOString(),
-      }));
+    const pendingCosCount = summaryOnly
+      ? Math.min(Number(pendingCosResult) || 0, PENDING_COS_CAP)
+      : (pendingCosResult as Array<unknown>).length;
+
+    const inflatedCosCount = summaryOnly
+      ? Number((inflatedCosResult as Array<{ cnt: bigint | number }>)[0]?.cnt ?? 0)
+      : (inflatedCosResult as Array<unknown>).length;
+
+    const unbalancedJeCount = summaryOnly
+      ? Number((unbalancedJeResult as Array<{ cnt: bigint | number }>)[0]?.cnt ?? 0)
+      : (unbalancedJeResult as Array<unknown>).length;
 
     // Build party drift checks
     const partyDrift: Array<{
@@ -186,6 +270,7 @@ export const GET = createHandler(
       debitDrift: number;
       creditDrift: number;
     }> = [];
+    let partyDriftCount = 0;
 
     const vTxMap = new Map<number, { d: number; c: number }>();
     for (const r of vendorTxGroups) {
@@ -225,6 +310,7 @@ export const GET = createHandler(
       openSum: number;
       unpaidOnlySum: number;
     }> = [];
+    let invoiceStatusMismatchCount = 0;
 
     const vInvMap = new Map(vendorInvGroups.map((r) => [r.vendorId!, money(r._sum.totalAmount)]));
     const vPayMap = new Map(vendorPayGroups.map((r) => [r.toVendorId!, money(r._sum.amount)]));
@@ -239,35 +325,41 @@ export const GET = createHandler(
       const debitDrift = round2(tx.d - invoicesSum);
       const creditDrift = round2(tx.c - paymentsSum);
       if (Math.abs(balanceDrift) > 0.05 || Math.abs(debitDrift) > 0.05 || Math.abs(creditDrift) > 0.05) {
-        partyDrift.push({
-          partyType: "vendor",
-          partyId: v.id,
-          name: v.CompanyName,
-          storedBalance,
-          ledgerNet,
-          ledgerDebits: round2(tx.d),
-          ledgerCredits: round2(tx.c),
-          invoicesSum,
-          paymentsSum,
-          balanceDrift,
-          debitDrift,
-          creditDrift,
-        });
+        partyDriftCount++;
+        if (!summaryOnly) {
+          partyDrift.push({
+            partyType: "vendor",
+            partyId: v.id,
+            name: (v as { CompanyName?: string }).CompanyName ?? "",
+            storedBalance,
+            ledgerNet,
+            ledgerDebits: round2(tx.d),
+            ledgerCredits: round2(tx.c),
+            invoicesSum,
+            paymentsSum,
+            balanceDrift,
+            debitDrift,
+            creditDrift,
+          });
+        }
       }
 
       const open = vOpenMap.get(v.id);
       if (open && open.openCount > 0) {
         const effectiveOwed = round2(Math.max(0, Math.max(invoicesSum - paymentsSum, tx.d - tx.c)));
         if (effectiveOwed <= 0.05 || open.unpaidOnlySum > effectiveOwed + 1) {
-          invoiceStatusMismatches.push({
-            partyType: "vendor",
-            partyId: v.id,
-            name: v.CompanyName,
-            ledgerOwed: effectiveOwed,
-            openCount: open.openCount,
-            openSum: open.openSum,
-            unpaidOnlySum: open.unpaidOnlySum,
-          });
+          invoiceStatusMismatchCount++;
+          if (!summaryOnly) {
+            invoiceStatusMismatches.push({
+              partyType: "vendor",
+              partyId: v.id,
+              name: (v as { CompanyName?: string }).CompanyName ?? "",
+              ledgerOwed: effectiveOwed,
+              openCount: open.openCount,
+              openSum: open.openSum,
+              unpaidOnlySum: open.unpaidOnlySum,
+            });
+          }
         }
       }
     }
@@ -292,51 +384,44 @@ export const GET = createHandler(
       const debitDrift = round2(tx.d - invoicesSum);
       const creditDrift = round2(tx.c - paymentsSum);
       if (Math.abs(balanceDrift) > 0.05 || Math.abs(debitDrift) > 0.05 || Math.abs(creditDrift) > 0.05) {
-        partyDrift.push({
-          partyType: "customer",
-          partyId: c.id,
-          name: c.CompanyName,
-          storedBalance,
-          ledgerNet,
-          ledgerDebits: round2(tx.d),
-          ledgerCredits: round2(tx.c),
-          invoicesSum,
-          paymentsSum,
-          balanceDrift,
-          debitDrift,
-          creditDrift,
-        });
+        partyDriftCount++;
+        if (!summaryOnly) {
+          partyDrift.push({
+            partyType: "customer",
+            partyId: c.id,
+            name: (c as { CompanyName?: string }).CompanyName ?? "",
+            storedBalance,
+            ledgerNet,
+            ledgerDebits: round2(tx.d),
+            ledgerCredits: round2(tx.c),
+            invoicesSum,
+            paymentsSum,
+            balanceDrift,
+            debitDrift,
+            creditDrift,
+          });
+        }
       }
 
       const open = cOpenMap.get(c.id);
       if (open && open.openCount > 0) {
         const effectiveOwed = round2(Math.max(0, Math.max(invoicesSum - paymentsSum, tx.d - tx.c)));
         if (effectiveOwed <= 0.05 || open.unpaidOnlySum > effectiveOwed + 1) {
-          invoiceStatusMismatches.push({
-            partyType: "customer",
-            partyId: c.id,
-            name: c.CompanyName,
-            ledgerOwed: effectiveOwed,
-            openCount: open.openCount,
-            openSum: open.openSum,
-            unpaidOnlySum: open.unpaidOnlySum,
-          });
+          invoiceStatusMismatchCount++;
+          if (!summaryOnly) {
+            invoiceStatusMismatches.push({
+              partyType: "customer",
+              partyId: c.id,
+              name: (c as { CompanyName?: string }).CompanyName ?? "",
+              ledgerOwed: effectiveOwed,
+              openCount: open.openCount,
+              openSum: open.openSum,
+              unpaidOnlySum: open.unpaidOnlySum,
+            });
+          }
         }
       }
     }
-
-    const unbalancedJournalEntries = allJes
-      .filter((je) => Math.abs(money(je.totalDebit) - money(je.totalCredit)) > 0.01)
-      .map((je) => ({
-        id: je.id,
-        entryNumber: je.entryNumber,
-        date: je.date.toISOString(),
-        reference: je.reference,
-        totalDebit: round2(money(je.totalDebit)),
-        totalCredit: round2(money(je.totalCredit)),
-        diff: round2(money(je.totalDebit) - money(je.totalCredit)),
-        description: je.description,
-      }));
 
     // Detect likely duplicate payments within last 12 months
     const possibleDuplicates: Array<{
@@ -347,6 +432,8 @@ export const GET = createHandler(
       a: { id: number; date: string; reference: string | null; invoice: string | null };
       b: { id: number; date: string; reference: string | null; invoice: string | null };
     }> = [];
+    let duplicatePaymentCount = 0;
+
     const byParty = new Map<string, typeof recentPayments>();
     for (const p of recentPayments) {
       const partyType = p.transactionType === "EXPENSE" && p.toVendorId ? "vendor" : p.transactionType === "INCOME" && p.fromCustomerId ? "customer" : null;
@@ -356,7 +443,8 @@ export const GET = createHandler(
       list.push(p);
       byParty.set(key, list);
     }
-    for (const [key, list] of byParty.entries()) {
+
+    outer: for (const [key, list] of byParty.entries()) {
       const partyType = key.startsWith("vendor:") ? "vendor" : "customer";
       for (let i = 0; i < list.length; i++) {
         for (let j = i + 1; j < list.length; j++) {
@@ -371,53 +459,124 @@ export const GET = createHandler(
             if (dayDiff > 180) break;
             continue;
           }
-          if (possibleDuplicates.length < 100) {
-            possibleDuplicates.push({
-              partyType,
-              partyName: (partyType === "vendor" ? a.toVendor : a.fromCustomer) || "-",
-              amount: round2(amtA),
-              reason: overlap ? "overlapping_reference" : "same_amount_and_date",
-              a: { id: a.id, date: a.date.toISOString().slice(0, 10), reference: a.reference, invoice: a.invoice },
-              b: { id: b.id, date: b.date.toISOString().slice(0, 10), reference: b.reference, invoice: b.invoice },
-            });
+          if (duplicatePaymentCount < DUPLICATE_PAYMENTS_CAP) {
+            duplicatePaymentCount++;
+            if (!summaryOnly) {
+              possibleDuplicates.push({
+                partyType,
+                partyName:
+                  (partyType === "vendor"
+                    ? (a as { toVendor?: string | null }).toVendor
+                    : (a as { fromCustomer?: string | null }).fromCustomer) || "-",
+                amount: round2(amtA),
+                reason: overlap ? "overlapping_reference" : "same_amount_and_date",
+                a: { id: a.id, date: a.date.toISOString().slice(0, 10), reference: a.reference, invoice: a.invoice },
+                b: { id: b.id, date: b.date.toISOString().slice(0, 10), reference: b.reference, invoice: b.invoice },
+              });
+            }
           }
+          if (duplicatePaymentCount >= DUPLICATE_PAYMENTS_CAP) break outer;
         }
       }
     }
 
-    const counts = {
-      pendingCosCount: pendingCosShipments.length,
-      inflatedCosCount: inflatedCosShipments.length,
-      partyDriftCount: partyDrift.length,
-      invoiceStatusMismatchCount: invoiceStatusMismatches.length,
-      unbalancedJeCount: unbalancedJournalEntries.length,
-      duplicatePaymentCount: possibleDuplicates.length,
+    const counts: HealthSummary = {
+      pendingCosCount,
+      inflatedCosCount,
+      partyDriftCount,
+      invoiceStatusMismatchCount,
+      unbalancedJeCount,
+      duplicatePaymentCount,
       totalActionable:
-        pendingCosShipments.length +
-        partyDrift.length +
-        invoiceStatusMismatches.length +
-        unbalancedJournalEntries.length +
-        possibleDuplicates.length,
+        pendingCosCount +
+        partyDriftCount +
+        invoiceStatusMismatchCount +
+        unbalancedJeCount +
+        duplicatePaymentCount,
       lockDate,
     };
 
+    pruneExpiredCache(Date.now());
+    summaryCache.set(orgId, { data: counts, expiresAt: Date.now() + SUMMARY_CACHE_TTL_MS });
+
     if (summaryOnly) return ok(counts);
+
+    const pendingCosShipments = (
+      pendingCosResult as Array<{
+        id: number;
+        invoiceNumber: string | null;
+        trackingId: string | null;
+        vendor: string | null;
+        recipientName: string;
+        destination: string;
+        weight: number;
+        totalWeight: number;
+        totalCost: unknown;
+        cos: unknown;
+        shipmentDate: Date;
+        invoices: Array<{ invoiceNumber: string }>;
+      }>
+    ).map((s) => ({
+      id: s.id,
+      invoiceNumber: s.invoiceNumber,
+      vendorInvoiceNumber: s.invoices[0]?.invoiceNumber ?? null,
+      trackingId: s.trackingId,
+      vendor: s.vendor,
+      recipientName: s.recipientName,
+      destination: s.destination,
+      weight: Number(s.totalWeight || s.weight) || 0,
+      totalCost: round2(money(s.totalCost)),
+      cos: round2(money(s.cos)),
+      shipmentDate: s.shipmentDate.toISOString(),
+    }));
+
+    const inflatedCosShipments = (
+      inflatedCosResult as Array<{
+        id: number;
+        invoiceNumber: string | null;
+        trackingId: string | null;
+        vendor: string | null;
+        recipientName: string;
+        cos: unknown;
+        totalCost: unknown;
+        shipmentDate: Date;
+      }>
+    ).map((s) => ({
+      id: s.id,
+      invoiceNumber: s.invoiceNumber,
+      trackingId: s.trackingId,
+      vendor: s.vendor,
+      recipientName: s.recipientName,
+      cos: round2(money(s.cos)),
+      totalCost: round2(money(s.totalCost)),
+      diff: round2(money(s.cos) - money(s.totalCost)),
+      shipmentDate: new Date(s.shipmentDate).toISOString(),
+    }));
+
+    const unbalancedJournalEntries = (
+      unbalancedJeResult as Array<{
+        id: number;
+        entryNumber: string;
+        date: Date;
+        reference: string | null;
+        totalDebit: unknown;
+        totalCredit: unknown;
+        description: string;
+      }>
+    ).map((je) => ({
+      id: je.id,
+      entryNumber: je.entryNumber,
+      date: new Date(je.date).toISOString(),
+      reference: je.reference,
+      totalDebit: round2(money(je.totalDebit)),
+      totalCredit: round2(money(je.totalCredit)),
+      diff: round2(money(je.totalDebit) - money(je.totalCredit)),
+      description: je.description,
+    }));
 
     return ok({
       ...counts,
-      pendingCosShipments: pendingCosShipments.map((s) => ({
-        id: s.id,
-        invoiceNumber: s.invoiceNumber,
-        vendorInvoiceNumber: s.invoices[0]?.invoiceNumber ?? null,
-        trackingId: s.trackingId,
-        vendor: s.vendor,
-        recipientName: s.recipientName,
-        destination: s.destination,
-        weight: Number(s.totalWeight || s.weight) || 0,
-        totalCost: round2(money(s.totalCost)),
-        cos: round2(money(s.cos)),
-        shipmentDate: s.shipmentDate.toISOString(),
-      })),
+      pendingCosShipments,
       inflatedCosShipments,
       partyDrift,
       invoiceStatusMismatches,

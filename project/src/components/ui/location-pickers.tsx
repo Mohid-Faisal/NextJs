@@ -1,15 +1,33 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { City, Country, State } from "country-state-city";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import Country from "country-state-city/lib/country";
+import type CityModule from "country-state-city/lib/city";
+import type StateModule from "country-state-city/lib/state";
 import { Check, ChevronDown, Search } from "lucide-react";
 import {
   CURATED_POSTAL_DATA,
   findCuratedByPostal,
+  getCachedStateModule,
+  loadStateModule,
   resolveStateCode,
   searchCuratedByCity,
   type CityPostalEntry,
 } from "@/lib/postalCodes";
+
+let cachedCityModule: typeof CityModule | null = null;
+let cityModulePromise: Promise<typeof CityModule> | null = null;
+
+function loadCityModule(): Promise<typeof CityModule> {
+  if (cachedCityModule) return Promise.resolve(cachedCityModule);
+  if (!cityModulePromise) {
+    cityModulePromise = import("country-state-city/lib/city").then((m) => {
+      cachedCityModule = m.default;
+      return m.default;
+    });
+  }
+  return cityModulePromise;
+}
 
 const ALL_COUNTRIES = Country.getAllCountries();
 
@@ -44,11 +62,12 @@ type OptionItem = {
 };
 
 function SearchablePicker({
-  options, value, onValueChange, onSelectOption, onQueryChange, placeholder, searchPlaceholder, emptyText,
+  options, value, onValueChange, onSelectOption, onQueryChange, onOpenChange, onTriggerInteract, placeholder, searchPlaceholder, emptyText,
   disabled = false, allowCustom = false, renderSelected, className = "", triggerClassName = "",
 }: {
   options: OptionItem[]; value: string; onValueChange: (val: string) => void;
   onSelectOption?: (opt: OptionItem) => void; onQueryChange?: (q: string) => void;
+  onOpenChange?: (open: boolean) => void; onTriggerInteract?: () => void;
   placeholder: string; searchPlaceholder: string; emptyText: string;
   disabled?: boolean; allowCustom?: boolean;
   renderSelected?: (selected: OptionItem | null, rawValue: string) => ReactNode;
@@ -70,6 +89,10 @@ function SearchablePicker({
   }, [options, query]);
 
   useEffect(() => {
+    onOpenChange?.(open);
+  }, [open, onOpenChange]);
+
+  useEffect(() => {
     if (!open) return;
     requestAnimationFrame(() => searchInputRef.current?.focus());
     const onOutside = (e: MouseEvent) => { if (containerRef.current && !containerRef.current.contains(e.target as Node)) setOpen(false); };
@@ -87,6 +110,8 @@ function SearchablePicker({
       <button
         type="button"
         disabled={disabled}
+        onMouseEnter={onTriggerInteract}
+        onFocus={onTriggerInteract}
         onClick={() => { if (!disabled) { setOpen((p) => !p); setQuery(""); } }}
         aria-expanded={open}
         className={`w-full h-9 px-3 rounded-md border border-input bg-background text-sm flex items-center justify-between gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${triggerClassName}`}
@@ -177,13 +202,24 @@ export function StateSelect({
   placeholder?: string; disabled?: boolean; className?: string; triggerClassName?: string;
 }) {
   const resolvedIso = useMemo(() => resolveCountryIso(countryCode), [countryCode]);
+  const [stateMod, setStateMod] = useState<typeof StateModule | null>(() => getCachedStateModule());
+
+  useEffect(() => {
+    if (!resolvedIso || stateMod) return;
+    let cancelled = false;
+    void loadStateModule().then((mod) => {
+      if (!cancelled) setStateMod(mod);
+    });
+    return () => { cancelled = true; };
+  }, [resolvedIso, stateMod]);
+
   const options = useMemo<OptionItem[]>(
-    () => (resolvedIso ? State.getStatesOfCountry(resolvedIso).map((st) => ({
+    () => (resolvedIso && stateMod ? stateMod.getStatesOfCountry(resolvedIso).map((st) => ({
       key: st.isoCode, value: st.isoCode, label: `${st.name} (${st.isoCode})`, searchText: `${st.name} ${st.isoCode}`.toLowerCase(),
     })) : []),
-    [resolvedIso]
+    [resolvedIso, stateMod]
   );
-  return <SearchablePicker options={options} value={value} onValueChange={onValueChange} placeholder={placeholder} searchPlaceholder="Search state / province..." emptyText={resolvedIso ? "No states found" : "Select a country first"} disabled={disabled || !resolvedIso} className={className} triggerClassName={triggerClassName} />;
+  return <SearchablePicker options={options} value={value} onValueChange={onValueChange} placeholder={placeholder} searchPlaceholder="Search state / province..." emptyText={resolvedIso ? (stateMod ? "No states found" : "Loading states...") : "Select a country first"} disabled={disabled || !resolvedIso} className={className} triggerClassName={triggerClassName} />;
 }
 
 export function CitySelect({
@@ -197,6 +233,21 @@ export function CitySelect({
   const resolvedIso = useMemo(() => resolveCountryIso(countryCode), [countryCode]);
   const [searchQuery, setSearchQuery] = useState("");
   const [liveEntries, setLiveEntries] = useState<CityPostalEntry[]>([]);
+  const [cityMod, setCityMod] = useState<typeof CityModule | null>(() => cachedCityModule);
+  const [stateMod, setStateMod] = useState<typeof StateModule | null>(() => getCachedStateModule());
+
+  const ensureDatasets = useCallback(() => {
+    if (!cityMod) {
+      void loadCityModule().then((mod) => setCityMod(mod));
+    }
+    if (onSelectWithPostal && !stateMod) {
+      void loadStateModule().then((mod) => setStateMod(mod));
+    }
+  }, [cityMod, stateMod, onSelectWithPostal]);
+
+  const handleOpenChange = useCallback((isOpen: boolean) => {
+    if (isOpen && resolvedIso) ensureDatasets();
+  }, [resolvedIso, ensureDatasets]);
 
   useEffect(() => {
     const q = searchQuery.trim();
@@ -216,7 +267,7 @@ export function CitySelect({
     const seenKeys = new Set<string>();
     if (onSelectWithPostal) {
       for (const entry of [...liveEntries, ...(CURATED_POSTAL_DATA[resolvedIso.toUpperCase()] ?? [])]) {
-        const entryStateCode = entry.state ? resolveStateCode(resolvedIso, entry.state) : "";
+        const entryStateCode = entry.state ? resolveStateCode(resolvedIso, entry.state, stateMod) : "";
         if (stateCode && entryStateCode && entryStateCode !== stateCode) continue;
         const key = `postal-${entryStateCode}-${entry.city}-${entry.postalCode}`;
         if (seenKeys.has(key)) continue;
@@ -228,26 +279,30 @@ export function CitySelect({
         });
       }
     }
-    const seenNames = new Set<string>();
-    const list = stateCode ? City.getCitiesOfState(resolvedIso, stateCode) : City.getCitiesOfCountry(resolvedIso) ?? [];
-    for (const city of list) {
-      if (seenNames.has(city.name)) continue;
-      seenNames.add(city.name);
-      const key = `${city.stateCode}-${city.name}`;
-      if (seenKeys.has(key)) continue;
-      seenKeys.add(key);
-      items.push({ key, value: city.name, label: city.name, searchText: city.name.toLowerCase(), meta: { stateCode: city.stateCode || undefined } });
+    if (cityMod) {
+      const seenNames = new Set<string>();
+      const list = stateCode ? cityMod.getCitiesOfState(resolvedIso, stateCode) : cityMod.getCitiesOfCountry(resolvedIso) ?? [];
+      for (const city of list) {
+        if (seenNames.has(city.name)) continue;
+        seenNames.add(city.name);
+        const key = `${city.stateCode}-${city.name}`;
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        items.push({ key, value: city.name, label: city.name, searchText: city.name.toLowerCase(), meta: { stateCode: city.stateCode || undefined } });
+      }
     }
     return items;
-  }, [resolvedIso, stateCode, onSelectWithPostal, liveEntries]);
+  }, [resolvedIso, stateCode, onSelectWithPostal, liveEntries, cityMod, stateMod]);
 
   return (
     <SearchablePicker
       options={options} value={value} onValueChange={onValueChange}
+      onOpenChange={handleOpenChange}
+      onTriggerInteract={resolvedIso ? ensureDatasets : undefined}
       onQueryChange={onSelectWithPostal ? setSearchQuery : undefined}
       onSelectOption={onSelectWithPostal ? (opt) => { onValueChange(opt.value); onSelectWithPostal({ city: opt.value, postalCode: opt.meta?.postalCode, stateCode: opt.meta?.stateCode }); } : undefined}
       renderSelected={(_sel, raw) => raw ? <span className="truncate">{raw}</span> : <span className="text-slate-400 truncate">{placeholder}</span>}
-      placeholder={placeholder} searchPlaceholder="Search city..." emptyText={resolvedIso ? "No cities found" : "Select a country first"}
+      placeholder={placeholder} searchPlaceholder="Search city..." emptyText={resolvedIso ? (cityMod ? "No cities found" : "Loading cities...") : "Select a country first"}
       disabled={disabled} allowCustom={allowCustom} className={className} triggerClassName={triggerClassName}
     />
   );

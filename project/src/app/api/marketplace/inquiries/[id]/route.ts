@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { isSuperAdmin } from "@/lib/core/auth";
 import { fail, ok, withMarketplaceAuth, type MarketplaceContext } from "@/lib/api/handler";
 import {
+  invalidateMarketplaceCache,
   isInquiryOwner,
   MKT_CURRENCY_ENUM,
   MKT_INCOTERM_ENUM,
@@ -78,6 +79,7 @@ export const PATCH = withMarketplaceAuth(
     }
 
     await prisma.marketplaceInquiry.update({ where: { id: owned.inquiry.id }, data });
+    invalidateMarketplaceCache();
     const snapshot = await snapshotForContext(ctx);
     return ok({ success: true, inquiryId: owned.inquiry.id, snapshot });
   }
@@ -95,6 +97,7 @@ export const DELETE = withMarketplaceAuth(
     if (owned.error) return owned.error;
 
     await prisma.marketplaceInquiry.delete({ where: { id: owned.inquiry.id } });
+    invalidateMarketplaceCache();
     const nextTokens = { ...ctx.ownedRfqTokens };
     delete nextTokens[owned.inquiry.id];
 

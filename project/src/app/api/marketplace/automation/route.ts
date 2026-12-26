@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { audit } from "@/lib/audit";
 import { ok, withMarketplaceAuth } from "@/lib/api/handler";
-import { escapeHtml, sendMarketplaceNotification } from "@/lib/marketplace/store";
+import { escapeHtml, invalidateMarketplaceCache, sendMarketplaceNotification } from "@/lib/marketplace/store";
 import { getMarketplaceBotStatus, runMarketplaceInquiryBot, setMarketplaceBotEnabled } from "@/lib/marketplace/bot";
 import { absoluteUrl } from "@/lib/seo";
 
@@ -44,6 +44,7 @@ export const POST = withMarketplaceAuth(
     }
     if (body.action === "run_bot") {
       const result = await runMarketplaceInquiryBot({ force: true });
+      invalidateMarketplaceCache();
       const botStatus = await getMarketplaceBotStatus();
       await audit(actor, req, "marketplace.bot.run", "Marketplace", null, result);
       return ok({ success: true, ...result, botStatus });
@@ -57,21 +58,31 @@ export const POST = withMarketplaceAuth(
       prisma.marketplaceVendor.findMany({ where: { isActive: true, quotes: { none: {} } }, take: 15, select: { id: true, companyName: true, contactEmail: true } }),
     ]);
 
-    for (const inq of expiredCandidates) {
-      await prisma.marketplaceInquiry.update({ where: { id: inq.id }, data: { status: "EXPIRED" } });
-      await sendMarketplaceNotification({
-        to: inq.customerEmail, subject: `RFQ Expired: ${inq.referenceCode}`,
-        html: `<p>Your shipping inquiry <strong>${escapeHtml(inq.referenceCode)}</strong> reached its expiry date (${escapeHtml(inq.expiresAt || "")}). <a href="${marketplaceUrl}">Duplicate or republish on PSS Marketplace</a>.</p>`,
-        text: `RFQ ${inq.referenceCode} expired on ${inq.expiresAt}. Republish at ${marketplaceUrl}`,
-      });
-    }
-    for (const inq of quotedPending) {
-      await sendMarketplaceNotification({
-        to: inq.customerEmail, subject: `Reminder: ${inq._count.quotes} quote(s) waiting for ${inq.referenceCode}`,
-        html: `<p>You have <strong>${inq._count.quotes}</strong> competitive quote(s) for <strong>${escapeHtml(inq.referenceCode)}</strong> (${escapeHtml(inq.originCity)} → ${escapeHtml(inq.destinationCity)}). <a href="${marketplaceUrl}?rfqId=${inq.id}&rfqToken=${encodeURIComponent(inq.accessToken)}">Compare &amp; Accept Quote</a>.</p>`,
-        text: `Reminder: ${inq._count.quotes} quotes waiting on ${inq.referenceCode}. Review at ${marketplaceUrl}`,
-      });
-    }
+    await Promise.all([
+      ...(expiredCandidates.length > 0
+        ? [
+            prisma.marketplaceInquiry.updateMany({
+              where: { id: { in: expiredCandidates.map((i) => i.id) } },
+              data: { status: "EXPIRED" },
+            }),
+            ...expiredCandidates.map((inq) =>
+              sendMarketplaceNotification({
+                to: inq.customerEmail, subject: `RFQ Expired: ${inq.referenceCode}`,
+                html: `<p>Your shipping inquiry <strong>${escapeHtml(inq.referenceCode)}</strong> reached its expiry date (${escapeHtml(inq.expiresAt || "")}). <a href="${marketplaceUrl}">Duplicate or republish on PSS Marketplace</a>.</p>`,
+                text: `RFQ ${inq.referenceCode} expired on ${inq.expiresAt}. Republish at ${marketplaceUrl}`,
+              })
+            ),
+          ]
+        : []),
+      ...quotedPending.map((inq) =>
+        sendMarketplaceNotification({
+          to: inq.customerEmail, subject: `Reminder: ${inq._count.quotes} quote(s) waiting for ${inq.referenceCode}`,
+          html: `<p>You have <strong>${inq._count.quotes}</strong> competitive quote(s) for <strong>${escapeHtml(inq.referenceCode)}</strong> (${escapeHtml(inq.originCity)} → ${escapeHtml(inq.destinationCity)}). <a href="${marketplaceUrl}?rfqId=${inq.id}&rfqToken=${encodeURIComponent(inq.accessToken)}">Compare &amp; Accept Quote</a>.</p>`,
+          text: `Reminder: ${inq._count.quotes} quotes waiting on ${inq.referenceCode}. Review at ${marketplaceUrl}`,
+        })
+      ),
+    ]);
+    if (expiredCandidates.length > 0) invalidateMarketplaceCache();
 
     const summary = {
       expiredUpdated: expiredCandidates.length,

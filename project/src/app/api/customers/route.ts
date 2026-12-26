@@ -21,14 +21,23 @@ export const GET = createHandler({ permission: "view_customers" }, async ({ sess
     ...(search ? { OR: buildCountrySearchOr(search, ["CompanyName", "PersonName", "Phone", "City", "Country"]) } : {}),
   });
 
-  const [customers, total, grandTotal, withBalanceTotal, activeTotal, inactiveTotal] = await Promise.all([
+  const isFiltered = Boolean(status || onlyWithBalance || search);
+  const [customers, filteredTotal, statusGroups, withBalanceTotal] = await Promise.all([
     prisma.customers.findMany({ where, orderBy: resolveListSort(searchParams, SORT_FIELDS), skip, take }),
-    prisma.customers.count({ where }),
-    prisma.customers.count({ where: orgWhere(session) }),
+    isFiltered ? prisma.customers.count({ where }) : Promise.resolve(-1),
+    prisma.customers.groupBy({ by: ["ActiveStatus"], where: orgWhere(session), _count: { _all: true } }),
     prisma.customers.count({ where: orgWhere(session, { currentBalance: { not: 0 } }) }),
-    prisma.customers.count({ where: orgWhere(session, { ActiveStatus: "Active" }) }),
-    prisma.customers.count({ where: orgWhere(session, { ActiveStatus: "Inactive" }) }),
   ]);
+
+  let grandTotal = 0;
+  let activeTotal = 0;
+  let inactiveTotal = 0;
+  for (const g of statusGroups) {
+    grandTotal += g._count._all;
+    if (g.ActiveStatus === "Active") activeTotal = g._count._all;
+    else if (g.ActiveStatus === "Inactive") inactiveTotal = g._count._all;
+  }
+  const total = isFiltered ? filteredTotal : grandTotal;
 
   const companyNames = customers
     .map((c) => c.CompanyName)

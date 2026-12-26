@@ -13,8 +13,8 @@ import { useRegional } from "@/components/RegionalContext";
 import { toast } from "sonner";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { usePermissions } from "@/components/PermissionContext";
-import { getClientSession, clearClientSessionCache } from "@/lib/clientSession";
+import { clearCachedPermissionState, usePermissions } from "@/components/PermissionContext";
+import { getClientSession, clearClientSessionCache, clearOrgCurrentCache, fetchOrgCurrentCached } from "@/lib/clientSession";
 
 const TOP_LANGUAGES = [
   { name: "Indonesian", nativeName: "Bahasa Indonesia", code: "id", flag: "id" },
@@ -210,11 +210,11 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: { onToggleSid
     return () => { cancelled = true; };
   }, []);
 
-  const loadOrg = useCallback(async () => {
+  const loadOrg = useCallback(async (force = false) => {
     try {
-      const res = await fetch("/api/org/current");
-      const data = await res.json();
-      if (res.ok && data.success && data.organization) {
+      if (force) clearOrgCurrentCache();
+      const data = await fetchOrgCurrentCached({ force });
+      if (data?.success && data.organization) {
         setLogoUrl(data.organization.logoUrl || null);
         setCompanyName(data.organization.name || "");
       }
@@ -222,9 +222,10 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: { onToggleSid
   }, []);
 
   useEffect(() => {
-    void loadOrg();
-    window.addEventListener("orgBrandingUpdated", loadOrg);
-    return () => window.removeEventListener("orgBrandingUpdated", loadOrg);
+    void loadOrg(false);
+    const onBrandingUpdated = () => { void loadOrg(true); };
+    window.addEventListener("orgBrandingUpdated", onBrandingUpdated);
+    return () => window.removeEventListener("orgBrandingUpdated", onBrandingUpdated);
   }, [loadOrg]);
 
   useEffect(() => {
@@ -270,6 +271,7 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: { onToggleSid
 
   const handleLogout = async () => {
     clearClientSessionCache();
+    clearCachedPermissionState();
     try { await fetch("/api/logout", { method: "POST" }); } catch { /* redirect anyway */ }
     router.push("/auth/login");
   };

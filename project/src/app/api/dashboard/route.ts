@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { createHandler, ok } from "@/lib/api/handler";
 import { orgWhere } from "@/lib/core/tenant";
@@ -13,58 +14,129 @@ const STATUS_COLORS: Record<string, string> = {
   Failed: "#EF4444",
 };
 
+const DASHBOARD_CACHE_TTL_MS = 30_000;
+const dashboardCache = new Map<number, { data: Record<string, unknown>; expiresAt: number }>();
+
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
 const pctMom = (current: number, previous: number): number =>
   previous === 0 ? (current > 0 ? 100 : 0) : round1(((current - previous) / previous) * 100);
 
-function invoicePeriodWhere(
+type DateRange = { start: Date; end: Date };
+
+/**
+ * Computes gross invoice sums for multiple arbitrary [start, end) ranges in a
+ * single MySQL query while preserving exact JS timezone boundaries and
+ * matching invoicePeriodWhere semantics (shipmentDate if shipment exists, else invoiceDate).
+ */
+async function sumInvoicesByPeriods(
   organizationId: number,
   partyField: "customerId" | "vendorId",
-  start: Date,
-  endExclusive: Date
-) {
-  return {
-    organizationId,
-    [partyField]: { not: null },
-    status: { not: "Cancelled" },
-    OR: [
-      { shipment: { shipmentDate: { gte: start, lt: endExclusive } } },
-      { shipment: null, invoiceDate: { gte: start, lt: endExclusive } },
-    ],
-  };
+  periods: DateRange[]
+): Promise<number[]> {
+  if (periods.length === 0) return [];
+
+  const unique: DateRange[] = [];
+  const keyToIdx = new Map<string, number>();
+  const periodMap = periods.map((p) => {
+    const key = `${p.start.getTime()}:${p.end.getTime()}`;
+    let idx = keyToIdx.get(key);
+    if (idx === undefined) {
+      idx = unique.length;
+      keyToIdx.set(key, idx);
+      unique.push(p);
+    }
+    return idx;
+  });
+
+  const minStart = unique.reduce((a, b) => (a.start < b.start ? a : b)).start;
+  const maxEnd = unique.reduce((a, b) => (a.end > b.end ? a : b)).end;
+  const col = partyField === "vendorId" ? Prisma.raw("i.vendorId") : Prisma.raw("i.customerId");
+
+  const selectCols = unique.map(
+    (p, i) =>
+      Prisma.sql`COALESCE(SUM(CASE WHEN (i.shipmentId IS NOT NULL AND s.shipmentDate >= ${p.start} AND s.shipmentDate < ${p.end}) OR (i.shipmentId IS NULL AND i.invoiceDate >= ${p.start} AND i.invoiceDate < ${p.end}) THEN i.totalAmount ELSE 0 END), 0) AS ${Prisma.raw(`p${i}`)}`
+  );
+
+  const rows = await prisma.$queryRaw<Array<Record<string, unknown>>>(Prisma.sql`
+    SELECT ${Prisma.join(selectCols, ", ")}
+    FROM Invoice i
+    LEFT JOIN Shipment s ON s.id = i.shipmentId AND s.organizationId = ${organizationId}
+    WHERE i.organizationId = ${organizationId}
+      AND ${col} IS NOT NULL
+      AND i.status <> 'Cancelled'
+      AND (
+        (i.shipmentId IS NOT NULL AND s.shipmentDate >= ${minStart} AND s.shipmentDate < ${maxEnd})
+        OR (i.shipmentId IS NULL AND i.invoiceDate >= ${minStart} AND i.invoiceDate < ${maxEnd})
+      )
+  `);
+
+  const row = rows[0] ?? {};
+  const uniqueTotals = unique.map((_, i) => money(row[`p${i}`]));
+  return periodMap.map((idx) => uniqueTotals[idx] ?? 0);
 }
 
-async function sumInvoicesForPeriod(
-  organizationId: number,
-  partyField: "customerId" | "vendorId",
-  start: Date,
-  endExclusive: Date
-): Promise<number> {
-  const agg = await prisma.invoice.aggregate({
-    where: invoicePeriodWhere(organizationId, partyField, start, endExclusive),
-    _sum: { totalAmount: true },
-  });
-  return money(agg._sum.totalAmount);
+/** Counts shipments across multiple [start, end) ranges in a single MySQL query. */
+async function countShipmentsByPeriods(organizationId: number, periods: DateRange[]): Promise<number[]> {
+  if (periods.length === 0) return [];
+  const minStart = periods.reduce((a, b) => (a.start < b.start ? a : b)).start;
+  const maxEnd = periods.reduce((a, b) => (a.end > b.end ? a : b)).end;
+
+  const selectCols = periods.map(
+    (p, i) =>
+      Prisma.sql`COALESCE(SUM(CASE WHEN shipmentDate >= ${p.start} AND shipmentDate < ${p.end} THEN 1 ELSE 0 END), 0) AS ${Prisma.raw(`c${i}`)}`
+  );
+
+  const rows = await prisma.$queryRaw<Array<Record<string, unknown>>>(Prisma.sql`
+    SELECT ${Prisma.join(selectCols, ", ")}
+    FROM Shipment
+    WHERE organizationId = ${organizationId}
+      AND shipmentDate >= ${minStart}
+      AND shipmentDate < ${maxEnd}
+  `);
+
+  const row = rows[0] ?? {};
+  return periods.map((_, i) => Number(row[`c${i}`]) || 0);
 }
 
-/** Gross customer invoices in period minus linked INCOME payments/allocations, floored at 0. */
-async function netCustomerInvoicedReceivableForPeriod(
+/**
+ * Gross customer invoices in previous and current month minus linked INCOME
+ * payments/allocations, floored at 0 — fetched in one shared batch instead of
+ * two separate multi-query passes.
+ */
+async function netCustomerInvoicedReceivablesForTwoMonths(
   organizationId: number,
-  rangeStart: Date,
-  rangeEndExclusive: Date
-): Promise<number> {
-  const monthInvoices = await prisma.invoice.findMany({
-    where: invoicePeriodWhere(organizationId, "customerId", rangeStart, rangeEndExclusive),
-    select: { id: true, invoiceNumber: true, totalAmount: true, status: true },
+  prevStart: Date,
+  prevEnd: Date,
+  curStart: Date,
+  curEnd: Date
+): Promise<{ current: number; previous: number }> {
+  const invoices = await prisma.invoice.findMany({
+    where: {
+      organizationId,
+      customerId: { not: null },
+      status: { not: "Cancelled" },
+      OR: [
+        { shipment: { shipmentDate: { gte: prevStart, lt: curEnd } } },
+        { shipment: null, invoiceDate: { gte: prevStart, lt: curEnd } },
+      ],
+    },
+    select: {
+      id: true,
+      invoiceNumber: true,
+      totalAmount: true,
+      status: true,
+      invoiceDate: true,
+      shipment: { select: { shipmentDate: true } },
+    },
   });
-  if (monthInvoices.length === 0) return 0;
+  if (invoices.length === 0) return { current: 0, previous: 0 };
 
-  const openInvoices = monthInvoices.filter((inv) => inv.status !== "Paid" && inv.invoiceNumber);
+  const openInvoices = invoices.filter((inv) => inv.status !== "Paid" && inv.invoiceNumber);
   const paidByInvoice = new Map<string, number>();
 
   if (openInvoices.length > 0) {
-    const openNumbers = openInvoices.map((inv) => inv.invoiceNumber as string);
+    const openNumbers = Array.from(new Set(openInvoices.map((inv) => inv.invoiceNumber as string)));
     const openIds = openInvoices.map((inv) => inv.id);
     const [directPayments, allocSums] = await Promise.all([
       prisma.payment.findMany({
@@ -96,14 +168,24 @@ async function netCustomerInvoicedReceivableForPeriod(
     }
   }
 
-  let total = 0;
-  for (const inv of monthInvoices) {
+  let current = 0;
+  let previous = 0;
+  const curStartMs = curStart.getTime();
+  const curEndMs = curEnd.getTime();
+  const prevStartMs = prevStart.getTime();
+  const prevEndMs = prevEnd.getTime();
+
+  for (const inv of invoices) {
     if (inv.status === "Paid") continue;
     const paid = inv.invoiceNumber ? paidByInvoice.get(inv.invoiceNumber) || 0 : 0;
     const remaining = Math.max(0, round2(money(inv.totalAmount) - paid));
-    if (remaining > 0.009) total += remaining;
+    if (remaining <= 0.009) continue;
+    const effMs = (inv.shipment ? inv.shipment.shipmentDate : inv.invoiceDate).getTime();
+    if (effMs >= curStartMs && effMs < curEndMs) current += remaining;
+    else if (effMs >= prevStartMs && effMs < prevEndMs) previous += remaining;
   }
-  return round2(total);
+
+  return { current: round2(current), previous: round2(previous) };
 }
 
 function indexPartyLocations(rows: Array<{ CompanyName: string | null; PersonName: string | null; City: string | null; Country: string | null }>) {
@@ -118,12 +200,22 @@ function indexPartyLocations(rows: Array<{ CompanyName: string | null; PersonNam
 
 export const GET = createHandler(
   { permission: "view_dashboard", errorMessage: "Failed to generate dashboard data" },
-  async ({ session }) => {
+  async ({ session, searchParams }) => {
     try {
       const orgId = session.organizationId;
+      const fresh = searchParams.get("fresh") === "true";
+      const nowMs = Date.now();
+
+      if (!fresh) {
+        const cached = dashboardCache.get(orgId);
+        if (cached && cached.expiresAt > nowMs) {
+          return ok(cached.data);
+        }
+      }
+
       const org = (extra: Record<string, unknown> = {}) => orgWhere(session, extra);
 
-      const now = new Date();
+      const now = new Date(nowMs);
       const y = now.getFullYear();
       const m = now.getMonth();
       const curMonthStart = new Date(y, m, 1);
@@ -138,14 +230,20 @@ export const GET = createHandler(
         return { targetDate: new Date(Date.UTC(yUtc, mi, 1)), endExclusive: new Date(Date.UTC(yUtc, mi + 1, 1)) };
       });
 
+      const earningsPeriods: DateRange[] = MONTHS.map((_, monthIdx) => ({
+        start: new Date(y, monthIdx, 1),
+        end: new Date(y, monthIdx + 1, 1),
+      }));
+      const rollingTargets = Array.from({ length: 12 }, (_, idx) => new Date(y, m - (11 - idx), 1));
+      const rollingPeriods: DateRange[] = rollingTargets.map((target) => ({
+        start: new Date(target.getFullYear(), target.getMonth(), 1),
+        end: new Date(target.getFullYear(), target.getMonth() + 1, 1),
+      }));
+
       const [
         currentOrg,
-        totalShipments,
-        totalUsers,
-        totalCustomers,
-        activeCustomers,
-        inactiveCustomers,
-        activeStatusUsers,
+        userCountsRows,
+        customerCountsRows,
         totalRevenueAgg,
         recentShipments,
         recentPayments,
@@ -153,26 +251,39 @@ export const GET = createHandler(
         destAgg,
         invoiceStatsByCustomer,
         receivableRows,
-        totalDelivered,
-        failedShipments,
-        deliveredSample,
-        currentMonthCustomers,
-        previousMonthCustomers,
+        deliveredAvgRows,
         accountsReceivableAgg,
         accountsPayableAgg,
-        currentMonthReceivableAmount,
-        previousMonthReceivableAmount,
-        monthlyEarnings,
-        monthlyShipments,
+        monthReceivables,
+        combinedInvoiceTotals,
+        rollingShipmentCounts,
         voucherMonthNets,
       ] = await Promise.all([
         prisma.organization.findUnique({ where: { id: orgId }, select: { currency: true } }),
-        prisma.shipment.count({ where: org() }),
-        prisma.user.count(),
-        prisma.customers.count({ where: org() }),
-        prisma.customers.count({ where: org({ ActiveStatus: "Active" }) }),
-        prisma.customers.count({ where: org({ ActiveStatus: "Inactive" }) }),
-        prisma.user.count({ where: { status: "ACTIVE" } }),
+        prisma.$queryRaw<Array<{ totalUsers: bigint | number; activeStatusUsers: bigint | number }>>`
+          SELECT
+            COUNT(*) AS totalUsers,
+            COALESCE(SUM(CASE WHEN status = 'ACTIVE' THEN 1 ELSE 0 END), 0) AS activeStatusUsers
+          FROM User
+        `,
+        prisma.$queryRaw<
+          Array<{
+            totalCustomers: bigint | number;
+            activeCustomers: bigint | number;
+            inactiveCustomers: bigint | number;
+            currentMonthCustomers: bigint | number;
+            previousMonthCustomers: bigint | number;
+          }>
+        >`
+          SELECT
+            COUNT(*) AS totalCustomers,
+            COALESCE(SUM(CASE WHEN ActiveStatus = 'Active' THEN 1 ELSE 0 END), 0) AS activeCustomers,
+            COALESCE(SUM(CASE WHEN ActiveStatus = 'Inactive' THEN 1 ELSE 0 END), 0) AS inactiveCustomers,
+            COALESCE(SUM(CASE WHEN createdAt >= ${curMonthStart} AND createdAt < ${curMonthEnd} THEN 1 ELSE 0 END), 0) AS currentMonthCustomers,
+            COALESCE(SUM(CASE WHEN createdAt >= ${prevMonthStart} AND createdAt < ${prevMonthEnd} THEN 1 ELSE 0 END), 0) AS previousMonthCustomers
+          FROM Customers
+          WHERE organizationId = ${orgId}
+        `,
         prisma.invoice.aggregate({ where: org({ customerId: { not: null }, status: { not: "Cancelled" } }), _sum: { totalAmount: true } }),
         prisma.shipment.findMany({
           where: org(),
@@ -227,40 +338,60 @@ export const GET = createHandler(
           take: 25,
           select: { id: true, CompanyName: true, currentBalance: true },
         }),
-        prisma.shipment.count({ where: org({ deliveryStatus: "Delivered" }) }),
-        prisma.shipment.count({ where: org({ deliveryStatus: "Failed" }) }),
-        prisma.shipment.findMany({
-          where: org({ deliveryStatus: "Delivered" }),
-          select: { createdAt: true, shipmentDate: true },
-          orderBy: { shipmentDate: "desc" },
-          take: 500,
-        }),
-        prisma.customers.count({ where: org({ createdAt: { gte: curMonthStart, lt: curMonthEnd } }) }),
-        prisma.customers.count({ where: org({ createdAt: { gte: prevMonthStart, lt: prevMonthEnd } }) }),
+        prisma.$queryRaw<Array<{ cnt: bigint | number; totalDays: unknown }>>`
+          SELECT
+            COUNT(*) AS cnt,
+            COALESCE(SUM(GREATEST(0, CEIL(TIMESTAMPDIFF(MICROSECOND, createdAt, shipmentDate) / 86400000000))), 0) AS totalDays
+          FROM (
+            SELECT createdAt, shipmentDate
+            FROM Shipment
+            WHERE organizationId = ${orgId}
+              AND deliveryStatus = 'Delivered'
+            ORDER BY shipmentDate DESC
+            LIMIT 500
+          ) d
+        `,
         prisma.customers.aggregate({ where: org({ currentBalance: { lt: 0 } }), _sum: { currentBalance: true } }),
         prisma.vendors.aggregate({ where: org({ currentBalance: { gt: 0 } }), _sum: { currentBalance: true } }),
-        netCustomerInvoicedReceivableForPeriod(orgId, curMonthStart, curMonthEnd),
-        netCustomerInvoicedReceivableForPeriod(orgId, prevMonthStart, prevMonthEnd),
-        Promise.all(
-          MONTHS.map(async (month, monthIdx) => ({
-            month,
-            earnings: await sumInvoicesForPeriod(orgId, "customerId", new Date(y, monthIdx, 1), new Date(y, monthIdx + 1, 1)),
-          }))
-        ),
-        Promise.all(
-          Array.from({ length: 12 }, async (_, idx) => {
-            const target = new Date(y, m - (11 - idx), 1);
-            const start = new Date(target.getFullYear(), target.getMonth(), 1);
-            const end = new Date(target.getFullYear(), target.getMonth() + 1, 1);
-            const [shipments, revenue] = await Promise.all([
-              prisma.shipment.count({ where: org({ shipmentDate: { gte: start, lt: end } }) }),
-              sumInvoicesForPeriod(orgId, "customerId", start, end),
-            ]);
-            return { month: `${MONTHS[target.getMonth()]} ${String(target.getFullYear()).slice(-2)}`, shipments, revenue };
-          })
-        ),
+        netCustomerInvoicedReceivablesForTwoMonths(orgId, prevMonthStart, prevMonthEnd, curMonthStart, curMonthEnd),
+        sumInvoicesByPeriods(orgId, "customerId", [...earningsPeriods, ...rollingPeriods]),
+        countShipmentsByPeriods(orgId, rollingPeriods),
         computeMonthlyPartyNetsUsingVoucherDates(prisma, orgId, utcMonthSlices.map((s) => s.endExclusive)),
       ]);
+
+      const userCounts = userCountsRows[0] ?? { totalUsers: 0, activeStatusUsers: 0 };
+      const totalUsers = Number(userCounts.totalUsers) || 0;
+      const activeStatusUsers = Number(userCounts.activeStatusUsers) || 0;
+
+      const custCounts = customerCountsRows[0] ?? {
+        totalCustomers: 0,
+        activeCustomers: 0,
+        inactiveCustomers: 0,
+        currentMonthCustomers: 0,
+        previousMonthCustomers: 0,
+      };
+      const totalCustomers = Number(custCounts.totalCustomers) || 0;
+      const activeCustomers = Number(custCounts.activeCustomers) || 0;
+      const inactiveCustomers = Number(custCounts.inactiveCustomers) || 0;
+      const currentMonthCustomers = Number(custCounts.currentMonthCustomers) || 0;
+      const previousMonthCustomers = Number(custCounts.previousMonthCustomers) || 0;
+
+      const totalShipments = shipmentStatuses.reduce((sum, s) => sum + s._count.id, 0);
+      const totalDelivered = shipmentStatuses.find((s) => s.deliveryStatus === "Delivered")?._count.id ?? 0;
+      const failedShipments = shipmentStatuses.find((s) => s.deliveryStatus === "Failed")?._count.id ?? 0;
+
+      const currentMonthReceivableAmount = monthReceivables.current;
+      const previousMonthReceivableAmount = monthReceivables.previous;
+
+      const monthlyEarnings = MONTHS.map((month, idx) => ({
+        month,
+        earnings: combinedInvoiceTotals[idx] ?? 0,
+      }));
+      const monthlyShipments = rollingTargets.map((target, idx) => ({
+        month: `${MONTHS[target.getMonth()]} ${String(target.getFullYear()).slice(-2)}`,
+        shipments: rollingShipmentCounts[idx] ?? 0,
+        revenue: combinedInvoiceTotals[MONTHS.length + idx] ?? 0,
+      }));
 
       // Secondary batch: enrich recent shipments & top 25 customers in parallel
       const recentSenders = [...new Set(recentShipments.map((s) => s.senderName).filter(Boolean))];
@@ -274,7 +405,7 @@ export const GET = createHandler(
       const topIds = topStats.map((r) => r.customerId);
       const destMapIds = topIds.slice(0, 8);
 
-      const [matchedCustomers, matchedRecipients, recentInvoices, topCustomerRows, destMapInvoices, lastShipRows, lastPayRows] =
+      const [matchedCustomers, matchedRecipients, recentInvoices, topCustomerRows, destMapGroups, lastShipRows, lastPayRows] =
         await Promise.all([
           recentSenders.length
             ? prisma.customers.findMany({
@@ -295,7 +426,11 @@ export const GET = createHandler(
             ? prisma.customers.findMany({ where: org({ id: { in: topIds } }), select: { id: true, CompanyName: true, currentBalance: true } })
             : Promise.resolve([]),
           destMapIds.length
-            ? prisma.invoice.findMany({ where: org({ customerId: { in: destMapIds }, status: { not: "Cancelled" } }), select: { customerId: true, destination: true } })
+            ? prisma.invoice.groupBy({
+                by: ["customerId", "destination"],
+                where: org({ customerId: { in: destMapIds }, status: { not: "Cancelled" } }),
+                _count: { id: true },
+              })
             : Promise.resolve([]),
           topIds.length
             ? prisma.invoice.findMany({
@@ -412,21 +547,27 @@ export const GET = createHandler(
         }];
       });
 
-      const destByCust = new Map<number, Record<string, number>>();
-      for (const inv of destMapInvoices) {
-        if (inv.customerId == null) continue;
-        const bucket = destByCust.get(inv.customerId) ?? {};
-        bucket[inv.destination] = (bucket[inv.destination] || 0) + 1;
-        destByCust.set(inv.customerId, bucket);
+      const destByCust = new Map<number, Array<{ destination: string; count: number }>>();
+      for (const g of destMapGroups) {
+        if (g.customerId == null) continue;
+        const list = destByCust.get(g.customerId) ?? [];
+        list.push({ destination: g.destination, count: g._count.id });
+        destByCust.set(g.customerId, list);
       }
       const customerDestinationMap = destMapIds.flatMap((id) => {
         const c = customerById.get(id);
-        const counts = destByCust.get(id);
-        if (!c || !counts) return [];
+        const entries = destByCust.get(id);
+        if (!c || !entries || entries.length === 0) return [];
+        let topDest = entries[0];
+        let totalCount = 0;
+        for (const e of entries) {
+          totalCount += e.count;
+          if (e.count > topDest.count) topDest = e;
+        }
         return [{
           customer: c.CompanyName,
-          destination: Object.entries(counts).sort(([, a], [, b]) => b - a)[0]?.[0] || "Unknown",
-          shipments: Object.values(counts).reduce((s, n) => s + n, 0),
+          destination: topDest.destination || "Unknown",
+          shipments: totalCount,
         }];
       });
 
@@ -446,11 +587,9 @@ export const GET = createHandler(
       });
 
       const deliveryRate = totalShipments > 0 ? (totalDelivered / totalShipments) * 100 : 0;
-      const totalDays = deliveredSample.reduce(
-        (sum, s) => sum + Math.max(0, Math.ceil((s.shipmentDate.getTime() - s.createdAt.getTime()) / 86_400_000)),
-        0
-      );
-      const avgDeliveryTime = deliveredSample.length > 0 && totalDays > 0 ? round1(totalDays / deliveredSample.length) : 0;
+      const delCnt = Number(deliveredAvgRows[0]?.cnt ?? 0);
+      const delDays = Number(deliveredAvgRows[0]?.totalDays ?? 0);
+      const avgDeliveryTime = delCnt > 0 && delDays > 0 ? round1(delDays / delCnt) : 0;
       const successRate = totalShipments > 0 ? ((totalShipments - failedShipments) / totalShipments) * 100 : -1;
       const customerSatisfaction =
         successRate < 0 ? 0 : successRate >= 90 ? 5.0 : successRate >= 80 ? 4.5 : successRate >= 70 ? 4.0 : successRate >= 60 ? 3.5 : successRate >= 50 ? 3.0 : 2.5;
@@ -475,19 +614,18 @@ export const GET = createHandler(
       });
 
       if (monthlyAccountsData.every((d) => d.receivable === 0 && d.payable === 0)) {
-        const invFallback = await Promise.all(
-          utcMonthSlices.map(async ({ targetDate, endExclusive }) => ({
-            receivable: await sumInvoicesForPeriod(orgId, "customerId", targetDate, endExclusive),
-            payable: await sumInvoicesForPeriod(orgId, "vendorId", targetDate, endExclusive),
-          }))
-        );
-        invFallback.forEach((d, i) => {
-          monthlyAccountsData[i].receivable = d.receivable;
-          monthlyAccountsData[i].payable = d.payable;
-        });
+        const utcPeriods = utcMonthSlices.map(({ targetDate, endExclusive }) => ({ start: targetDate, end: endExclusive }));
+        const [recFallback, payFallback] = await Promise.all([
+          sumInvoicesByPeriods(orgId, "customerId", utcPeriods),
+          sumInvoicesByPeriods(orgId, "vendorId", utcPeriods),
+        ]);
+        for (let i = 0; i < monthlyAccountsData.length; i++) {
+          monthlyAccountsData[i].receivable = recFallback[i] ?? 0;
+          monthlyAccountsData[i].payable = payFallback[i] ?? 0;
+        }
       }
 
-      return ok({
+      const payload = {
         currency: currentOrg?.currency || "PKR",
         totalShipments: totalShipments || 0,
         totalUsers: (activeStatusUsers > 0 ? activeStatusUsers : totalUsers) || 0,
@@ -533,7 +671,17 @@ export const GET = createHandler(
           accountsReceivable: currentMonthReceivableAmount || 0,
           customers: currentMonthCustomers || 0,
         },
-      });
+      };
+
+      if (dashboardCache.size > 100) {
+        const t = Date.now();
+        for (const [k, v] of dashboardCache) {
+          if (v.expiresAt <= t) dashboardCache.delete(k);
+        }
+      }
+      dashboardCache.set(orgId, { data: payload, expiresAt: Date.now() + DASHBOARD_CACHE_TTL_MS });
+
+      return ok(payload);
     } catch (error) {
       await reportError(error, { route: "/api/dashboard" });
       throw error;

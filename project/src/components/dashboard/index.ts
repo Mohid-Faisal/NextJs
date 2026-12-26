@@ -53,12 +53,15 @@ export {
   FinancialTrendChart,
   BreakdownDonutCard,
   FINANCIAL_CHART_COLORS,
-  type FinancialTrendMode,
-  type FinancialTrendPoint,
-  type FinancialTrendTabOption,
-  type FinancialTrendChartProps,
-  type BreakdownPoint,
-  type BreakdownDonutCardProps,
+} from "./FinancialTrendChartsLazy";
+
+export type {
+  FinancialTrendMode,
+  FinancialTrendPoint,
+  FinancialTrendTabOption,
+  FinancialTrendChartProps,
+  BreakdownPoint,
+  BreakdownDonutCardProps,
 } from "./FinancialTrendCharts";
 
 export {

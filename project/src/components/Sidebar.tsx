@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type ComponentType } from "react";
+import { useEffect, useRef, useState, type ComponentType } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
   Users, Package, Settings, BarChart2, ShoppingCart, LayoutGrid, Globe, Truck, Plus,
@@ -72,10 +72,18 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
     return () => { cancelled = true; };
   }, []);
 
+  const lastApprovalsFetchRef = useRef(0);
+  const lastAlertsFetchRef = useRef(0);
+  const lastHealthFetchRef = useRef(0);
+  const BADGE_COOLDOWN_MS = 60_000;
+
   useEffect(() => {
     if (!isSuperAdmin) return;
     let cancelled = false;
-    const loadApprovals = async () => {
+    const loadApprovals = async (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastApprovalsFetchRef.current < BADGE_COOLDOWN_MS) return;
+      lastApprovalsFetchRef.current = now;
       try {
         const res = await fetch("/api/saas/pending-approvals");
         if (!res.ok) return;
@@ -83,7 +91,10 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
         if (!cancelled) setPendingApprovalsCount(Array.isArray(data.users) ? data.users.length : 0);
       } catch { /* ignore */ }
     };
-    const loadAlerts = async () => {
+    const loadAlerts = async (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastAlertsFetchRef.current < BADGE_COOLDOWN_MS) return;
+      lastAlertsFetchRef.current = now;
       try {
         const res = await fetch("/api/saas/alerts");
         if (!res.ok) return;
@@ -91,16 +102,18 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
         if (!cancelled) setExpiredTrialsCount(Number(data.expiredTrialsCount) || 0);
       } catch { /* ignore */ }
     };
-    void loadApprovals();
-    void loadAlerts();
-    window.addEventListener("pending-approvals-updated", loadApprovals);
-    window.addEventListener("saas-alerts-updated", loadAlerts);
+    const onApprovalsUpdated = () => { void loadApprovals(true); };
+    const onAlertsUpdated = () => { void loadAlerts(true); };
+    void loadApprovals(false);
+    void loadAlerts(false);
+    window.addEventListener("pending-approvals-updated", onApprovalsUpdated);
+    window.addEventListener("saas-alerts-updated", onAlertsUpdated);
     return () => {
       cancelled = true;
-      window.removeEventListener("pending-approvals-updated", loadApprovals);
-      window.removeEventListener("saas-alerts-updated", loadAlerts);
+      window.removeEventListener("pending-approvals-updated", onApprovalsUpdated);
+      window.removeEventListener("saas-alerts-updated", onAlertsUpdated);
     };
-  }, [isSuperAdmin, pathname]);
+  }, [isSuperAdmin]);
 
   const canBillingOrRev = hasPermission("manage_billing") || hasPermission("view_revenue");
   const hasAccountsFeature = hasFeature("accounts");
@@ -108,7 +121,10 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
   useEffect(() => {
     if (!canBillingOrRev || !hasAccountsFeature) return;
     let cancelled = false;
-    const loadHealth = async () => {
+    const loadHealth = async (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastHealthFetchRef.current < BADGE_COOLDOWN_MS) return;
+      lastHealthFetchRef.current = now;
       try {
         const res = await fetch("/api/accounts/health?summary=true");
         if (!res.ok) return;
@@ -116,13 +132,14 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
         if (!cancelled) setAccountingHealthCount(Number(data.totalActionable) || 0);
       } catch { /* ignore */ }
     };
-    void loadHealth();
-    window.addEventListener("accounting-health-updated", loadHealth);
+    const onHealthUpdated = () => { void loadHealth(true); };
+    void loadHealth(false);
+    window.addEventListener("accounting-health-updated", onHealthUpdated);
     return () => {
       cancelled = true;
-      window.removeEventListener("accounting-health-updated", loadHealth);
+      window.removeEventListener("accounting-health-updated", onHealthUpdated);
     };
-  }, [canBillingOrRev, hasAccountsFeature, pathname]);
+  }, [canBillingOrRev, hasAccountsFeature]);
 
   const renderTopLink = (
     href: string,

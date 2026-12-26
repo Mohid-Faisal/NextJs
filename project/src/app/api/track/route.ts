@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { createHandler, fail } from "@/lib/api/handler";
 import { verifyTrackingToken } from "@/lib/trackingToken";
+import { maybeAutoSyncShipmentOnRead } from "@/lib/carriers/carrierRegistry";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,45 @@ function parseHistory(raw: unknown): TrackingHistoryEntry[] {
   );
 }
 
+type CachedOrg = { id: number; name: string; slug: string; logoUrl: string | null; status: string };
+const ORG_META_TTL_MS = 60 * 1000;
+const orgBySlugCache = new Map<string, { data: CachedOrg | null; expiresAt: number }>();
+const orgByIdCache = new Map<number, { data: CachedOrg | null; expiresAt: number }>();
+
+async function getOrgBySlug(slug: string): Promise<CachedOrg | null> {
+  const hit = orgBySlugCache.get(slug);
+  if (hit && hit.expiresAt > Date.now()) return hit.data;
+  const data = await prisma.organization.findUnique({
+    where: { slug },
+    select: { id: true, name: true, slug: true, logoUrl: true, status: true },
+  });
+  const expiresAt = Date.now() + ORG_META_TTL_MS;
+  if (orgBySlugCache.size > 500) orgBySlugCache.clear();
+  orgBySlugCache.set(slug, { data, expiresAt });
+  if (data) {
+    if (orgByIdCache.size > 500) orgByIdCache.clear();
+    orgByIdCache.set(data.id, { data, expiresAt });
+  }
+  return data;
+}
+
+async function getOrgById(id: number): Promise<CachedOrg | null> {
+  const hit = orgByIdCache.get(id);
+  if (hit && hit.expiresAt > Date.now()) return hit.data;
+  const data = await prisma.organization.findUnique({
+    where: { id },
+    select: { id: true, name: true, slug: true, logoUrl: true, status: true },
+  });
+  const expiresAt = Date.now() + ORG_META_TTL_MS;
+  if (orgByIdCache.size > 500) orgByIdCache.clear();
+  orgByIdCache.set(id, { data, expiresAt });
+  if (data) {
+    if (orgBySlugCache.size > 500) orgBySlugCache.clear();
+    orgBySlugCache.set(data.slug, { data, expiresAt });
+  }
+  return data;
+}
+
 export const GET = createHandler(
   {
     auth: "none",
@@ -28,12 +68,7 @@ export const GET = createHandler(
     const orgSlug = searchParams.get("org")?.trim() ?? "";
     const metaOnly = searchParams.get("meta") === "true";
 
-    const scopedOrg = orgSlug
-      ? await prisma.organization.findUnique({
-          where: { slug: orgSlug },
-          select: { id: true, name: true, slug: true, logoUrl: true, status: true },
-        })
-      : null;
+    const scopedOrg = orgSlug ? await getOrgBySlug(orgSlug) : null;
 
     if (orgSlug && !scopedOrg) {
       return fail("Organization not found", 404);
@@ -72,33 +107,42 @@ export const GET = createHandler(
       select: {
         id: true, organizationId: true, trackingId: true, invoiceNumber: true, destination: true,
         deliveryStatus: true, trackingStatus: true, trackingStatusHistory: true, shippingMode: true,
-        serviceMode: true, packaging: true, shipmentDate: true, deliveryTime: true, weight: true,
+        serviceMode: true, vendor: true, agency: true, packaging: true, shipmentDate: true, deliveryTime: true, weight: true,
         totalWeight: true, amount: true, totalPackages: true, packages: true,
         packageDescription: true, recipientName: true,
       },
     });
     if (!shipment) return fail("No shipment found with this booking ID", 404);
 
-    const org =
-      scopedOrg ??
-      (await prisma.organization.findUnique({
-        where: { id: shipment.organizationId },
-        select: { id: true, name: true, slug: true, logoUrl: true, status: true },
-      }));
+    const rSelect = { CompanyName: true, PersonName: true, City: true, Country: true };
+    const rName = shipment.recipientName ? String(shipment.recipientName).trim() : "";
+
+    const [org, recipient, carrierUpdate] = await Promise.all([
+      scopedOrg ? Promise.resolve(scopedOrg) : getOrgById(shipment.organizationId),
+      rName
+        ? prisma.recipients
+            .findFirst({
+              where: { organizationId: shipment.organizationId, OR: [{ CompanyName: { equals: rName } }, { PersonName: { equals: rName } }] },
+              select: rSelect,
+            })
+            .then(
+              (exact) =>
+                exact ??
+                prisma.recipients.findFirst({
+                  where: { organizationId: shipment.organizationId, OR: [{ CompanyName: { contains: rName } }, { PersonName: { contains: rName } }] },
+                  select: rSelect,
+                })
+            )
+        : Promise.resolve(null),
+      shipment.trackingId ? maybeAutoSyncShipmentOnRead(prisma, shipment) : Promise.resolve(null),
+    ]);
     if (org?.status === "suspended") {
       return fail("This organization's access is suspended. Please contact support.", 403);
     }
 
-    const rSelect = { CompanyName: true, PersonName: true, City: true, Country: true };
-    const rName = shipment.recipientName ? String(shipment.recipientName).trim() : "";
-    const recipient = rName
-      ? (await prisma.recipients.findFirst({ where: { organizationId: shipment.organizationId, CompanyName: { equals: rName } }, select: rSelect })) ||
-        (await prisma.recipients.findFirst({ where: { organizationId: shipment.organizationId, PersonName: { equals: rName } }, select: rSelect })) ||
-        (await prisma.recipients.findFirst({
-          where: { organizationId: shipment.organizationId, OR: [{ CompanyName: { contains: rName } }, { PersonName: { contains: rName } }] },
-          select: rSelect,
-        }))
-      : null;
+    const effectiveDeliveryStatus = carrierUpdate?.deliveryStatus ?? shipment.deliveryStatus;
+    const effectiveTrackingStatus = carrierUpdate?.trackingStatus ?? shipment.trackingStatus;
+    const effectiveHistory = carrierUpdate?.trackingStatusHistory ?? shipment.trackingStatusHistory ?? [];
 
     let totalPieces = 0;
     if (shipment.packages) {
@@ -120,9 +164,9 @@ export const GET = createHandler(
         success: true,
         shipment: {
           id: shipment.id, trackingId: shipment.trackingId, invoiceNumber: shipment.invoiceNumber,
-          destination: shipment.destination, deliveryStatus: shipment.deliveryStatus,
-          trackingStatus: shipment.trackingStatus,
-          trackingStatusHistory: parseHistory(shipment.trackingStatusHistory ?? []),
+          destination: shipment.destination, deliveryStatus: effectiveDeliveryStatus,
+          trackingStatus: effectiveTrackingStatus,
+          trackingStatusHistory: parseHistory(effectiveHistory),
           shippingMode: shipment.shippingMode, serviceMode: shipment.serviceMode, packaging: shipment.packaging,
           shipmentDate: shipment.shipmentDate, deliveryTime: shipment.deliveryTime,
           totalWeight: shipment.totalWeight ?? shipment.weight, amount: totalPieces, totalPackages: totalPieces,

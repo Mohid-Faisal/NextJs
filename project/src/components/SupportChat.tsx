@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { getClientSession } from "@/lib/clientSession";
+import { fetchOrgCurrentCached, getClientSession } from "@/lib/clientSession";
 
 declare global {
   interface Window {
@@ -43,10 +43,9 @@ export default function SupportChat() {
           window.$crisp.push(["set", "user:nickname", [user.name]]);
         }
 
-        // Fetch organization name
-        const orgRes = await fetch("/api/org/current");
-        const orgData = await orgRes.json();
-        if (orgRes.ok && orgData.success && orgData.organization) {
+        // Fetch organization name from shared cache
+        const orgData = await fetchOrgCurrentCached();
+        if (orgData?.success && orgData.organization) {
           const orgName = orgData.organization.name;
           window.$crisp.push([
             "set",

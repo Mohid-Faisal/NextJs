@@ -330,17 +330,51 @@ export async function findActiveVendorForSession(opts: {
   if (opts.sessionUserId) lookups.push({ userId: opts.sessionUserId });
   if (opts.sessionEmail) lookups.push({ contactEmail: opts.sessionEmail.trim() });
   if (opts.vendorCookieId) lookups.push({ id: opts.vendorCookieId });
+  if (lookups.length === 0) return null;
 
-  for (const filter of lookups) {
-    const found = await prisma.marketplaceVendor.findFirst({ where: { ...filter, isActive: true, emailVerified: true } });
-    if (found) return found;
-  }
-  return null;
+  const results = await Promise.all(
+    lookups.map((filter) =>
+      prisma.marketplaceVendor.findFirst({ where: { ...filter, isActive: true, emailVerified: true } })
+    )
+  );
+  return results.find((r) => r !== null) ?? null;
 }
 
 type RawVendorWithCount = Awaited<
   ReturnType<typeof prisma.marketplaceVendor.findMany<{ include: { _count: { select: { quotes: true } } } }>>
 >[number];
+
+type RawInquiryWithRelations = Awaited<
+  ReturnType<
+    typeof prisma.marketplaceInquiry.findMany<{
+      include: { quotes: { include: { vendor: true } }; messages: true };
+    }>
+  >
+>[number];
+
+interface MarketplaceBaseSnapshot {
+  rawInquiries: RawInquiryWithRelations[];
+  rawVendors: RawVendorWithCount[];
+  vendors: PublicVendor[];
+  vendorById: Map<number, PublicVendor>;
+  stats: MarketplaceSnapshot["stats"];
+  analytics: DashboardAnalytics;
+  plans: MarketplacePlanTier[];
+  expiresAt: number;
+}
+
+const MARKETPLACE_CACHE_TTL_MS = 30 * 1000;
+let marketplaceCacheGen = 0;
+let snapshotBaseCache: MarketplaceBaseSnapshot | null = null;
+let snapshotBaseInflight: Promise<MarketplaceBaseSnapshot> | null = null;
+const vendorListCache = new Map<string, { data: PaginatedResult<PublicVendor>; expiresAt: number }>();
+
+export function invalidateMarketplaceCache(): void {
+  marketplaceCacheGen += 1;
+  snapshotBaseCache = null;
+  snapshotBaseInflight = null;
+  vendorListCache.clear();
+}
 
 function mapVendorRow(v: RawVendorWithCount): PublicVendor {
   const operatingCountries = parseStringArray(v.operatingCountries);
@@ -367,11 +401,14 @@ const EMPTY_STATS = {
   totalFreightValueUsd: 0, avgQuotesPerRfq: 0,
 };
 
-export async function getMarketplaceSnapshot(opts?: {
-  ownedTokens?: Record<number, string>; sessionUserId?: number | null; sessionOrgId?: number | null;
-  sessionEmail?: string | null; vendorCookieId?: number | null;
-}): Promise<MarketplaceSnapshot> {
-  try {
+async function loadMarketplaceBaseSnapshot(): Promise<MarketplaceBaseSnapshot> {
+  if (snapshotBaseCache && snapshotBaseCache.expiresAt > Date.now()) {
+    return snapshotBaseCache;
+  }
+  if (snapshotBaseInflight) return snapshotBaseInflight;
+
+  const genAtStart = marketplaceCacheGen;
+  snapshotBaseInflight = (async () => {
     await ensureMarketplaceReady();
     await runMarketplaceInquiryBot().catch(() => null);
 
@@ -408,6 +445,98 @@ export async function getMarketplaceSnapshot(opts?: {
 
     const vendors = rawVendors.map(mapVendorRow);
     const vendorById = new Map(vendors.map((v) => [v.id, v]));
+
+    const countrySet = new Set(vendors.map((v) => v.country.toLowerCase()).filter(Boolean));
+    const monthBuckets = new Map<string, { rfqs: number; awarded: number; quotes: number }>();
+    const nowRef = new Date();
+    for (let offset = 11; offset >= 0; offset--) {
+      const k = new Date(nowRef.getFullYear(), nowRef.getMonth() - offset, 1).toLocaleString("en-US", { month: "short", year: "2-digit" });
+      monthBuckets.set(k, { rfqs: 0, awarded: 0, quotes: 0 });
+    }
+    const modeCounts = new Map<string, number>();
+    const countryCounts = new Map<string, number>();
+
+    for (const inq of rawInquiries) {
+      for (const c of [inq.originCountry, inq.destinationCountry]) {
+        if (c) {
+          countrySet.add(c.toLowerCase());
+          countryCounts.set(c, (countryCounts.get(c) ?? 0) + 1);
+        }
+      }
+      const bucket = monthBuckets.get(new Date(inq.createdAt).toLocaleString("en-US", { month: "short", year: "2-digit" }));
+      if (bucket) {
+        bucket.rfqs += 1;
+        if (inq.status === "AWARDED") bucket.awarded += 1;
+        bucket.quotes += inq.quotes.length;
+      }
+      modeCounts.set(inq.serviceMode, (modeCounts.get(inq.serviceMode) ?? 0) + 1);
+    }
+
+    const totalModeItems = Math.max(1, rawInquiries.length);
+    const analytics: DashboardAnalytics = {
+      monthlyTrends: Array.from(monthBuckets.entries()).map(([month, v]) => ({ month, ...v })),
+      modeDistribution: Array.from(modeCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 6)
+        .map(([mode, count]) => ({ mode, label: getServiceModeLabel(mode), count, pct: Math.round((count / totalModeItems) * 100) })),
+      countryBreakdown: Array.from(countryCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 8)
+        .map(([country, count]) => ({ country, count })),
+      topProviders: [...vendors].sort((a, b) => b.completedShipments - a.completedShipments || b.rating - a.rating).slice(0, 6)
+        .map(({ id, companyName, country, countryCode, rating, completedShipments, quoteCount, verified }) => ({
+          id, companyName, country, countryCode, rating, completedShipments, quoteCount: quoteCount ?? 0, verified,
+        })),
+      recentActivities: rawInquiries.slice(0, 6).map((i) => ({
+        id: i.id, referenceCode: i.referenceCode, route: `${i.originCity} → ${i.destinationCity}`,
+        status: i.status, serviceMode: i.serviceMode, createdAt: i.createdAt.toISOString(),
+      })),
+      latestQuotes: latestQuotesRaw.map((q) => ({
+        id: q.id, inquiryId: q.inquiry.id, referenceCode: q.inquiry.referenceCode, vendorName: q.vendor.companyName,
+        price: q.price, currency: q.currency, status: q.status, createdAt: q.createdAt.toISOString(),
+      })),
+      recentAwards: rawInquiries.filter((i) => i.status === "AWARDED").slice(0, 5).map((i) => ({
+        id: i.id, referenceCode: i.referenceCode, route: `${i.originCity} → ${i.destinationCity}`,
+        shipmentStage: i.shipmentStage ?? "AWARDED", createdAt: i.createdAt.toISOString(),
+      })),
+      pendingActions: rawInquiries.filter((i) => i.status === "QUOTED" || (i.status === "OPEN" && i.quotes.length > 0)).slice(0, 5).map((i) => ({
+        id: i.id, referenceCode: i.referenceCode, route: `${i.originCity} → ${i.destinationCity}`,
+        quoteCount: i.quotes.length, status: i.status,
+      })),
+    };
+
+    const plans: MarketplacePlanTier[] = planRows.map((p) => ({
+      ...p, tier: (p.tier as SubscriptionTier) || "FREE", features: parseStringArray(p.features),
+    }));
+
+    const base: MarketplaceBaseSnapshot = {
+      rawInquiries, rawVendors, vendors, vendorById,
+      stats: {
+        openInquiries, totalInquiries, pendingQuotations, totalVendors, verifiedVendors,
+        activeCustomers: distinctCustomers.length, countriesCovered: countrySet.size,
+        totalQuotes, activeShipments, completedShipments,
+        totalFreightValueUsd: Math.round(acceptedQuotes.reduce((s, q) => s + convertCurrency(q.price, q.currency, "USD"), 0)),
+        avgQuotesPerRfq: totalInquiries > 0 ? Number((totalQuotes / totalInquiries).toFixed(1)) : 0,
+      },
+      analytics, plans,
+      expiresAt: Date.now() + MARKETPLACE_CACHE_TTL_MS,
+    };
+    if (marketplaceCacheGen === genAtStart) {
+      snapshotBaseCache = base;
+    }
+    return base;
+  })().finally(() => {
+    if (marketplaceCacheGen === genAtStart) {
+      snapshotBaseInflight = null;
+    }
+  });
+
+  return snapshotBaseInflight;
+}
+
+export async function getMarketplaceSnapshot(opts?: {
+  ownedTokens?: Record<number, string>; sessionUserId?: number | null; sessionOrgId?: number | null;
+  sessionEmail?: string | null; vendorCookieId?: number | null;
+}): Promise<MarketplaceSnapshot> {
+  try {
+    const { rawInquiries, rawVendors, vendors, vendorById, stats, analytics, plans } = await loadMarketplaceBaseSnapshot();
+
     const normalizedEmail = opts?.sessionEmail?.trim().toLowerCase() ?? "";
     const matchedRaw =
       (opts?.sessionOrgId ? rawVendors.find((rv) => rv.organizationId === opts.sessionOrgId) : undefined) ??
@@ -478,76 +607,13 @@ export async function getMarketplaceSnapshot(opts?: {
       };
     });
 
-    const countrySet = new Set(vendors.map((v) => v.country.toLowerCase()).filter(Boolean));
-    const monthBuckets = new Map<string, { rfqs: number; awarded: number; quotes: number }>();
-    const nowRef = new Date();
-    for (let offset = 11; offset >= 0; offset--) {
-      const k = new Date(nowRef.getFullYear(), nowRef.getMonth() - offset, 1).toLocaleString("en-US", { month: "short", year: "2-digit" });
-      monthBuckets.set(k, { rfqs: 0, awarded: 0, quotes: 0 });
-    }
-    const modeCounts = new Map<string, number>();
-    const countryCounts = new Map<string, number>();
-
-    for (const inq of inquiries) {
-      for (const c of [inq.originCountry, inq.destinationCountry]) {
-        if (c) {
-          countrySet.add(c.toLowerCase());
-          countryCounts.set(c, (countryCounts.get(c) ?? 0) + 1);
-        }
-      }
-      const bucket = monthBuckets.get(new Date(inq.createdAt).toLocaleString("en-US", { month: "short", year: "2-digit" }));
-      if (bucket) {
-        bucket.rfqs += 1;
-        if (inq.status === "AWARDED") bucket.awarded += 1;
-        bucket.quotes += inq.quotes.length;
-      }
-      modeCounts.set(inq.serviceMode, (modeCounts.get(inq.serviceMode) ?? 0) + 1);
-    }
-
-    const totalModeItems = Math.max(1, inquiries.length);
-    const analytics: DashboardAnalytics = {
-      monthlyTrends: Array.from(monthBuckets.entries()).map(([month, v]) => ({ month, ...v })),
-      modeDistribution: Array.from(modeCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 6)
-        .map(([mode, count]) => ({ mode, label: getServiceModeLabel(mode), count, pct: Math.round((count / totalModeItems) * 100) })),
-      countryBreakdown: Array.from(countryCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 8)
-        .map(([country, count]) => ({ country, count })),
-      topProviders: [...vendors].sort((a, b) => b.completedShipments - a.completedShipments || b.rating - a.rating).slice(0, 6)
-        .map(({ id, companyName, country, countryCode, rating, completedShipments, quoteCount, verified }) => ({
-          id, companyName, country, countryCode, rating, completedShipments, quoteCount: quoteCount ?? 0, verified,
-        })),
-      recentActivities: inquiries.slice(0, 6).map((i) => ({
-        id: i.id, referenceCode: i.referenceCode, route: `${i.originCity} → ${i.destinationCity}`,
-        status: i.status, serviceMode: i.serviceMode, createdAt: i.createdAt,
-      })),
-      latestQuotes: latestQuotesRaw.map((q) => ({
-        id: q.id, inquiryId: q.inquiry.id, referenceCode: q.inquiry.referenceCode, vendorName: q.vendor.companyName,
-        price: q.price, currency: q.currency, status: q.status, createdAt: q.createdAt.toISOString(),
-      })),
-      recentAwards: inquiries.filter((i) => i.status === "AWARDED").slice(0, 5).map((i) => ({
-        id: i.id, referenceCode: i.referenceCode, route: `${i.originCity} → ${i.destinationCity}`,
-        shipmentStage: i.shipmentStage, createdAt: i.createdAt,
-      })),
-      pendingActions: inquiries.filter((i) => i.status === "QUOTED" || (i.status === "OPEN" && i.quotes.length > 0)).slice(0, 5).map((i) => ({
-        id: i.id, referenceCode: i.referenceCode, route: `${i.originCity} → ${i.destinationCity}`,
-        quoteCount: i.quotes.length, status: i.status,
-      })),
-    };
-
-    const plans: MarketplacePlanTier[] = planRows.map((p) => ({
-      ...p, tier: (p.tier as SubscriptionTier) || "FREE", features: parseStringArray(p.features),
-    }));
-
     return {
-      stats: {
-        openInquiries, totalInquiries, pendingQuotations, totalVendors, verifiedVendors,
-        activeCustomers: distinctCustomers.length, countriesCovered: countrySet.size,
-        totalQuotes, activeShipments, completedShipments,
-        totalFreightValueUsd: Math.round(acceptedQuotes.reduce((s, q) => s + convertCurrency(q.price, q.currency, "USD"), 0)),
-        avgQuotesPerRfq: totalInquiries > 0 ? Number((totalQuotes / totalInquiries).toFixed(1)) : 0,
-      },
-      analytics, plans,
+      stats,
+      analytics,
+      plans,
       inquiries: inquiries.filter((inq) => (inq.status !== "DRAFT" || inq.canManage) && (inq.visibility !== "PRIVATE" || inq.canManage || currentVendor?.verified)),
-      vendors, currentVendor,
+      vendors,
+      currentVendor,
     };
   } catch (err) {
     console.error("Marketplace snapshot fallback:", err);
@@ -558,29 +624,62 @@ export async function getMarketplaceSnapshot(opts?: {
 export async function queryPaginatedVendors(opts: {
   page?: number; pageSize?: number; q?: string; providerType?: string; region?: string; country?: string;
 }): Promise<PaginatedResult<PublicVendor>> {
-  await ensureMarketplaceReady();
   const pageSize = Math.min(50, Math.max(1, opts.pageSize ?? 12));
   const requestedPage = Math.max(1, opts.page ?? 1);
   const q = (opts.q ?? "").trim();
+  const providerType = opts.providerType || "ALL";
+  const region = opts.region || "ALL";
+  const country = opts.country || "ALL";
+  const cacheKey = `${requestedPage}:${pageSize}:${providerType}:${region}:${country}:${q.toLowerCase()}`;
+
+  const cached = vendorListCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+
+  const genAtStart = marketplaceCacheGen;
+  await ensureMarketplaceReady();
 
   const where = {
     isActive: true, emailVerified: true,
-    ...(opts.providerType && opts.providerType !== "ALL" ? { providerType: opts.providerType } : {}),
-    ...(opts.country && opts.country !== "ALL" ? { country: opts.country } : {}),
+    ...(providerType !== "ALL" ? { providerType } : {}),
+    ...(country !== "ALL" ? { country } : {}),
     ...(q ? { OR: [{ companyName: { contains: q } }, { city: { contains: q } }, { country: { contains: q } }, { description: { contains: q } }] } : {}),
   };
 
-  const total = await prisma.marketplaceVendor.count({ where });
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const page = Math.min(requestedPage, totalPages);
-  const rows = await prisma.marketplaceVendor.findMany({
-    where, orderBy: [{ verified: "desc" }, { rating: "desc" }, { completedShipments: "desc" }],
-    skip: (page - 1) * pageSize, take: pageSize, include: { _count: { select: { quotes: true } } },
-  });
+  let total: number;
+  let totalPages: number;
+  let page: number;
+  let rows: RawVendorWithCount[];
+
+  if (requestedPage === 1) {
+    [total, rows] = await Promise.all([
+      prisma.marketplaceVendor.count({ where }),
+      prisma.marketplaceVendor.findMany({
+        where, orderBy: [{ verified: "desc" }, { rating: "desc" }, { completedShipments: "desc" }],
+        skip: 0, take: pageSize, include: { _count: { select: { quotes: true } } },
+      }),
+    ]);
+    totalPages = Math.max(1, Math.ceil(total / pageSize));
+    page = 1;
+  } else {
+    total = await prisma.marketplaceVendor.count({ where });
+    totalPages = Math.max(1, Math.ceil(total / pageSize));
+    page = Math.min(requestedPage, totalPages);
+    rows = await prisma.marketplaceVendor.findMany({
+      where, orderBy: [{ verified: "desc" }, { rating: "desc" }, { completedShipments: "desc" }],
+      skip: (page - 1) * pageSize, take: pageSize, include: { _count: { select: { quotes: true } } },
+    });
+  }
 
   let items = rows.map(mapVendorRow);
-  if (opts.region && opts.region !== "ALL") {
-    items = items.filter((v) => v.regionsServed.includes(opts.region!) || v.regionsServed.includes("Global"));
+  if (region !== "ALL") {
+    items = items.filter((v) => v.regionsServed.includes(region) || v.regionsServed.includes("Global"));
   }
-  return { items, total, page, pageSize, totalPages };
+  const result: PaginatedResult<PublicVendor> = { items, total, page, pageSize, totalPages };
+  if (marketplaceCacheGen === genAtStart) {
+    if (vendorListCache.size > 200) vendorListCache.clear();
+    vendorListCache.set(cacheKey, { data: result, expiresAt: Date.now() + MARKETPLACE_CACHE_TTL_MS });
+  }
+  return result;
 }
