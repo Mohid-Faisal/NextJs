@@ -46,30 +46,77 @@ export const POST = createHandler(
 export const GET = createHandler(async ({ session, searchParams }) => {
   const vendor = searchParams.get("vendor");
   const service = searchParams.get("service");
+  const docType = (searchParams.get("docType") || "").trim();
+  const zoneFilter = (searchParams.get("zone") || "").trim();
   const search = searchParams.get("search")?.trim() || "";
-  const { page, take: limit, skip } = parseListPaging(searchParams, 10);
+  const isMatrix = searchParams.get("matrix") === "true";
+  const { page, take: limit, skip } = parseListPaging(searchParams, 25);
 
   if (!service) return ok({ success: false, message: "Service is required", data: [], total: 0 });
+
+  const numericFloat = search && /^\d+(\.\d+)?$/.test(search) ? parseFloat(search) : null;
+  const numericInt = search && /^\d+$/.test(search) ? parseInt(search, 10) : null;
+
+  const searchOr: Array<Record<string, unknown>> = search
+    ? [
+        { zone: { equals: search } },
+        { zone: { contains: search } },
+        { docType: { contains: search } },
+        { vendor: { contains: search } },
+        ...(numericFloat !== null ? [{ weight: { equals: numericFloat } }] : []),
+        ...(numericInt !== null ? [{ price: { equals: numericInt } }] : []),
+      ]
+    : [];
 
   const where = orgWhere(session, {
     service,
     ...(vendor ? { vendor } : {}),
-    ...(search
-      ? {
-          OR: [
-            { zone: { equals: search } },
-            { zone: { contains: search } },
-            { weight: { equals: parseFloat(search) || 0 } },
-            { price: { equals: parseInt(search, 10) || 0 } },
-            { docType: { contains: search } },
-            { vendor: { contains: search } },
-          ],
-        }
-      : {}),
+    ...(docType && docType !== "all" ? { docType } : {}),
+    ...(zoneFilter && zoneFilter !== "all" ? { zone: zoneFilter } : {}),
+    ...(searchOr.length > 0 ? { OR: searchOr } : {}),
   });
 
+  const allowedSort = new Set(["vendor", "zone", "weight", "price", "docType"]);
+  const requestedSort = searchParams.get("sortField") || "";
+  const sortOrder = searchParams.get("sortOrder") === "desc" ? "desc" : "asc";
+  const orderBy = allowedSort.has(requestedSort)
+    ? [{ [requestedSort]: sortOrder }, { weight: "asc" as const }, { zone: "asc" as const }]
+    : [{ vendor: "asc" as const }, { weight: "asc" as const }, { zone: "asc" as const }];
+
+  const baseFilter = orgWhere(session, {
+    service,
+    ...(vendor ? { vendor } : {}),
+  });
+
+  const [distinctDocTypes, distinctZones] = await Promise.all([
+    prisma.rate.findMany({ where: baseFilter, select: { docType: true }, distinct: ["docType"] }),
+    prisma.rate.findMany({ where: baseFilter, select: { zone: true }, distinct: ["zone"] }),
+  ]);
+
+  const meta = {
+    docTypes: distinctDocTypes.map((d) => d.docType).filter(Boolean),
+    zones: distinctZones.map((z) => z.zone).filter(Boolean),
+  };
+
+  if (isMatrix) {
+    const rates = await prisma.rate.findMany({
+      where,
+      orderBy: [{ docType: "asc" }, { weight: "asc" }, { zone: "asc" }],
+      take: 5000,
+    });
+    return ok({
+      success: rates.length > 0,
+      data: rates,
+      total: rates.length,
+      page: 1,
+      limit: rates.length,
+      totalPages: 1,
+      ...meta,
+    });
+  }
+
   const [rates, total] = await Promise.all([
-    prisma.rate.findMany({ skip, take: limit, where, orderBy: [{ vendor: "asc" }, { weight: "asc" }, { zone: "asc" }] }),
+    prisma.rate.findMany({ skip, take: limit, where, orderBy }),
     prisma.rate.count({ where }),
   ]);
 
@@ -79,10 +126,22 @@ export const GET = createHandler(async ({ session, searchParams }) => {
       message: vendor ? `No rates found for vendor: ${vendor} and service: ${service}` : `No rates found for service: ${service}`,
       data: [],
       total: 0,
+      page,
+      limit,
+      totalPages: 0,
+      ...meta,
     });
   }
 
-  return ok({ success: true, data: rates, total, page, limit, totalPages: Math.ceil(total / limit) });
+  return ok({
+    success: true,
+    data: rates,
+    total,
+    page,
+    limit,
+    totalPages: Math.max(1, Math.ceil(total / limit)),
+    ...meta,
+  });
 });
 
 export const DELETE = createHandler({ errorMessage: "Failed to delete rates" }, async ({ req, session }) => {

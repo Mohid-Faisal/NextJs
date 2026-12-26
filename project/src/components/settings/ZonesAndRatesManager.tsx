@@ -1,41 +1,133 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import {
-  ArrowLeft, CheckCircle2, DollarSign, Download, FileSpreadsheet,
-  Globe, Layers, Paperclip, PlusCircle, Search, Trash2,
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  ArrowUpDown,
+  BarChart3,
+  CheckCircle2,
+  Clock,
+  DollarSign,
+  Download,
+  Edit,
+  FileSpreadsheet,
+  Globe,
+  Grid3X3,
+  Layers,
+  PlusCircle,
+  RefreshCw,
+  Search,
+  Table2,
+  Trash2,
+  Upload,
 } from "lucide-react";
 import { toast } from "sonner";
-import { TablePagination } from "@/components/TablePagination";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TablePagination, type TablePageSize } from "@/components/TablePagination";
 import { usePermissions } from "@/components/PermissionContext";
+import { useDebouncedValue } from "@/lib/DebounceSearch";
+import {
+  buildRateMatrix,
+  computeCoveragePct,
+  formatExactCurrency,
+  formatExactNumber,
+  naturalZoneCompare,
+} from "@/lib/rates/zonesAndRatesUtils";
+import {
+  DocTypeDonutChart,
+  VendorRateDepthChart,
+  ZoneCoverageChart,
+} from "./ZonesAndRatesCharts";
+import type {
+  RateRow,
+  ZoneLookupPayload,
+  ZoneRow,
+  ZonesAndRatesStatsPayload,
+} from "./zonesAndRatesTypes";
 
-type ZoneRow = { code?: string; country?: string; zone?: string; phoneCode?: string; uploadedAt?: string; filename?: string };
-type RateRow = { zone?: string; weight?: number | string; price?: number | string; service?: string; docType?: string };
-type UploadedRateFile = { fileName: string; vendor: string; service: string };
+type TabId = "overview" | "zones" | "rates" | "lookup";
 type NamedOption = { id: string; name: string };
 type VendorServiceRow = { vendor?: string; service?: string };
 
-const byName = (a: NamedOption, b: NamedOption) => (a.name || "").localeCompare(b.name || "", undefined, { sensitivity: "base" });
+const byName = (a: NamedOption, b: NamedOption) =>
+  (a.name || "").localeCompare(b.name || "", undefined, { sensitivity: "base" });
 
-const ZONE_COLS: Array<{ key: keyof ZoneRow; label: string }> = [
-  { key: "code", label: "Code" }, { key: "country", label: "Country" },
-  { key: "zone", label: "Zone" }, { key: "phoneCode", label: "Phone Code" },
+const fmtDateTime = (iso: string | null | undefined) => {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
+};
+
+const ZONE_BADGE_COLORS = [
+  "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-900",
+  "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900",
+  "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-900",
+  "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900",
+  "bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-900",
+  "bg-cyan-50 text-cyan-700 border-cyan-200 dark:bg-cyan-950/40 dark:text-cyan-300 dark:border-cyan-900",
+  "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900",
 ];
 
-function UploadExcelBtn({ onChange }: { onChange: (e: React.ChangeEvent<HTMLInputElement>) => void }) {
-  return (
-    <label className="cursor-pointer inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white px-3.5 h-9 rounded-lg text-xs font-semibold shadow-xs transition-colors">
-      <Paperclip className="w-3.5 h-3.5" /><span>Upload Excel</span>
-      <input type="file" accept=".xlsx,.xls" onChange={onChange} hidden />
-    </label>
+function zoneBadgeClass(zone: string): string {
+  let hash = 0;
+  for (let i = 0; i < zone.length; i++) hash = (hash * 31 + zone.charCodeAt(i)) >>> 0;
+  return ZONE_BADGE_COLORS[hash % ZONE_BADGE_COLORS.length];
+}
+
+function SortIcon({
+  field,
+  activeField,
+  order,
+}: {
+  field: string;
+  activeField: string;
+  order: "asc" | "desc";
+}) {
+  if (field !== activeField) return <ArrowUpDown className="w-3 h-3 opacity-40" />;
+  return order === "asc" ? (
+    <ArrowUp className="w-3 h-3 text-[#0057FF]" />
+  ) : (
+    <ArrowDown className="w-3 h-3 text-[#0057FF]" />
   );
 }
+
+type DeleteTarget =
+  | { kind: "zoneEntry"; row: ZoneRow }
+  | { kind: "zoneService"; service: string; displayName: string }
+  | { kind: "rateEntry"; row: RateRow }
+  | { kind: "rateList"; vendor: string; service: string }
+  | null;
 
 export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "zones" | "rates" }) {
   const router = useRouter();
@@ -44,490 +136,1659 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
   const canManageZones = hasPermission("manage_statuses");
   const canManageRates = hasPermission("manage_billing");
 
-  const initialTab = useMemo<"zones" | "rates">(() => {
+  const initialTab = useMemo<TabId>(() => {
     const param = searchParams.get("tab");
+    if (param === "overview") return "overview";
+    if (param === "lookup") return "lookup";
     if (param === "rates" && canManageRates) return "rates";
     if (param === "zones" && canManageZones) return "zones";
     if (defaultTab === "rates" && canManageRates) return "rates";
-    return canManageZones ? "zones" : "rates";
+    if (canManageZones) return "zones";
+    if (canManageRates) return "rates";
+    return "overview";
   }, [searchParams, defaultTab, canManageZones, canManageRates]);
 
-  const [activeTab, setActiveTab] = useState<"zones" | "rates">(initialTab);
-  useEffect(() => { setActiveTab(initialTab); }, [initialTab]);
+  const [activeTab, setActiveTab] = useState<TabId>(initialTab);
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
 
-  // Zones state
-  const [zoneServiceId, setZoneServiceId] = useState("");
-  const [zoneServiceName, setZoneServiceName] = useState("");
-  const [zones, setZones] = useState<ZoneRow[] | null>(null);
-  const [zoneSearch, setZoneSearch] = useState("");
-  const [zoneServiceFilter, setZoneServiceFilter] = useState<"all" | "uploaded" | "pending">("all");
-  const [zoneServiceSearch, setZoneServiceSearch] = useState("");
-  const [zoneFormattedTime, setZoneFormattedTime] = useState("");
-  const [zoneSort, setZoneSort] = useState<{ key: keyof ZoneRow; direction: "asc" | "desc" } | null>(null);
+  // Global stats & catalogs
+  const [statsData, setStatsData] = useState<ZonesAndRatesStatsPayload | null>(null);
+  const [statsLoading, setStatsLoading] = useState(true);
   const [serviceModes, setServiceModes] = useState<NamedOption[]>([]);
-  const [availableZones, setAvailableZones] = useState<Record<string, { filename: string; uploadedAt: string }>>({});
-  const [zonesLoading, setZonesLoading] = useState(false);
-  const [zonePage, setZonePage] = useState(1);
-  const [zonePageSize, setZonePageSize] = useState(25);
-
-  // Rates state
-  const [rateVendorId, setRateVendorId] = useState("");
-  const [rateVendorName, setRateVendorName] = useState("");
-  const [rateServiceId, setRateServiceId] = useState("");
-  const [rateServiceName, setRateServiceName] = useState("");
-  const [rates, setRates] = useState<RateRow[] | null>(null);
-  const [rateSearch, setRateSearch] = useState("");
-  const [rateListSearch, setRateListSearch] = useState("");
   const [vendors, setVendors] = useState<NamedOption[]>([]);
   const [allVendorServices, setAllVendorServices] = useState<VendorServiceRow[]>([]);
-  const [rateServices, setRateServices] = useState<NamedOption[]>([]);
-  const [uploadedRateFiles, setUploadedRateFiles] = useState<Record<string, UploadedRateFile>>({});
-  const [ratePage, setRatePage] = useState(1);
-  const [rateTotalPages, setRateTotalPages] = useState(0);
+
+  // Zones tab state
+  const [zoneService, setZoneService] = useState("");
+  const [zoneServiceDisplay, setZoneServiceDisplay] = useState("");
+  const [zoneServiceFilter, setZoneServiceFilter] = useState<"all" | "uploaded" | "pending">("all");
+  const [zoneServiceSearch, setZoneServiceSearch] = useState("");
+  const [zoneRows, setZoneRows] = useState<ZoneRow[]>([]);
+  const [zoneTotal, setZoneTotal] = useState(0);
+  const [zoneTotalPages, setZoneTotalPages] = useState(1);
+  const [zonePage, setZonePage] = useState(1);
+  const [zonePageSize, setZonePageSize] = useState<TablePageSize>(25);
+  const [zoneSortField, setZoneSortField] = useState<"code" | "country" | "zone" | "phoneCode">("country");
+  const [zoneSortOrder, setZoneSortOrder] = useState<"asc" | "desc">("asc");
+  const [zoneFilterBucket, setZoneFilterBucket] = useState("all");
+  const [zoneBuckets, setZoneBuckets] = useState<string[]>([]);
+  const [zoneSearch, setZoneSearch] = useState("");
+  const debouncedZoneSearch = useDebouncedValue(zoneSearch, 280);
+  const [zoneMeta, setZoneMeta] = useState<{ filename: string | null; uploadedAt: string | null }>({
+    filename: null,
+    uploadedAt: null,
+  });
+  const [zonesLoading, setZonesLoading] = useState(false);
+
+  // Rates tab state
+  const [rateVendor, setRateVendor] = useState("");
+  const [rateService, setRateService] = useState("");
+  const [rateDocType, setRateDocType] = useState("all");
+  const [rateZoneFilter, setRateZoneFilter] = useState("all");
+  const [rateDocTypes, setRateDocTypes] = useState<string[]>([]);
+  const [rateZoneBuckets, setRateZoneBuckets] = useState<string[]>([]);
+  const [rateSearch, setRateSearch] = useState("");
+  const debouncedRateSearch = useDebouncedValue(rateSearch, 280);
+  const [rateViewMode, setRateViewMode] = useState<"table" | "matrix">("table");
+  const [rateRows, setRateRows] = useState<RateRow[]>([]);
   const [rateTotal, setRateTotal] = useState(0);
+  const [rateTotalPages, setRateTotalPages] = useState(1);
+  const [ratePage, setRatePage] = useState(1);
+  const [ratePageSize, setRatePageSize] = useState<TablePageSize>(25);
+  const [rateSortField, setRateSortField] = useState<"vendor" | "zone" | "weight" | "price" | "docType">("weight");
+  const [rateSortOrder, setRateSortOrder] = useState<"asc" | "desc">("asc");
+  const [rateListSearch, setRateListSearch] = useState("");
   const [ratesLoading, setRatesLoading] = useState(false);
 
-  const uniqueServices = (rows: VendorServiceRow[]) => {
-    const map = new Map<string, NamedOption>();
-    for (const item of rows) if (item?.service && !map.has(item.service)) map.set(item.service, { id: item.service, name: item.service });
-    return Array.from(map.values()).sort(byName);
-  };
+  // Lookup tab state
+  const [lookupQuery, setLookupQuery] = useState("");
+  const [lookupService, setLookupService] = useState("all");
+  const [lookupVendor, setLookupVendor] = useState("all");
+  const [lookupDocType, setLookupDocType] = useState("Non Document");
+  const [lookupWeight, setLookupWeight] = useState("1");
+  const [lookupResult, setLookupResult] = useState<ZoneLookupPayload | null>(null);
+  const [lookupLoading, setLookupLoading] = useState(false);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const [sRes, zRes, vRes, vsRes, fnRes] = await Promise.all([
-          fetch("/api/settings/serviceMode"), fetch("/api/zones/available"),
-          fetch("/api/rate-vendor"), fetch("/api/settings/vendorService"), fetch("/api/filenames"),
-        ]);
-        const sData = await sRes.json().catch(() => []);
-        if (Array.isArray(sData)) setServiceModes([...sData].sort(byName));
+  // Modals
+  const [zoneDialogOpen, setZoneDialogOpen] = useState(false);
+  const [editingZone, setEditingZone] = useState<ZoneRow | null>(null);
+  const [zoneForm, setZoneForm] = useState({
+    service: "",
+    code: "",
+    country: "",
+    zone: "",
+    phoneCode: "",
+  });
+  const [zoneSaving, setZoneSaving] = useState(false);
 
-        const zData = await zRes.json().catch(() => null);
-        if (zData?.success && Array.isArray(zData.data)) {
-          const map: Record<string, { filename: string; uploadedAt: string }> = {};
-          for (const z of zData.data) if (z?.service) map[String(z.service).toLowerCase()] = { filename: z.filename, uploadedAt: z.uploadedAt };
-          setAvailableZones(map);
-        }
+  const [rateDialogOpen, setRateDialogOpen] = useState(false);
+  const [editingRate, setEditingRate] = useState<RateRow | null>(null);
+  const [rateForm, setRateForm] = useState({
+    vendor: "",
+    service: "",
+    docType: "Non Document",
+    zone: "",
+    weight: "",
+    price: "",
+  });
+  const [rateSaving, setRateSaving] = useState(false);
 
-        const vData = await vRes.json().catch(() => []);
-        if (Array.isArray(vData)) {
-          setVendors(vData.map((v: { id: number | string; CompanyName: string }) => ({ id: String(v.id), name: v.CompanyName })).sort(byName));
-        }
+  const [uploadDialog, setUploadDialog] = useState<"zones" | "rates" | null>(null);
+  const [uploadService, setUploadService] = useState("");
+  const [uploadVendor, setUploadVendor] = useState("");
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-        const vsData = await vsRes.json().catch(() => []);
-        if (Array.isArray(vsData)) { setAllVendorServices(vsData); setRateServices(uniqueServices(vsData)); }
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>(null);
+  const [deleting, setDeleting] = useState(false);
 
-        const fnData = await fnRes.json().catch(() => null);
-        if (fnData?.success && Array.isArray(fnData.data)) {
-          const filesMap: Record<string, UploadedRateFile> = {};
-          for (const f of fnData.data) filesMap[`${f.vendor}-${f.service}`] = { fileName: f.filename, vendor: f.vendor, service: f.service };
-          setUploadedRateFiles(filesMap);
-        }
-      } catch (err) { console.error("Failed to load zones & rate lists data", err); }
-    })();
+  // Load stats & reference catalogs
+  const loadStats = useCallback(async () => {
+    setStatsLoading(true);
+    try {
+      const res = await fetch("/api/zones/stats", { cache: "no-store" });
+      const data = (await res.json()) as ZonesAndRatesStatsPayload;
+      if (data?.success) setStatsData(data);
+    } catch {
+      toast.error("Failed to load zones & rates overview");
+    } finally {
+      setStatsLoading(false);
+    }
   }, []);
 
-  const fetchZones = async (serviceName: string) => {
-    setZonesLoading(true);
+  const loadCatalogs = useCallback(async () => {
     try {
-      const res = await fetch(`/api/zones?service=${encodeURIComponent(serviceName)}`);
-      const result = await res.json();
-      if (result.success && Array.isArray(result.data) && result.data.length > 0) {
-        const rawTime = String(result.data[0].uploadedAt || "").replace(/Z$/, "");
-        setZones(result.data);
-        setZoneFormattedTime(rawTime ? new Date(rawTime).toLocaleString("en-PK", { timeZone: "Asia/Karachi", hour12: true, day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
-      } else { setZones([]); setZoneFormattedTime(""); }
-    } catch { setZones([]); setZoneFormattedTime(""); }
-    finally { setZonesLoading(false); }
-  };
-
-  useEffect(() => { if (zoneServiceName) { setZonePage(1); void fetchZones(zoneServiceName); } }, [zoneServiceName]);
-
-  const handleZoneUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file || !zoneServiceName) { toast.error("Please select a service and upload an Excel file."); return; }
-    const fd = new FormData();
-    fd.append("file", file);
-    fd.append("service", zoneServiceName);
-    const result = await (await fetch("/api/zones", { method: "POST", body: fd })).json();
-    if (result.success) {
-      toast.success(`Zone list uploaded for ${zoneServiceName}!`);
-      void fetchZones(zoneServiceName);
-      setAvailableZones((p) => ({ ...p, [zoneServiceName.toLowerCase()]: { filename: result.filename || file.name, uploadedAt: new Date().toISOString() } }));
-    } else toast.error(result.message || "Zone upload failed");
-  };
-
-  const handleDeleteZones = async () => {
-    if (!zoneServiceName) { toast.error("Please select a service first"); return; }
-    if (!window.confirm(`Delete all zone data for "${zoneServiceName}"? This action cannot be undone.`)) return;
-    try {
-      const result = await (await fetch(`/api/zones?service=${encodeURIComponent(zoneServiceName)}`, { method: "DELETE" })).json();
-      if (result.success) {
-        toast.success(`Deleted all zones for "${zoneServiceName}"`);
-        setZones([]); setZoneFormattedTime(""); setZoneSearch("");
-        setAvailableZones((p) => { const next = { ...p }; delete next[zoneServiceName.toLowerCase()]; return next; });
-      } else toast.error(result.message || "Failed to delete zones");
-    } catch { toast.error("Failed to delete zones"); }
-  };
-
-  const handleDownloadZoneFile = async (filename: string) => {
-    if (!filename || filename === "Unknown") { toast.error("No file available for download"); return; }
-    try {
-      const res = await fetch(`/api/download-file?filename=${encodeURIComponent(filename)}&service=${encodeURIComponent(zoneServiceName)}`);
-      if (!res.ok) throw new Error("Download failed");
-      const url = window.URL.createObjectURL(await res.blob());
-      const a = Object.assign(document.createElement("a"), { href: url, download: filename });
-      document.body.appendChild(a); a.click(); window.URL.revokeObjectURL(url); document.body.removeChild(a);
-      toast.success("File downloaded");
-    } catch { toast.error("Failed to download file"); }
-  };
-
-  const filteredZones = useMemo(() => {
-    const base = zones || [];
-    const term = zoneSearch.trim().toLowerCase();
-    const matched = term ? base.filter((z) => [z.zone, z.country, z.code, z.phoneCode].some((v) => v?.toLowerCase().includes(term))) : base;
-    if (!zoneSort) return matched;
-    return [...matched].sort((a, b) => {
-      const diff = String(a[zoneSort.key] ?? "").localeCompare(String(b[zoneSort.key] ?? ""));
-      return zoneSort.direction === "asc" ? diff : -diff;
-    });
-  }, [zones, zoneSearch, zoneSort]);
-
-  useEffect(() => { setZonePage(1); }, [zoneSearch, zoneSort]);
-  const zoneTotalPages = Math.max(1, Math.ceil(filteredZones.length / zonePageSize));
-  const safeZonePage = Math.min(zonePage, zoneTotalPages);
-  const paginatedZones = filteredZones.slice((safeZonePage - 1) * zonePageSize, safeZonePage * zonePageSize);
-
-  const filteredServiceCards = useMemo(() => {
-    const q = zoneServiceSearch.trim().toLowerCase();
-    return serviceModes.filter((s) => {
-      const has = Boolean(availableZones[s.name.toLowerCase()]);
-      return (zoneServiceFilter !== "uploaded" || has) && (zoneServiceFilter !== "pending" || !has) && (!q || s.name.toLowerCase().includes(q));
-    });
-  }, [serviceModes, availableZones, zoneServiceFilter, zoneServiceSearch]);
-
-  const uploadedZoneCount = useMemo(() => serviceModes.filter((s) => Boolean(availableZones[s.name.toLowerCase()])).length, [serviceModes, availableZones]);
-
-  const filterRateServicesByVendor = (vendorName: string) =>
-    setRateServices(uniqueServices(vendorName ? allVendorServices.filter((i) => i.vendor === vendorName) : allVendorServices));
-
-  const fetchRates = async (vendorName: string, serviceName: string, page = 1, searchTerm = "") => {
-    setRatesLoading(true);
-    try {
-      const params = new URLSearchParams({ service: serviceName, page: String(page), limit: "10", ...(searchTerm ? { search: searchTerm } : {}), ...(vendorName ? { vendor: vendorName } : {}) });
-      const result = await (await fetch(`/api/rates?${params}`)).json();
-      if (result.success) { setRates(result.data); setRateTotal(result.total); setRateTotalPages(result.totalPages); setRatePage(result.page); }
-      else { setRates([]); setRateTotal(0); setRateTotalPages(0); }
-    } catch { setRates([]); setRateTotal(0); setRateTotalPages(0); }
-    finally { setRatesLoading(false); }
-  };
+      const [sRes, vRes, vsRes] = await Promise.all([
+        fetch("/api/settings/serviceMode", { cache: "no-store" }),
+        fetch("/api/rate-vendor", { cache: "no-store" }),
+        fetch("/api/settings/vendorService", { cache: "no-store" }),
+      ]);
+      const [sData, vData, vsData] = await Promise.all([
+        sRes.json().catch(() => []),
+        vRes.json().catch(() => []),
+        vsRes.json().catch(() => []),
+      ]);
+      if (Array.isArray(sData)) {
+        setServiceModes(
+          sData
+            .map((s: { id: string | number; name: string }) => ({ id: String(s.id), name: s.name }))
+            .sort(byName)
+        );
+      }
+      if (Array.isArray(vData)) {
+        setVendors(
+          vData
+            .map((v: { id: string | number; CompanyName: string }) => ({
+              id: String(v.id),
+              name: v.CompanyName,
+            }))
+            .sort(byName)
+        );
+      }
+      if (Array.isArray(vsData)) setAllVendorServices(vsData);
+    } catch {
+      toast.error("Failed to load service & vendor catalogs");
+    }
+  }, []);
 
   useEffect(() => {
-    if (rateServiceName) void fetchRates(rateVendorName, rateServiceName, 1, rateSearch);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rateVendorName, rateServiceName]);
+    void Promise.all([loadStats(), loadCatalogs()]);
+  }, [loadStats, loadCatalogs]);
 
-  const handleRateUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file || !rateServiceName) { toast.error("Please select a service and upload a file."); return; }
-    if (!rateVendorName) { toast.error("Please select a vendor to upload rates for."); return; }
-    const fd = new FormData();
-    fd.append("file", file); fd.append("vendor", rateVendorName); fd.append("service", rateServiceName);
-    const result = await (await fetch("/api/rates", { method: "POST", body: fd })).json();
-    if (result.success) {
-      toast.success(`Rate list uploaded for ${rateVendorName} - ${rateServiceName}!`);
-      setUploadedRateFiles((p) => ({ ...p, [`${rateVendorName}-${rateServiceName}`]: { fileName: file.name, vendor: rateVendorName, service: rateServiceName } }));
-      void fetchRates(rateVendorName, rateServiceName, 1, rateSearch);
-    } else toast.error(result.message || "Rate upload failed");
-  };
-
-  const handleDeleteRates = async () => {
-    if (!rateServiceName || !rateVendorName) { toast.error("Please select both a vendor and a service."); return; }
-    if (!window.confirm(`Delete all rates for ${rateVendorName} - ${rateServiceName}? This action cannot be undone.`)) return;
+  // Fetch paginated zones
+  const fetchZones = useCallback(async () => {
+    if (!zoneService) {
+      setZoneRows([]);
+      setZoneTotal(0);
+      setZoneTotalPages(1);
+      setZoneBuckets([]);
+      setZoneMeta({ filename: null, uploadedAt: null });
+      return;
+    }
+    setZonesLoading(true);
     try {
-      const res = await fetch("/api/rates", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ vendor: rateVendorName, service: rateServiceName }) });
-      const result = await res.json();
-      if (result.success) {
-        toast.success(`Deleted rates for ${rateVendorName} - ${rateServiceName}`);
-        setRates([]); setRateTotal(0); setRateTotalPages(0); setRatePage(1);
-        setUploadedRateFiles((p) => { const next = { ...p }; delete next[`${rateVendorName}-${rateServiceName}`]; return next; });
-      } else toast.error(result.message || "Failed to delete rates");
-    } catch { toast.error("Failed to delete rates"); }
-  };
+      const limit = zonePageSize === "all" ? "200" : String(zonePageSize);
+      const params = new URLSearchParams({
+        service: zoneService,
+        paginated: "true",
+        page: String(zonePage),
+        limit,
+        sortField: zoneSortField,
+        sortOrder: zoneSortOrder,
+        ...(zoneFilterBucket !== "all" ? { zone: zoneFilterBucket } : {}),
+        ...(debouncedZoneSearch.trim() ? { search: debouncedZoneSearch.trim() } : {}),
+      });
+      const res = await fetch(`/api/zones?${params}`, { cache: "no-store" });
+      const data = await res.json();
+      if (data.success) {
+        setZoneRows(Array.isArray(data.data) ? data.data : []);
+        setZoneTotal(Number(data.total) || 0);
+        setZoneTotalPages(Math.max(1, Number(data.totalPages) || 1));
+        setZoneBuckets(
+          Array.isArray(data.availableZones)
+            ? [...data.availableZones].sort(naturalZoneCompare)
+            : []
+        );
+        setZoneMeta({
+          filename: data.filename ?? null,
+          uploadedAt: data.uploadedAt ?? null,
+        });
+      } else {
+        setZoneRows([]);
+        setZoneTotal(0);
+        setZoneTotalPages(1);
+      }
+    } catch {
+      toast.error("Failed to load zone mappings");
+    } finally {
+      setZonesLoading(false);
+    }
+  }, [
+    zoneService,
+    zonePage,
+    zonePageSize,
+    zoneSortField,
+    zoneSortOrder,
+    zoneFilterBucket,
+    debouncedZoneSearch,
+  ]);
+
+  useEffect(() => {
+    if (activeTab === "zones" && zoneService) {
+      void fetchZones();
+    }
+  }, [activeTab, zoneService, fetchZones]);
+
+  // Fetch paginated or matrix rates
+  const fetchRates = useCallback(async () => {
+    if (!rateService) {
+      setRateRows([]);
+      setRateTotal(0);
+      setRateTotalPages(1);
+      setRateDocTypes([]);
+      setRateZoneBuckets([]);
+      return;
+    }
+    setRatesLoading(true);
+    try {
+      const limit = ratePageSize === "all" ? "200" : String(ratePageSize);
+      const params = new URLSearchParams({
+        service: rateService,
+        ...(rateVendor && rateVendor !== "all" ? { vendor: rateVendor } : {}),
+        ...(rateDocType !== "all" ? { docType: rateDocType } : {}),
+        ...(rateZoneFilter !== "all" ? { zone: rateZoneFilter } : {}),
+        ...(debouncedRateSearch.trim() ? { search: debouncedRateSearch.trim() } : {}),
+        ...(rateViewMode === "matrix"
+          ? { matrix: "true" }
+          : {
+              page: String(ratePage),
+              limit,
+              sortField: rateSortField,
+              sortOrder: rateSortOrder,
+            }),
+      });
+      const res = await fetch(`/api/rates?${params}`, { cache: "no-store" });
+      const data = await res.json();
+      setRateRows(Array.isArray(data.data) ? data.data : []);
+      setRateTotal(Number(data.total) || 0);
+      setRateTotalPages(Math.max(1, Number(data.totalPages) || 1));
+      setRateDocTypes(
+        Array.isArray(data.docTypes)
+          ? [...data.docTypes].sort((a, b) => a.localeCompare(b))
+          : []
+      );
+      setRateZoneBuckets(
+        Array.isArray(data.zones) ? [...data.zones].sort(naturalZoneCompare) : []
+      );
+    } catch {
+      toast.error("Failed to load rate entries");
+    } finally {
+      setRatesLoading(false);
+    }
+  }, [
+    rateService,
+    rateVendor,
+    rateDocType,
+    rateZoneFilter,
+    debouncedRateSearch,
+    rateViewMode,
+    ratePage,
+    ratePageSize,
+    rateSortField,
+    rateSortOrder,
+  ]);
+
+  useEffect(() => {
+    if (activeTab === "rates" && rateService) {
+      void fetchRates();
+    }
+  }, [activeTab, rateService, fetchRates]);
+
+  // Derived data
+  const s = statsData?.stats;
+  const coveragePct = computeCoveragePct(
+    s?.configuredZoneServices ?? 0,
+    s?.totalZoneServices ?? 0
+  );
+
+  const filteredZoneServiceCards = useMemo(() => {
+    const q = zoneServiceSearch.trim().toLowerCase();
+    return (statsData?.zoneServices ?? []).filter((svc) => {
+      if (zoneServiceFilter === "uploaded" && !svc.uploaded) return false;
+      if (zoneServiceFilter === "pending" && svc.uploaded) return false;
+      if (q && !svc.displayName.toLowerCase().includes(q) && !svc.service.includes(q)) return false;
+      return true;
+    });
+  }, [statsData?.zoneServices, zoneServiceFilter, zoneServiceSearch]);
+
+  const availableRateServicesForVendor = useMemo(() => {
+    const map = new Map<string, NamedOption>();
+    const source =
+      rateVendor && rateVendor !== "all"
+        ? allVendorServices.filter((vs) => vs.vendor === rateVendor)
+        : allVendorServices;
+    for (const item of source) {
+      if (item.service && !map.has(item.service)) {
+        map.set(item.service, { id: item.service, name: item.service });
+      }
+    }
+    // Include any services already present in uploaded rate lists
+    for (const rl of statsData?.rateLists ?? []) {
+      if ((!rateVendor || rateVendor === "all" || rl.vendor === rateVendor) && !map.has(rl.service)) {
+        map.set(rl.service, { id: rl.service, name: rl.service });
+      }
+    }
+    return Array.from(map.values()).sort(byName);
+  }, [allVendorServices, rateVendor, statsData?.rateLists]);
 
   const groupedRateLists = useMemo(() => {
     const q = rateListSearch.trim().toLowerCase();
-    const byVendor: Record<string, Array<{ fileKey: string; fileInfo: UploadedRateFile }>> = {};
-    for (const [fileKey, fileInfo] of Object.entries(uploadedRateFiles)) {
-      if (q && ![fileInfo.vendor, fileInfo.service, fileInfo.fileName].some((s) => s.toLowerCase().includes(q))) continue;
-      (byVendor[fileInfo.vendor] ??= []).push({ fileKey, fileInfo });
+    const map = new Map<string, NonNullable<ZonesAndRatesStatsPayload["rateLists"]>>();
+    for (const rl of statsData?.rateLists ?? []) {
+      if (
+        q &&
+        ![rl.vendor, rl.service, rl.filename ?? ""].some((x) => x.toLowerCase().includes(q))
+      ) {
+        continue;
+      }
+      const list = map.get(rl.vendor) ?? [];
+      list.push(rl);
+      map.set(rl.vendor, list);
     }
-    return Object.keys(byVendor).sort((a, b) => a.localeCompare(b)).map((vendor) => ({
-      vendor, items: byVendor[vendor].sort((a, b) => (a.fileInfo.service || "").localeCompare(b.fileInfo.service || "", undefined, { sensitivity: "base" })),
-    }));
-  }, [uploadedRateFiles, rateListSearch]);
+    return Array.from(map.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([vendor, items]) => ({ vendor, items }));
+  }, [statsData?.rateLists, rateListSearch]);
 
-  const totalRateListsCount = Object.keys(uploadedRateFiles).length;
+  const matrixGroups = useMemo(() => {
+    if (rateViewMode !== "matrix" || rateRows.length === 0) return [];
+    return buildRateMatrix(rateRows);
+  }, [rateViewMode, rateRows]);
+
+  const allServiceNames = useMemo(() => {
+    const set = new Set<string>();
+    for (const sm of serviceModes) set.add(sm.name);
+    for (const zs of statsData?.zoneServices ?? []) set.add(zs.displayName);
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [serviceModes, statsData?.zoneServices]);
+
+  const selectZoneService = (serviceKey: string, displayName: string) => {
+    setZoneService(serviceKey);
+    setZoneServiceDisplay(displayName);
+    setZoneFilterBucket("all");
+    setZoneSearch("");
+    setZonePage(1);
+  };
+
+  const selectRatePair = (vendor: string, service: string) => {
+    setRateVendor(vendor);
+    setRateService(service);
+    setRateDocType("all");
+    setRateZoneFilter("all");
+    setRateSearch("");
+    setRatePage(1);
+  };
+
+  const handleZoneSort = (field: "code" | "country" | "zone" | "phoneCode") => {
+    if (zoneSortField === field) {
+      setZoneSortOrder((o) => (o === "asc" ? "desc" : "asc"));
+    } else {
+      setZoneSortField(field);
+      setZoneSortOrder("asc");
+    }
+    setZonePage(1);
+  };
+
+  const handleRateSort = (field: "vendor" | "zone" | "weight" | "price" | "docType") => {
+    if (rateSortField === field) {
+      setRateSortOrder((o) => (o === "asc" ? "desc" : "asc"));
+    } else {
+      setRateSortField(field);
+      setRateSortOrder("asc");
+    }
+    setRatePage(1);
+  };
+
+  // Actions
+  const handleRefreshAll = async () => {
+    await Promise.all([
+      loadStats(),
+      loadCatalogs(),
+      activeTab === "zones" && zoneService ? fetchZones() : Promise.resolve(),
+      activeTab === "rates" && rateService ? fetchRates() : Promise.resolve(),
+    ]);
+    toast.success("Zones & rate lists refreshed");
+  };
+
+  const handleExportZones = () => {
+    const params = new URLSearchParams({
+      ...(zoneService ? { service: zoneService } : {}),
+      ...(zoneFilterBucket !== "all" ? { zone: zoneFilterBucket } : {}),
+      ...(debouncedZoneSearch.trim() ? { search: debouncedZoneSearch.trim() } : {}),
+    });
+    window.location.href = `/api/zones/export?${params}`;
+  };
+
+  const handleExportRates = () => {
+    const params = new URLSearchParams({
+      ...(rateVendor && rateVendor !== "all" ? { vendor: rateVendor } : {}),
+      ...(rateService ? { service: rateService } : {}),
+      ...(rateDocType !== "all" ? { docType: rateDocType } : {}),
+      ...(rateZoneFilter !== "all" ? { zone: rateZoneFilter } : {}),
+      ...(debouncedRateSearch.trim() ? { search: debouncedRateSearch.trim() } : {}),
+    });
+    window.location.href = `/api/rates/export?${params}`;
+  };
+
+  const handleDownloadSourceZoneFile = async (filename: string | null, service: string) => {
+    if (!filename) {
+      toast.error("No original Excel file available for download");
+      return;
+    }
+    try {
+      const res = await fetch(
+        `/api/download-file?filename=${encodeURIComponent(filename)}&service=${encodeURIComponent(service)}`
+      );
+      if (!res.ok) throw new Error("Download failed");
+      const url = window.URL.createObjectURL(await res.blob());
+      const a = Object.assign(document.createElement("a"), { href: url, download: filename });
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+      toast.success("Original Excel downloaded");
+    } catch {
+      toast.error("Failed to download original file");
+    }
+  };
+
+  // Add / Edit Zone
+  const openAddZone = () => {
+    setEditingZone(null);
+    setZoneForm({
+      service: zoneServiceDisplay || zoneService || serviceModes[0]?.name || "",
+      code: "",
+      country: "",
+      zone: "",
+      phoneCode: "",
+    });
+    setZoneDialogOpen(true);
+  };
+
+  const openEditZone = (row: ZoneRow) => {
+    setEditingZone(row);
+    setZoneForm({
+      service: row.service,
+      code: row.code,
+      country: row.country,
+      zone: row.zone,
+      phoneCode: row.phoneCode ?? "",
+    });
+    setZoneDialogOpen(true);
+  };
+
+  const handleSaveZone = async () => {
+    setZoneSaving(true);
+    try {
+      const url = editingZone ? `/api/zones/entries/${editingZone.id}` : "/api/zones/entries";
+      const method = editingZone ? "PATCH" : "POST";
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(zoneForm),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        toast.error(json.message || json.error || "Failed to save zone mapping");
+        return;
+      }
+      toast.success(editingZone ? "Zone mapping updated" : "Zone mapping added");
+      setZoneDialogOpen(false);
+      await Promise.all([loadStats(), zoneService ? fetchZones() : Promise.resolve()]);
+    } finally {
+      setZoneSaving(false);
+    }
+  };
+
+  // Add / Edit Rate
+  const openAddRate = () => {
+    setEditingRate(null);
+    setRateForm({
+      vendor: rateVendor && rateVendor !== "all" ? rateVendor : vendors[0]?.name || "",
+      service: rateService || allServiceNames[0] || "",
+      docType: rateDocType !== "all" ? rateDocType : "Non Document",
+      zone: rateZoneFilter !== "all" ? rateZoneFilter : "",
+      weight: "",
+      price: "",
+    });
+    setRateDialogOpen(true);
+  };
+
+  const openEditRate = (row: RateRow) => {
+    setEditingRate(row);
+    setRateForm({
+      vendor: row.vendor,
+      service: row.service,
+      docType: row.docType || "Non Document",
+      zone: row.zone,
+      weight: String(row.weight),
+      price: String(row.price),
+    });
+    setRateDialogOpen(true);
+  };
+
+  const handleSaveRate = async () => {
+    setRateSaving(true);
+    try {
+      const url = editingRate ? `/api/rates/entries/${editingRate.id}` : "/api/rates/entries";
+      const method = editingRate ? "PATCH" : "POST";
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...rateForm,
+          weight: Number(rateForm.weight),
+          price: Number(rateForm.price),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        toast.error(json.message || json.error || "Failed to save rate entry");
+        return;
+      }
+      toast.success(editingRate ? "Rate entry updated" : "Rate entry added");
+      setRateDialogOpen(false);
+      await Promise.all([loadStats(), rateService ? fetchRates() : Promise.resolve()]);
+    } finally {
+      setRateSaving(false);
+    }
+  };
+
+  // Upload Excel dialog
+  const openUpload = (mode: "zones" | "rates") => {
+    setUploadDialog(mode);
+    setUploadFile(null);
+    setUploadService(
+      mode === "zones" ? zoneServiceDisplay || zoneService || serviceModes[0]?.name || "" : rateService || ""
+    );
+    setUploadVendor(rateVendor && rateVendor !== "all" ? rateVendor : vendors[0]?.name || "");
+  };
+
+  const handleUploadSubmit = async () => {
+    if (!uploadDialog || !uploadFile) {
+      toast.error("Please choose an Excel (.xlsx / .xls) file.");
+      return;
+    }
+    if (!uploadService.trim()) {
+      toast.error("Please select a service.");
+      return;
+    }
+    if (uploadDialog === "rates" && !uploadVendor.trim()) {
+      toast.error("Please select a vendor.");
+      return;
+    }
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", uploadFile);
+      fd.append("service", uploadService);
+      if (uploadDialog === "rates") fd.append("vendor", uploadVendor);
+      const res = await fetch(uploadDialog === "zones" ? "/api/zones" : "/api/rates", {
+        method: "POST",
+        body: fd,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        toast.error(json.message || json.error || "Upload failed");
+        return;
+      }
+      toast.success(json.message || "Excel uploaded successfully!");
+      setUploadDialog(null);
+      if (uploadDialog === "zones") {
+        selectZoneService(uploadService.toLowerCase(), uploadService);
+        setActiveTab("zones");
+      } else {
+        selectRatePair(uploadVendor, uploadService);
+        setActiveTab("rates");
+      }
+      await loadStats();
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  // Confirm delete
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      let res: Response;
+      if (deleteTarget.kind === "zoneEntry") {
+        res = await fetch(`/api/zones/entries/${deleteTarget.row.id}`, { method: "DELETE" });
+      } else if (deleteTarget.kind === "zoneService") {
+        res = await fetch(`/api/zones?service=${encodeURIComponent(deleteTarget.service)}`, {
+          method: "DELETE",
+        });
+      } else if (deleteTarget.kind === "rateEntry") {
+        res = await fetch(`/api/rates/entries/${deleteTarget.row.id}`, { method: "DELETE" });
+      } else {
+        res = await fetch("/api/rates", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ vendor: deleteTarget.vendor, service: deleteTarget.service }),
+        });
+      }
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        toast.error(json.message || json.error || "Delete failed");
+        return;
+      }
+      toast.success(json.message || "Deleted successfully");
+      const kind = deleteTarget.kind;
+      setDeleteTarget(null);
+      if (kind === "zoneService") {
+        setZoneRows([]);
+        setZoneTotal(0);
+      }
+      if (kind === "rateList") {
+        setRateRows([]);
+        setRateTotal(0);
+      }
+      await Promise.all([
+        loadStats(),
+        kind.startsWith("zone") && zoneService ? fetchZones() : Promise.resolve(),
+        kind.startsWith("rate") && rateService ? fetchRates() : Promise.resolve(),
+      ]);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  // Live lookup
+  const handleRunLookup = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!lookupQuery.trim()) {
+      toast.error("Enter a country name, ISO code, or phone code.");
+      return;
+    }
+    setLookupLoading(true);
+    try {
+      const params = new URLSearchParams({
+        q: lookupQuery.trim(),
+        ...(lookupService !== "all" ? { service: lookupService } : {}),
+        ...(lookupVendor !== "all" ? { vendor: lookupVendor } : {}),
+        ...(lookupDocType ? { docType: lookupDocType } : {}),
+        ...(lookupWeight.trim() ? { weight: lookupWeight.trim() } : {}),
+      });
+      const res = await fetch(`/api/zones/lookup?${params}`, { cache: "no-store" });
+      const data = (await res.json()) as ZoneLookupPayload;
+      if (!res.ok || !data.success) {
+        toast.error("Lookup failed");
+        return;
+      }
+      setLookupResult(data);
+    } finally {
+      setLookupLoading(false);
+    }
+  };
+
+  const tabItems: Array<{ id: TabId; label: string; icon: React.ComponentType<{ className?: string }>; count?: number }> = [
+    { id: "overview", label: "Overview & BI", icon: BarChart3 },
+    ...(canManageZones
+      ? [{ id: "zones" as const, label: "Company Zones", icon: Globe, count: s?.configuredZoneServices ?? 0 }]
+      : []),
+    ...(canManageRates
+      ? [{ id: "rates" as const, label: "Vendor Rate Lists", icon: DollarSign, count: s?.totalRateLists ?? 0 }]
+      : []),
+    { id: "lookup", label: "Quick Lookup", icon: Search },
+  ];
+
+  const tabColsClass =
+    tabItems.length === 4
+      ? "grid-cols-2 sm:grid-cols-4"
+      : tabItems.length === 3
+        ? "grid-cols-3"
+        : "grid-cols-2";
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 w-full min-w-0 max-w-full bg-gray-50/60 dark:bg-zinc-950 min-h-[calc(100vh-64px)]">
-      <div className="max-w-7xl mx-auto space-y-5">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <Button variant="outline" size="icon" onClick={() => router.back()} className="h-9 w-9 rounded-lg shrink-0" aria-label="Back"><ArrowLeft className="w-4 h-4" /></Button>
-            <div>
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground flex items-center gap-2"><Layers className="w-5 h-5 text-blue-600" />Zones &amp; Rate Lists</h1>
-              <p className="text-xs text-muted-foreground mt-0.5">Manage carrier service zones and vendor pricing tables in one scalable workspace.</p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="secondary" className="px-3 py-1 text-xs font-semibold gap-1.5"><Globe className="w-3.5 h-3.5 text-emerald-600" />Zones: {uploadedZoneCount} / {serviceModes.length} Services</Badge>
-            <Badge variant="secondary" className="px-3 py-1 text-xs font-semibold gap-1.5"><DollarSign className="w-3.5 h-3.5 text-blue-600" />Rate Lists: {totalRateListsCount} Uploaded</Badge>
+    <div className="p-3 sm:p-5 w-full min-w-0 max-w-full bg-slate-50/70 dark:bg-zinc-950 min-h-[calc(100vh-64px)] space-y-3.5">
+      {/* Compact Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={() => router.back()}
+            className="h-8 w-8 rounded-lg shrink-0"
+            aria-label="Back"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </Button>
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2 truncate">
+              <Layers className="w-5 h-5 text-[#0057FF] shrink-0" />
+              Zones &amp; Rate Lists
+            </h1>
+            <p className="text-[11px] text-muted-foreground truncate">
+              Dynamic carrier zone mappings, vendor pricing matrices, analytics, and live rate lookup.
+            </p>
           </div>
         </div>
 
-        <div className="inline-flex items-center rounded-xl border border-border bg-card p-1 shadow-xs">
-          {([
-            { id: "zones" as const, show: canManageZones, label: "Company Zones", count: uploadedZoneCount, Icon: Globe },
-            { id: "rates" as const, show: canManageRates, label: "Vendor Rate Lists", count: totalRateListsCount, Icon: DollarSign },
-          ]).filter((t) => t.show).map(({ id, label, count, Icon }) => (
-            <button key={id} type="button" onClick={() => setActiveTab(id)} className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${activeTab === id ? "bg-blue-600 text-white shadow-xs" : "text-muted-foreground hover:text-foreground"}`}>
-              <Icon className="w-4 h-4" /><span>{label}</span>
-              <span className={`text-[11px] px-1.5 py-0.5 rounded-full ${activeTab === id ? "bg-white/20 text-white" : "bg-muted text-muted-foreground"}`}>{count}</span>
-            </button>
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void handleRefreshAll()}
+            disabled={statsLoading}
+            className="h-8 px-2.5 text-xs rounded-lg"
+            title="Refresh all data"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${statsLoading ? "animate-spin" : ""}`} />
+          </Button>
+          {canManageZones && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => openUpload("zones")}
+              className="h-8 px-2.5 text-xs font-semibold rounded-lg gap-1"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Upload Zones
+            </Button>
+          )}
+          {canManageRates && (
+            <Button
+              size="sm"
+              onClick={() => openUpload("rates")}
+              className="h-8 px-3 text-xs font-semibold rounded-lg bg-[#0057FF] hover:bg-[#0046CC] text-white gap-1"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Upload Rates
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* 5-Card Exact KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-2">
+        <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+          <CardContent className="p-2.5 sm:px-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
+              <Globe className="w-3 h-3 text-[#0057FF]" /> Zone Services
+            </p>
+            <p className="text-lg font-black text-slate-900 dark:text-white tabular-nums mt-0.5">
+              {statsLoading ? "…" : `${formatExactNumber(s?.configuredZoneServices)} / ${formatExactNumber(s?.totalZoneServices)}`}
+            </p>
+            <p className="text-[11px] text-slate-500 truncate">{coveragePct}% service coverage</p>
+          </CardContent>
+        </Card>
+
+        <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+          <CardContent className="p-2.5 sm:px-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              Zone Mappings
+            </p>
+            <p className="text-lg font-black text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">
+              {statsLoading ? "…" : formatExactNumber(s?.totalZoneMappings)}
+            </p>
+            <p className="text-[11px] text-slate-500 truncate">
+              {formatExactNumber(s?.totalCountries)} unique countries
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+          <CardContent className="p-2.5 sm:px-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
+              <FileSpreadsheet className="w-3 h-3 text-indigo-600" /> Rate Lists
+            </p>
+            <p className="text-lg font-black text-indigo-600 dark:text-indigo-400 tabular-nums mt-0.5">
+              {statsLoading ? "…" : formatExactNumber(s?.totalRateLists)}
+            </p>
+            <p className="text-[11px] text-slate-500 truncate">
+              {formatExactNumber(s?.totalVendorsWithRates)} active vendors
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+          <CardContent className="p-2.5 sm:px-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
+              <DollarSign className="w-3 h-3 text-amber-600" /> Rate Entries
+            </p>
+            <p className="text-lg font-black text-slate-900 dark:text-white tabular-nums mt-0.5">
+              {statsLoading ? "…" : formatExactNumber(s?.totalRateEntries)}
+            </p>
+            <p className="text-[11px] text-slate-500 truncate">
+              {formatExactNumber(statsData?.docTypeBreakdown.length ?? 0)} doc categories
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs col-span-2 lg:col-span-1">
+          <CardContent className="p-2.5 sm:px-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
+              <Clock className="w-3 h-3 text-slate-500" /> Last Upload
+            </p>
+            <p className="text-xs font-bold text-slate-900 dark:text-white mt-1 truncate">
+              {statsLoading
+                ? "…"
+                : fmtDateTime(
+                    s?.lastRateUploadAt && (!s.lastZoneUploadAt || s.lastRateUploadAt >= s.lastZoneUploadAt)
+                      ? s.lastRateUploadAt
+                      : s?.lastZoneUploadAt
+                  )}
+            </p>
+            <p className="text-[11px] text-slate-500 truncate mt-0.5">
+              {s?.latestFilename || "No files uploaded yet"}
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Full-Width Equal Tabs */}
+      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as TabId)} className="space-y-3">
+        <TabsList className={`grid w-full h-10 ${tabColsClass} rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-1 shadow-xs`}>
+          {tabItems.map(({ id, label, icon: Icon, count }) => (
+            <TabsTrigger
+              key={id}
+              value={id}
+              className="group rounded-lg text-xs font-semibold gap-1.5 data-[state=active]:bg-[#0057FF] data-[state=active]:text-white data-[state=active]:shadow-xs cursor-pointer"
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{label}</span>
+              {typeof count === "number" && (
+                <span className="hidden sm:inline-flex text-[10px] px-1.5 py-0 rounded-full bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-slate-200 group-data-[state=active]:bg-white/20 group-data-[state=active]:text-white">
+                  {formatExactNumber(count)}
+                </span>
+              )}
+            </TabsTrigger>
           ))}
-        </div>
+        </TabsList>
 
-        {activeTab === "zones" && canManageZones && (
-          <Card className="border border-border shadow-xs rounded-2xl">
-            <CardHeader className="pb-3 border-b border-border/60">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        {/* TAB 1: OVERVIEW & BI */}
+        <TabsContent value="overview" className="space-y-3 mt-0">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+            <ZoneCoverageChart services={statsData?.zoneServices ?? []} />
+            <VendorRateDepthChart vendors={statsData?.vendorCoverage ?? []} />
+            <DocTypeDonutChart items={statsData?.docTypeBreakdown ?? []} />
+          </div>
+
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+            {/* Service Zone Health Table */}
+            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs overflow-hidden">
+              <div className="px-4 py-2.5 border-b border-border/70 flex items-center justify-between">
                 <div>
-                  <CardTitle className="text-base font-semibold">Zone Controls</CardTitle>
-                  <CardDescription className="text-xs">Select a service below or from the grid to view, search, upload, or delete zone mappings.</CardDescription>
+                  <h3 className="text-xs font-bold text-slate-900 dark:text-white">
+                    Service Zone Coverage Matrix
+                  </h3>
+                  <p className="text-[11px] text-muted-foreground">
+                    Click any service to manage its country-to-zone mappings
+                  </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Select value={zoneServiceId} onValueChange={(val) => { setZoneServiceId(val); const f = serviceModes.find((s) => s.id === val); if (f) setZoneServiceName(f.name); setZoneSearch(""); }}>
-                    <SelectTrigger className="w-48 h-9 text-xs"><SelectValue placeholder="Choose a Service" /></SelectTrigger>
-                    <SelectContent>{serviceModes.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent>
-                  </Select>
-                  <div className="relative w-56">
-                    <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-                    <Input value={zoneSearch} onChange={(e) => setZoneSearch(e.target.value)} placeholder="Search zone, country, code..." className="pl-8 h-9 text-xs" />
-                  </div>
-                  <UploadExcelBtn onChange={handleZoneUpload} />
-                  <Button type="button" variant="destructive" size="sm" onClick={handleDeleteZones} disabled={!zoneServiceName || !zones || zones.length === 0} className="h-9 text-xs">
-                    <Trash2 className="w-3.5 h-3.5 mr-1.5" />Delete All
-                  </Button>
-                </div>
+                <Badge variant="outline" className="text-[10px]">
+                  {formatExactNumber(statsData?.zoneServices.length ?? 0)} services
+                </Badge>
               </div>
-            </CardHeader>
+              <div className="overflow-x-auto max-h-[340px]">
+                <table className="w-full text-left text-xs">
+                  <thead className="sticky top-0 bg-slate-50 dark:bg-zinc-900 border-b text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2">Service</th>
+                      <th className="px-3 py-2 text-right">Countries</th>
+                      <th className="px-3 py-2 text-right">Zones</th>
+                      <th className="px-3 py-2 text-right">Vendors</th>
+                      <th className="px-3 py-2">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/60">
+                    {(statsData?.zoneServices ?? []).length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="px-3 py-8 text-center text-xs text-muted-foreground">
+                          No services configured yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      (statsData?.zoneServices ?? []).map((svc) => (
+                        <tr
+                          key={svc.service}
+                          onClick={() => {
+                            if (canManageZones) {
+                              selectZoneService(svc.service, svc.displayName);
+                              setActiveTab("zones");
+                            }
+                          }}
+                          className={`hover:bg-slate-50 dark:hover:bg-zinc-900/60 transition-colors ${canManageZones ? "cursor-pointer" : ""}`}
+                        >
+                          <td className="px-3 py-2 font-semibold text-slate-900 dark:text-white">
+                            {svc.displayName}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums">{formatExactNumber(svc.countries)}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{formatExactNumber(svc.zones)}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{formatExactNumber(svc.linkedVendors.length)}</td>
+                          <td className="px-3 py-2">
+                            {svc.uploaded ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900">
+                                <CheckCircle2 className="w-3 h-3" /> Active
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900">
+                                Pending
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
 
-            <CardContent className="pt-4 space-y-4">
-              {zoneServiceName && zones && (
-                <div className="rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 p-3.5 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-sm text-blue-950 dark:text-blue-100">{zoneServiceName}</span>
-                      {zones[0]?.filename && (
-                        <button type="button" onClick={() => void handleDownloadZoneFile(zones[0].filename || "")} className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-700 dark:text-blue-300 hover:underline cursor-pointer">
-                          <Download className="w-3 h-3" />{zones[0].filename}
-                        </button>
-                      )}
-                    </div>
-                    {zoneFormattedTime && <p className="text-[11px] text-blue-700/80 dark:text-blue-300/80 mt-0.5">Uploaded: {zoneFormattedTime}</p>}
-                  </div>
-                  <div className="flex items-center gap-4 text-xs">
-                    {[
-                      ["Countries", zones.length],
-                      ["Unique Zones", new Set(zones.map((z) => z.zone)).size],
-                      ["Phone Codes", zones.filter((z) => z.phoneCode).length],
-                    ].map(([lbl, val]) => (
-                      <div key={String(lbl)} className="text-center">
-                        <div className="font-bold text-sm text-blue-950 dark:text-blue-100 tabular-nums">{val}</div>
-                        <div className="text-[11px] text-blue-700 dark:text-blue-300">{lbl}</div>
-                      </div>
+            {/* Vendor Rate Lists Summary Table */}
+            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs overflow-hidden">
+              <div className="px-4 py-2.5 border-b border-border/70 flex items-center justify-between">
+                <div>
+                  <h3 className="text-xs font-bold text-slate-900 dark:text-white">
+                    Vendor Rate Card Summary
+                  </h3>
+                  <p className="text-[11px] text-muted-foreground">
+                    Click any row to open its pricing table or weight × zone matrix
+                  </p>
+                </div>
+                <Badge variant="outline" className="text-[10px]">
+                  {formatExactNumber(statsData?.rateLists.length ?? 0)} lists
+                </Badge>
+              </div>
+              <div className="overflow-x-auto max-h-[340px]">
+                <table className="w-full text-left text-xs">
+                  <thead className="sticky top-0 bg-slate-50 dark:bg-zinc-900 border-b text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2">Vendor</th>
+                      <th className="px-3 py-2">Service</th>
+                      <th className="px-3 py-2 text-right">Rows</th>
+                      <th className="px-3 py-2 text-right">Weight (kg)</th>
+                      <th className="px-3 py-2 text-right">Price Range</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/60">
+                    {(statsData?.rateLists ?? []).length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="px-3 py-8 text-center text-xs text-muted-foreground">
+                          No vendor rate lists uploaded yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      (statsData?.rateLists ?? []).map((rl) => (
+                        <tr
+                          key={rl.key}
+                          onClick={() => {
+                            if (canManageRates) {
+                              selectRatePair(rl.vendor, rl.service);
+                              setActiveTab("rates");
+                            }
+                          }}
+                          className={`hover:bg-slate-50 dark:hover:bg-zinc-900/60 transition-colors ${canManageRates ? "cursor-pointer" : ""}`}
+                        >
+                          <td className="px-3 py-2 font-semibold text-slate-900 dark:text-white">{rl.vendor}</td>
+                          <td className="px-3 py-2">{rl.service}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{formatExactNumber(rl.count)}</td>
+                          <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                            {rl.minWeight}–{rl.maxWeight}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap font-semibold text-emerald-700 dark:text-emerald-400">
+                            {formatExactNumber(rl.minPrice)}–{formatExactNumber(rl.maxPrice)}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          </div>
+        </TabsContent>
+
+        {/* TAB 2: COMPANY ZONES */}
+        {canManageZones && (
+          <TabsContent value="zones" className="space-y-3 mt-0">
+            {/* Service Selector Grid */}
+            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+              <CardContent className="p-3 space-y-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {(["all", "uploaded", "pending"] as const).map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        onClick={() => setZoneServiceFilter(f)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold capitalize border transition-colors cursor-pointer ${
+                          zoneServiceFilter === f
+                            ? "bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900"
+                            : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50 dark:bg-zinc-900 dark:text-slate-300 dark:border-zinc-700"
+                        }`}
+                      >
+                        {f}
+                      </button>
                     ))}
                   </div>
-                </div>
-              )}
-
-              {zonesLoading && <p className="text-center text-xs text-muted-foreground py-6">Loading zones...</p>}
-
-              {!zonesLoading && filteredZones.length > 0 && (
-                <div className="space-y-3">
-                  <div className="overflow-x-auto border border-border rounded-xl">
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead className="bg-muted/60 text-muted-foreground">
-                        <tr>
-                          {ZONE_COLS.map((col) => (
-                            <th key={col.key} onClick={() => setZoneSort((p) => (p?.key === col.key && p.direction === "asc" ? { key: col.key, direction: "desc" } : { key: col.key, direction: "asc" }))} className="px-4 py-2.5 font-semibold border-b border-border cursor-pointer select-none hover:bg-muted">
-                              <span className="inline-flex items-center gap-1.5">{col.label}<span className="text-[10px] opacity-60">{zoneSort?.key === col.key ? (zoneSort.direction === "asc" ? "▲" : "▼") : "⇅"}</span></span>
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border/70">
-                        {paginatedZones.map((z, idx) => (
-                          <tr key={`${z.code}-${idx}`} className="hover:bg-muted/40">
-                            <td className="px-4 py-2 font-mono font-semibold">{z.code}</td>
-                            <td className="px-4 py-2">{z.country}</td>
-                            <td className="px-4 py-2"><Badge variant="outline" className="text-[11px]">{z.zone}</Badge></td>
-                            <td className="px-4 py-2 text-muted-foreground">{z.phoneCode || "—"}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <TablePagination
-                    page={safeZonePage} totalPages={zoneTotalPages} total={filteredZones.length} pageSize={zonePageSize}
-                    onPageChange={setZonePage} onPageSizeChange={(n) => { if (typeof n === "number") { setZonePageSize(n); setZonePage(1); } }}
-                    pageSizeOptions={[10, 25, 50, 100]} showAllOption={false} entityName="countries"
-                  />
-                </div>
-              )}
-
-              {!zonesLoading && zoneServiceName && zones?.length === 0 && <p className="text-center text-xs text-muted-foreground py-4">No zones uploaded yet for {zoneServiceName}.</p>}
-
-              <div className="pt-4 border-t border-border space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-foreground">Available Services ({filteredServiceCards.length})</h3>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="relative w-48">
-                      <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
-                      <Input value={zoneServiceSearch} onChange={(e) => setZoneServiceSearch(e.target.value)} placeholder="Filter services..." className="pl-8 h-8 text-xs" />
-                    </div>
-                    <div className="inline-flex rounded-lg border border-border p-0.5 bg-muted/40 text-xs">
-                      {(["all", "uploaded", "pending"] as const).map((f) => (
-                        <button key={f} type="button" onClick={() => setZoneServiceFilter(f)} className={`px-2.5 py-1 rounded-md capitalize font-medium cursor-pointer transition-colors ${zoneServiceFilter === f ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}>{f}</button>
-                      ))}
-                    </div>
+                  <div className="relative w-full sm:w-56">
+                    <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <Input
+                      value={zoneServiceSearch}
+                      onChange={(e) => setZoneServiceSearch(e.target.value)}
+                      placeholder="Filter services..."
+                      className="h-8 pl-8 text-xs rounded-lg"
+                    />
                   </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
-                  {filteredServiceCards.map((service) => {
-                    const has = availableZones[service.name.toLowerCase()];
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-2">
+                  {filteredZoneServiceCards.map((svc) => {
+                    const selected = zoneService === svc.service;
                     return (
-                      <button key={service.id} type="button" onClick={() => { setZoneServiceId(service.id); setZoneServiceName(service.name); setZoneSearch(""); }} className={`w-full text-left p-3 rounded-xl border transition-all cursor-pointer flex items-start justify-between gap-2 ${has ? "bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/70 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/50" : "bg-muted/30 border-border hover:bg-muted/60"} ${zoneServiceName === service.name ? "ring-2 ring-blue-600" : ""}`}>
-                        <div className="min-w-0">
-                          <p className="font-semibold text-xs sm:text-sm text-foreground truncate">{service.name}</p>
-                          <p className={`text-[11px] mt-0.5 ${has ? "text-emerald-700 dark:text-emerald-400 font-medium" : "text-muted-foreground"}`}>{has ? "Zones uploaded" : "No zones uploaded"}</p>
-                          {has && <p className="text-[11px] text-emerald-600/90 dark:text-emerald-400/80 truncate mt-0.5">{has.filename}</p>}
+                      <button
+                        key={svc.service}
+                        type="button"
+                        onClick={() => selectZoneService(svc.service, svc.displayName)}
+                        className={`text-left p-2.5 rounded-xl border transition-all cursor-pointer flex flex-col gap-1 ${
+                          svc.uploaded
+                            ? "bg-emerald-50/70 border-emerald-200 dark:bg-emerald-950/25 dark:border-emerald-800/70 hover:bg-emerald-100/70"
+                            : "bg-slate-50/70 border-slate-200 dark:bg-zinc-900 dark:border-zinc-800 hover:bg-slate-100/70"
+                        } ${selected ? "ring-2 ring-[#0057FF]" : ""}`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                            {svc.displayName}
+                          </span>
+                          {svc.uploaded && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
                         </div>
-                        {has ? <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" /> : <PlusCircle className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" />}
+                        <span className="text-[10px] text-muted-foreground tabular-nums">
+                          {svc.uploaded
+                            ? `${formatExactNumber(svc.countries)} countries · ${formatExactNumber(svc.zones)} zones`
+                            : "No zone list yet"}
+                        </span>
                       </button>
                     );
                   })}
                 </div>
+              </CardContent>
+            </Card>
+
+            {/* Zone Table Card */}
+            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs overflow-hidden">
+              <div className="px-3.5 py-2.5 border-b border-border/70 flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative w-full sm:w-56">
+                    <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <Input
+                      value={zoneSearch}
+                      onChange={(e) => {
+                        setZoneSearch(e.target.value);
+                        setZonePage(1);
+                      }}
+                      placeholder="Search country, code, zone..."
+                      className="h-8 pl-8 text-xs rounded-lg"
+                    />
+                  </div>
+                  <Select
+                    value={zoneFilterBucket}
+                    onValueChange={(v) => {
+                      setZoneFilterBucket(v);
+                      setZonePage(1);
+                    }}
+                  >
+                    <SelectTrigger className="h-8 w-36 text-xs rounded-lg">
+                      <SelectValue placeholder="All Zones" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Zones</SelectItem>
+                      {zoneBuckets.map((zb) => (
+                        <SelectItem key={zb} value={zb}>
+                          {zb}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {zoneMeta.filename && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadSourceZoneFile(zoneMeta.filename, zoneService)}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0057FF] hover:underline cursor-pointer"
+                      title="Download original uploaded Excel"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      <span className="max-w-[160px] truncate">{zoneMeta.filename}</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleExportZones}
+                    className="h-8 px-2.5 text-xs rounded-lg gap-1"
+                  >
+                    <Download className="w-3.5 h-3.5" /> CSV
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={openAddZone}
+                    className="h-8 px-2.5 text-xs font-semibold rounded-lg bg-[#0057FF] hover:bg-[#0046CC] text-white gap-1"
+                  >
+                    <PlusCircle className="w-3.5 h-3.5" /> Add Zone
+                  </Button>
+                  {zoneService && zoneTotal > 0 && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setDeleteTarget({
+                          kind: "zoneService",
+                          service: zoneService,
+                          displayName: zoneServiceDisplay || zoneService,
+                        })
+                      }
+                      className="h-8 px-2.5 text-xs rounded-lg text-rose-600 border-rose-200 hover:bg-rose-50 dark:border-rose-900 dark:hover:bg-rose-950/30 gap-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Clear Service
+                    </Button>
+                  )}
+                </div>
               </div>
-            </CardContent>
-          </Card>
+
+              {!zoneService ? (
+                <div className="py-14 text-center text-xs text-muted-foreground">
+                  Select a service from the grid above to inspect, edit, or export its zone mappings.
+                </div>
+              ) : (
+                <>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 dark:bg-zinc-900 border-b text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        <tr>
+                          {(
+                            [
+                              { key: "code", label: "Code" },
+                              { key: "country", label: "Country" },
+                              { key: "zone", label: "Zone" },
+                              { key: "phoneCode", label: "Phone Code" },
+                            ] as const
+                          ).map((col) => (
+                            <th key={col.key} className="px-3.5 py-2.5">
+                              <button
+                                type="button"
+                                onClick={() => handleZoneSort(col.key)}
+                                className="inline-flex items-center gap-1 hover:text-foreground cursor-pointer"
+                              >
+                                {col.label}
+                                <SortIcon field={col.key} activeField={zoneSortField} order={zoneSortOrder} />
+                              </button>
+                            </th>
+                          ))}
+                          <th className="px-3.5 py-2.5 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/60">
+                        {zonesLoading ? (
+                          <tr>
+                            <td colSpan={5} className="py-10 text-center text-xs text-muted-foreground">
+                              Loading zone mappings…
+                            </td>
+                          </tr>
+                        ) : zoneRows.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} className="py-10 text-center text-xs text-muted-foreground">
+                              No zone mappings found for {zoneServiceDisplay || zoneService}.
+                            </td>
+                          </tr>
+                        ) : (
+                          zoneRows.map((row) => (
+                            <tr key={row.id} className="hover:bg-slate-50/80 dark:hover:bg-zinc-900/50">
+                              <td className="px-3.5 py-2 font-mono font-semibold text-slate-700 dark:text-slate-200">
+                                {row.code}
+                              </td>
+                              <td className="px-3.5 py-2 font-medium text-slate-900 dark:text-white">
+                                {row.country}
+                              </td>
+                              <td className="px-3.5 py-2">
+                                <span
+                                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${zoneBadgeClass(row.zone)}`}
+                                >
+                                  {row.zone}
+                                </span>
+                              </td>
+                              <td className="px-3.5 py-2 font-mono text-muted-foreground">
+                                {row.phoneCode || "—"}
+                              </td>
+                              <td className="px-3.5 py-2 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1">
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => openEditZone(row)}
+                                    className="h-7 w-7 text-slate-500 hover:text-[#0057FF]"
+                                    title="Edit zone mapping"
+                                  >
+                                    <Edit className="w-3.5 h-3.5" />
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => setDeleteTarget({ kind: "zoneEntry", row })}
+                                    className="h-7 w-7 text-slate-500 hover:text-rose-600"
+                                    title="Delete zone mapping"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </Button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="px-3.5 py-2 border-t border-border/60">
+                    <TablePagination
+                      page={zonePage}
+                      totalPages={zoneTotalPages}
+                      total={zoneTotal}
+                      pageSize={zonePageSize}
+                      onPageChange={setZonePage}
+                      onPageSizeChange={(sz) => {
+                        setZonePageSize(sz);
+                        setZonePage(1);
+                      }}
+                      showAllOption={false}
+                      entityName="zones"
+                    />
+                  </div>
+                </>
+              )}
+            </Card>
+          </TabsContent>
         )}
 
-        {activeTab === "rates" && canManageRates && (
-          <Card className="border border-border shadow-xs rounded-2xl">
-            <CardHeader className="pb-3 border-b border-border/60">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                <div>
-                  <CardTitle className="text-base font-semibold">Rate List Controls</CardTitle>
-                  <CardDescription className="text-xs">Select a vendor and service to browse, search, upload, or remove rate slabs.</CardDescription>
-                </div>
+        {/* TAB 3: VENDOR RATE LISTS */}
+        {canManageRates && (
+          <TabsContent value="rates" className="space-y-3 mt-0">
+            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs overflow-hidden">
+              <div className="px-3.5 py-2.5 border-b border-border/70 flex flex-col xl:flex-row xl:items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Select value={rateVendorId} onValueChange={(val) => { setRateVendorId(val); const vName = vendors.find((v) => v.id === val)?.name || ""; setRateVendorName(vName); filterRateServicesByVendor(vName); setRateSearch(""); }}>
-                    <SelectTrigger className="w-44 h-9 text-xs"><SelectValue placeholder="Select Vendor" /></SelectTrigger>
-                    <SelectContent>{vendors.map((v) => <SelectItem key={v.id} value={v.id}>{v.name}</SelectItem>)}</SelectContent>
+                  <Select
+                    value={rateVendor || "all"}
+                    onValueChange={(v) => {
+                      setRateVendor(v === "all" ? "" : v);
+                      setRatePage(1);
+                    }}
+                  >
+                    <SelectTrigger className="h-8 w-44 text-xs rounded-lg">
+                      <SelectValue placeholder="All Vendors" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Vendors</SelectItem>
+                      {vendors.map((v) => (
+                        <SelectItem key={v.id} value={v.name}>
+                          {v.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
                   </Select>
-                  <Select value={rateServiceId} onValueChange={(val) => { setRateServiceId(val); setRateServiceName(rateServices.find((s) => s.id === val)?.name || val); setRateSearch(""); }}>
-                    <SelectTrigger className="w-44 h-9 text-xs"><SelectValue placeholder="Select Service" /></SelectTrigger>
-                    <SelectContent>{rateServices.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent>
+
+                  <Select
+                    value={rateService}
+                    onValueChange={(v) => {
+                      setRateService(v);
+                      setRateDocType("all");
+                      setRateZoneFilter("all");
+                      setRatePage(1);
+                    }}
+                  >
+                    <SelectTrigger className="h-8 w-44 text-xs rounded-lg">
+                      <SelectValue placeholder="Choose Service" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {availableRateServicesForVendor.map((sv) => (
+                        <SelectItem key={sv.id} value={sv.name}>
+                          {sv.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
                   </Select>
-                  <div className="relative w-52">
-                    <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-                    <Input value={rateSearch} onChange={(e) => setRateSearch(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && rateServiceName) void fetchRates(rateVendorName, rateServiceName, 1, rateSearch); }} placeholder="Weight, Zone, Price..." className="pl-8 h-9 text-xs" />
+
+                  {rateDocTypes.length > 0 && (
+                    <Select
+                      value={rateDocType}
+                      onValueChange={(v) => {
+                        setRateDocType(v);
+                        setRatePage(1);
+                      }}
+                    >
+                      <SelectTrigger className="h-8 w-36 text-xs rounded-lg">
+                        <SelectValue placeholder="All Doc Types" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">All Doc Types</SelectItem>
+                        {rateDocTypes.map((dt) => (
+                          <SelectItem key={dt} value={dt}>
+                            {dt}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+
+                  {rateZoneBuckets.length > 0 && (
+                    <Select
+                      value={rateZoneFilter}
+                      onValueChange={(v) => {
+                        setRateZoneFilter(v);
+                        setRatePage(1);
+                      }}
+                    >
+                      <SelectTrigger className="h-8 w-32 text-xs rounded-lg">
+                        <SelectValue placeholder="All Zones" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">All Zones</SelectItem>
+                        {rateZoneBuckets.map((zb) => (
+                          <SelectItem key={zb} value={zb}>
+                            {zb}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+
+                  <div className="relative w-44">
+                    <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <Input
+                      value={rateSearch}
+                      onChange={(e) => {
+                        setRateSearch(e.target.value);
+                        setRatePage(1);
+                      }}
+                      placeholder="Zone, weight, price..."
+                      className="h-8 pl-8 text-xs rounded-lg"
+                    />
                   </div>
-                  <Button type="button" variant="secondary" size="sm" onClick={() => rateServiceName && void fetchRates(rateVendorName, rateServiceName, 1, rateSearch)} disabled={!rateServiceName} className="h-9 text-xs">Search</Button>
-                  <UploadExcelBtn onChange={handleRateUpload} />
-                  <Button type="button" variant="destructive" size="sm" onClick={handleDeleteRates} disabled={!rateServiceName || !rateVendorName || !rates || rates.length === 0} className="h-9 text-xs">
-                    <Trash2 className="w-3.5 h-3.5 mr-1.5" />Delete All
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="inline-flex rounded-lg border border-border p-0.5 bg-slate-50 dark:bg-zinc-900">
+                    <button
+                      type="button"
+                      onClick={() => setRateViewMode("table")}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                        rateViewMode === "table"
+                          ? "bg-white dark:bg-zinc-800 shadow-xs text-slate-900 dark:text-white"
+                          : "text-muted-foreground"
+                      }`}
+                    >
+                      <Table2 className="w-3 h-3" /> Table
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRateViewMode("matrix")}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                        rateViewMode === "matrix"
+                          ? "bg-white dark:bg-zinc-800 shadow-xs text-slate-900 dark:text-white"
+                          : "text-muted-foreground"
+                      }`}
+                    >
+                      <Grid3X3 className="w-3 h-3" /> Matrix
+                    </button>
+                  </div>
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleExportRates}
+                    className="h-8 px-2.5 text-xs rounded-lg gap-1"
+                  >
+                    <Download className="w-3.5 h-3.5" /> CSV
                   </Button>
+                  <Button
+                    size="sm"
+                    onClick={openAddRate}
+                    className="h-8 px-2.5 text-xs font-semibold rounded-lg bg-[#0057FF] hover:bg-[#0046CC] text-white gap-1"
+                  >
+                    <PlusCircle className="w-3.5 h-3.5" /> Add Rate
+                  </Button>
+                  {rateVendor && rateService && rateTotal > 0 && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setDeleteTarget({ kind: "rateList", vendor: rateVendor, service: rateService })
+                      }
+                      className="h-8 px-2.5 text-xs rounded-lg text-rose-600 border-rose-200 hover:bg-rose-50 dark:border-rose-900 dark:hover:bg-rose-950/30 gap-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Delete List
+                    </Button>
+                  )}
                 </div>
               </div>
-            </CardHeader>
 
-            <CardContent className="pt-4 space-y-4">
-              {ratesLoading && <p className="text-center text-xs text-muted-foreground py-6">Loading rates...</p>}
-
-              {!ratesLoading && rates && rates.length > 0 && (
-                <div className="space-y-3">
-                  <div className="overflow-x-auto border border-border rounded-xl">
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead className="bg-muted/60 text-muted-foreground">
-                        <tr>{["Zone", "Weight (kg)", "Price", "Service", "Doc Type"].map((h) => <th key={h} className="px-4 py-2.5 font-semibold border-b border-border">{h}</th>)}</tr>
+              {!rateService ? (
+                <div className="py-12 text-center text-xs text-muted-foreground">
+                  Choose a service above or pick an uploaded rate card from the vendor catalog below.
+                </div>
+              ) : ratesLoading ? (
+                <div className="py-12 text-center text-xs text-muted-foreground">Loading rates…</div>
+              ) : rateRows.length === 0 ? (
+                <div className="py-12 text-center text-xs text-muted-foreground">
+                  No rate entries match your current filter.
+                </div>
+              ) : rateViewMode === "table" ? (
+                <>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 dark:bg-zinc-900 border-b text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        <tr>
+                          {(
+                            [
+                              { key: "vendor", label: "Vendor" },
+                              { key: "zone", label: "Zone" },
+                              { key: "weight", label: "Weight (kg)" },
+                              { key: "price", label: "Price" },
+                              { key: "docType", label: "Doc Type" },
+                            ] as const
+                          ).map((col) => (
+                            <th key={col.key} className="px-3.5 py-2.5">
+                              <button
+                                type="button"
+                                onClick={() => handleRateSort(col.key)}
+                                className="inline-flex items-center gap-1 hover:text-foreground cursor-pointer"
+                              >
+                                {col.label}
+                                <SortIcon field={col.key} activeField={rateSortField} order={rateSortOrder} />
+                              </button>
+                            </th>
+                          ))}
+                          <th className="px-3.5 py-2.5 text-right">Actions</th>
+                        </tr>
                       </thead>
-                      <tbody className="divide-y divide-border/70">
-                        {rates.map((r, idx) => (
-                          <tr key={idx} className="hover:bg-muted/40">
-                            <td className="px-4 py-2 font-semibold">{r.zone}</td>
-                            <td className="px-4 py-2 tabular-nums">{r.weight}</td>
-                            <td className="px-4 py-2 font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">{r.price}</td>
-                            <td className="px-4 py-2">{r.service}</td>
-                            <td className="px-4 py-2 text-muted-foreground">{r.docType}</td>
+                      <tbody className="divide-y divide-border/60">
+                        {rateRows.map((row) => (
+                          <tr key={row.id} className="hover:bg-slate-50/80 dark:hover:bg-zinc-900/50">
+                            <td className="px-3.5 py-2 font-medium text-slate-900 dark:text-white">
+                              {row.vendor}
+                            </td>
+                            <td className="px-3.5 py-2">
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${zoneBadgeClass(row.zone)}`}
+                              >
+                                {row.zone}
+                              </span>
+                            </td>
+                            <td className="px-3.5 py-2 tabular-nums font-semibold">{row.weight} kg</td>
+                            <td className="px-3.5 py-2 tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
+                              {formatExactCurrency(row.price, "PKR")}
+                            </td>
+                            <td className="px-3.5 py-2 text-muted-foreground">{row.docType}</td>
+                            <td className="px-3.5 py-2 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1">
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={() => openEditRate(row)}
+                                  className="h-7 w-7 text-slate-500 hover:text-[#0057FF]"
+                                  title="Edit rate entry"
+                                >
+                                  <Edit className="w-3.5 h-3.5" />
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={() => setDeleteTarget({ kind: "rateEntry", row })}
+                                  className="h-7 w-7 text-slate-500 hover:text-rose-600"
+                                  title="Delete rate entry"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </Button>
+                              </div>
+                            </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
-                  <TablePagination page={ratePage} totalPages={rateTotalPages} total={rateTotal} pageSize={10} onPageChange={(p) => rateServiceName && void fetchRates(rateVendorName, rateServiceName, p, rateSearch)} showPageSize={false} entityName="entries" />
+                  <div className="px-3.5 py-2 border-t border-border/60">
+                    <TablePagination
+                      page={ratePage}
+                      totalPages={rateTotalPages}
+                      total={rateTotal}
+                      pageSize={ratePageSize}
+                      onPageChange={setRatePage}
+                      onPageSizeChange={(sz) => {
+                        setRatePageSize(sz);
+                        setRatePage(1);
+                      }}
+                      showAllOption={false}
+                      entityName="rates"
+                    />
+                  </div>
+                </>
+              ) : (
+                <div className="p-3 space-y-4">
+                  {matrixGroups.map((group) => (
+                    <div key={group.docType} className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-xs font-bold text-slate-900 dark:text-white">
+                          {group.docType}
+                        </h4>
+                        <span className="text-[11px] text-muted-foreground">
+                          {group.rows.length} weight slabs × {group.zones.length} zones · Click a price to edit
+                        </span>
+                      </div>
+                      <div className="overflow-x-auto border border-border rounded-xl max-h-[420px]">
+                        <table className="w-full text-left text-[11px]">
+                          <thead className="sticky top-0 bg-slate-100 dark:bg-zinc-900 border-b z-10">
+                            <tr>
+                              <th className="sticky left-0 bg-slate-100 dark:bg-zinc-900 px-3 py-2 font-bold text-slate-600 dark:text-slate-300 z-20 border-r">
+                                Weight (kg)
+                              </th>
+                              {group.zones.map((z) => (
+                                <th
+                                  key={z}
+                                  className="px-2.5 py-2 text-right font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap"
+                                >
+                                  {z}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border/50">
+                            {group.rows.map((mr) => (
+                              <tr key={mr.weight} className="hover:bg-slate-50/70 dark:hover:bg-zinc-900/40">
+                                <td className="sticky left-0 bg-white dark:bg-zinc-950 px-3 py-1.5 font-bold tabular-nums border-r whitespace-nowrap">
+                                  {mr.weight}
+                                </td>
+                                {group.zones.map((z) => {
+                                  const cell = mr.prices[z];
+                                  return (
+                                    <td key={z} className="px-2.5 py-1.5 text-right tabular-nums whitespace-nowrap">
+                                      {cell ? (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            openEditRate({
+                                              id: cell.id,
+                                              vendor: rateVendor || "",
+                                              service: rateService,
+                                              zone: z,
+                                              weight: mr.weight,
+                                              price: cell.price,
+                                              docType: group.docType,
+                                            })
+                                          }
+                                          className="font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                                        >
+                                          {formatExactNumber(cell.price)}
+                                        </button>
+                                      ) : (
+                                        <span className="text-muted-foreground/40">—</span>
+                                      )}
+                                    </td>
+                                  );
+                                })}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
+            </Card>
 
-              {!ratesLoading && rateServiceName && rateVendorName && rates?.length === 0 && (
-                <p className="text-center text-xs text-muted-foreground py-4">No rates found for {rateVendorName} - {rateServiceName}.</p>
-              )}
-
-              <div className="pt-4 border-t border-border space-y-3">
+            {/* Uploaded Vendor Rate Catalog */}
+            <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+              <CardContent className="p-3 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-foreground">Available Rate Lists ({totalRateListsCount})</h3>
-                  <div className="relative w-56">
+                  <h3 className="text-xs font-bold text-slate-900 dark:text-white">
+                    Vendor Rate Catalog ({formatExactNumber(statsData?.rateLists.length ?? 0)})
+                  </h3>
+                  <div className="relative w-full sm:w-56">
                     <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
-                    <Input value={rateListSearch} onChange={(e) => setRateListSearch(e.target.value)} placeholder="Filter vendor, service, file..." className="pl-8 h-8 text-xs" />
+                    <Input
+                      value={rateListSearch}
+                      onChange={(e) => setRateListSearch(e.target.value)}
+                      placeholder="Filter vendor, service, file..."
+                      className="h-8 pl-8 text-xs rounded-lg"
+                    />
                   </div>
                 </div>
+
                 {groupedRateLists.length === 0 ? (
-                  <p className="text-center text-xs text-muted-foreground py-4">No matching rate lists found.</p>
+                  <p className="py-6 text-center text-xs text-muted-foreground">
+                    No matching vendor rate lists found.
+                  </p>
                 ) : (
-                  <div className="space-y-4">
+                  <div className="space-y-3">
                     {groupedRateLists.map(({ vendor, items }) => (
-                      <div key={vendor} className="border border-border rounded-xl p-3 bg-muted/20 space-y-2.5">
-                        <div className="flex items-center justify-between border-b border-border/70 pb-1.5">
-                          <h4 className="text-xs sm:text-sm font-semibold text-foreground">{vendor}</h4>
-                          <Badge variant="outline" className="text-[11px]">{items.length} {items.length === 1 ? "service" : "services"}</Badge>
+                      <div key={vendor} className="rounded-xl border border-border/80 bg-slate-50/50 dark:bg-zinc-900/30 p-2.5 space-y-2">
+                        <div className="flex items-center justify-between border-b border-border/60 pb-1.5">
+                          <span className="text-xs font-bold text-slate-900 dark:text-white">{vendor}</span>
+                          <Badge variant="outline" className="text-[10px]">
+                            {items.length} {items.length === 1 ? "service" : "services"}
+                          </Badge>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
-                          {items.map(({ fileKey, fileInfo }) => {
-                            const isSelected = rateVendorName === fileInfo.vendor && rateServiceName === fileInfo.service;
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
+                          {items.map((rl) => {
+                            const selected = rateVendor === rl.vendor && rateService === rl.service;
                             return (
                               <button
-                                key={fileKey} type="button"
-                                onClick={() => {
-                                  setRateVendorName(fileInfo.vendor); setRateServiceName(fileInfo.service);
-                                  const vObj = vendors.find((v) => v.name === fileInfo.vendor);
-                                  if (vObj) setRateVendorId(vObj.id);
-                                  filterRateServicesByVendor(fileInfo.vendor);
-                                  setRateServiceId(fileInfo.service);
-                                }}
-                                className={`w-full text-left p-2.5 rounded-xl border bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/70 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/50 transition-all cursor-pointer flex items-start justify-between gap-2 ${isSelected ? "ring-2 ring-blue-600" : ""}`}
+                                key={rl.key}
+                                type="button"
+                                onClick={() => selectRatePair(rl.vendor, rl.service)}
+                                className={`text-left p-2.5 rounded-xl border bg-emerald-50/60 border-emerald-200 dark:bg-emerald-950/25 dark:border-emerald-800/70 hover:bg-emerald-100/60 transition-all cursor-pointer space-y-1 ${
+                                  selected ? "ring-2 ring-[#0057FF]" : ""
+                                }`}
                               >
-                                <div className="min-w-0">
-                                  <p className="font-semibold text-xs text-foreground truncate">{fileInfo.service}</p>
-                                  <p className="text-[11px] text-emerald-700 dark:text-emerald-400 truncate mt-0.5 inline-flex items-center gap-1 max-w-full">
-                                    <FileSpreadsheet className="w-3 h-3 shrink-0" /><span className="truncate">{fileInfo.fileName}</span>
-                                  </p>
+                                <div className="flex items-start justify-between gap-1.5">
+                                  <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                    {rl.service}
+                                  </span>
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
                                 </div>
-                                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                                <p className="text-[10px] text-slate-600 dark:text-slate-300 tabular-nums">
+                                  {formatExactNumber(rl.count)} rows · {formatExactNumber(rl.zones)} zones · {rl.minWeight}–{rl.maxWeight} kg
+                                </p>
+                                {rl.filename && (
+                                  <p className="text-[10px] text-emerald-700 dark:text-emerald-400 truncate inline-flex items-center gap-1 max-w-full">
+                                    <FileSpreadsheet className="w-3 h-3 shrink-0" />
+                                    <span className="truncate">{rl.filename}</span>
+                                  </p>
+                                )}
                               </button>
                             );
                           })}
@@ -536,11 +1797,491 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
                     ))}
                   </div>
                 )}
-              </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+        )}
+
+        {/* TAB 4: QUICK LOOKUP */}
+        <TabsContent value="lookup" className="space-y-3 mt-0">
+          <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
+            <CardContent className="p-4">
+              <form onSubmit={(e) => void handleRunLookup(e)} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end">
+                <div className="lg:col-span-2">
+                  <Label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1 block">
+                    Country / ISO Code / Phone Code
+                  </Label>
+                  <Input
+                    value={lookupQuery}
+                    onChange={(e) => setLookupQuery(e.target.value)}
+                    placeholder="e.g. United States, US, +44"
+                    className="h-9 text-xs rounded-lg"
+                  />
+                </div>
+                <div>
+                  <Label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1 block">
+                    Service
+                  </Label>
+                  <Select value={lookupService} onValueChange={setLookupService}>
+                    <SelectTrigger className="h-9 text-xs rounded-lg">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Services</SelectItem>
+                      {allServiceNames.map((n) => (
+                        <SelectItem key={n} value={n.toLowerCase()}>
+                          {n}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1 block">
+                    Vendor
+                  </Label>
+                  <Select value={lookupVendor} onValueChange={setLookupVendor}>
+                    <SelectTrigger className="h-9 text-xs rounded-lg">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Vendors</SelectItem>
+                      {vendors.map((v) => (
+                        <SelectItem key={v.id} value={v.name}>
+                          {v.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1 block">
+                    Weight (kg)
+                  </Label>
+                  <Input
+                    type="number"
+                    step="0.5"
+                    min="0.1"
+                    value={lookupWeight}
+                    onChange={(e) => setLookupWeight(e.target.value)}
+                    className="h-9 text-xs rounded-lg"
+                  />
+                </div>
+                <div>
+                  <Button
+                    type="submit"
+                    disabled={lookupLoading}
+                    className="w-full h-9 text-xs font-semibold rounded-lg bg-[#0057FF] hover:bg-[#0046CC] text-white gap-1.5"
+                  >
+                    <Search className="w-3.5 h-3.5" />
+                    {lookupLoading ? "Checking…" : "Check Zone & Rate"}
+                  </Button>
+                </div>
+                <div className="sm:col-span-2 lg:col-span-6 flex items-center gap-2 pt-0.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Doc Type:
+                  </span>
+                  {["Non Document", "Document", "Envelope", "FedEx Pak", "all"].map((dt) => (
+                    <button
+                      key={dt}
+                      type="button"
+                      onClick={() => setLookupDocType(dt)}
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border cursor-pointer ${
+                        lookupDocType === dt
+                          ? "bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900"
+                          : "bg-white text-slate-600 border-slate-200 dark:bg-zinc-900 dark:text-slate-300 dark:border-zinc-700"
+                      }`}
+                    >
+                      {dt === "all" ? "All" : dt}
+                    </button>
+                  ))}
+                </div>
+              </form>
             </CardContent>
           </Card>
-        )}
-      </div>
+
+          {lookupResult && (
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+              <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs overflow-hidden">
+                <div className="px-4 py-2.5 border-b border-border/70 flex items-center justify-between">
+                  <h3 className="text-xs font-bold text-slate-900 dark:text-white">
+                    Matched Zones ({formatExactNumber(lookupResult.zoneMatches.length)})
+                  </h3>
+                  <span className="text-[11px] text-muted-foreground">Query: {lookupResult.query}</span>
+                </div>
+                <div className="overflow-x-auto max-h-[340px]">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 dark:bg-zinc-900 border-b text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      <tr>
+                        <th className="px-3 py-2">Service</th>
+                        <th className="px-3 py-2">Country</th>
+                        <th className="px-3 py-2">Code</th>
+                        <th className="px-3 py-2">Zone</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/60">
+                      {lookupResult.zoneMatches.length === 0 ? (
+                        <tr>
+                          <td colSpan={4} className="py-8 text-center text-xs text-muted-foreground">
+                            No matching zones found.
+                          </td>
+                        </tr>
+                      ) : (
+                        lookupResult.zoneMatches.map((m) => (
+                          <tr key={m.id}>
+                            <td className="px-3 py-2 font-semibold">{m.service}</td>
+                            <td className="px-3 py-2">{m.country}</td>
+                            <td className="px-3 py-2 font-mono">{m.code}</td>
+                            <td className="px-3 py-2">
+                              <span
+                                className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold border ${zoneBadgeClass(m.zone)}`}
+                              >
+                                {m.zone}
+                              </span>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+
+              <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs overflow-hidden">
+                <div className="px-4 py-2.5 border-b border-border/70 flex items-center justify-between">
+                  <h3 className="text-xs font-bold text-slate-900 dark:text-white">
+                    Estimated Vendor Rates ({formatExactNumber(lookupResult.rateMatches.length)})
+                  </h3>
+                  <span className="text-[11px] text-muted-foreground">
+                    {lookupResult.weight ? `≥ ${lookupResult.weight} kg` : "Enter weight"}
+                  </span>
+                </div>
+                <div className="overflow-x-auto max-h-[340px]">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 dark:bg-zinc-900 border-b text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      <tr>
+                        <th className="px-3 py-2">Vendor</th>
+                        <th className="px-3 py-2">Service</th>
+                        <th className="px-3 py-2">Zone</th>
+                        <th className="px-3 py-2 text-right">Slab</th>
+                        <th className="px-3 py-2 text-right">Price</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/60">
+                      {lookupResult.rateMatches.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="py-8 text-center text-xs text-muted-foreground">
+                            No matching vendor rates found for this query/weight.
+                          </td>
+                        </tr>
+                      ) : (
+                        lookupResult.rateMatches.map((rm) => (
+                          <tr key={rm.id}>
+                            <td className="px-3 py-2 font-semibold">{rm.vendor}</td>
+                            <td className="px-3 py-2">{rm.service}</td>
+                            <td className="px-3 py-2">
+                              <span
+                                className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold border ${zoneBadgeClass(rm.zone)}`}
+                              >
+                                {rm.zone}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 text-right tabular-nums">{rm.weight} kg</td>
+                            <td className="px-3 py-2 text-right tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
+                              {formatExactCurrency(rm.price, "PKR")}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+            </div>
+          )}
+        </TabsContent>
+      </Tabs>
+
+      {/* Add / Edit Zone Dialog */}
+      <Dialog open={zoneDialogOpen} onOpenChange={setZoneDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{editingZone ? "Edit Zone Mapping" : "Add Zone Mapping"}</DialogTitle>
+            <DialogDescription>
+              Map a destination country and ISO code to a carrier zone for a service.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div>
+              <Label className="text-xs mb-1 block">Service</Label>
+              <Input
+                value={zoneForm.service}
+                onChange={(e) => setZoneForm((p) => ({ ...p, service: e.target.value }))}
+                placeholder="e.g. DHL_PK"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label className="text-xs mb-1 block">Country Code</Label>
+                <Input
+                  value={zoneForm.code}
+                  onChange={(e) => setZoneForm((p) => ({ ...p, code: e.target.value }))}
+                  placeholder="US"
+                  className="font-mono uppercase"
+                />
+              </div>
+              <div>
+                <Label className="text-xs mb-1 block">Zone</Label>
+                <Input
+                  value={zoneForm.zone}
+                  onChange={(e) => setZoneForm((p) => ({ ...p, zone: e.target.value }))}
+                  placeholder="Zone 4"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-3">
+              <div className="col-span-2">
+                <Label className="text-xs mb-1 block">Country Name</Label>
+                <Input
+                  value={zoneForm.country}
+                  onChange={(e) => setZoneForm((p) => ({ ...p, country: e.target.value }))}
+                  placeholder="United States"
+                />
+              </div>
+              <div>
+                <Label className="text-xs mb-1 block">Phone Code</Label>
+                <Input
+                  value={zoneForm.phoneCode}
+                  onChange={(e) => setZoneForm((p) => ({ ...p, phoneCode: e.target.value }))}
+                  placeholder="+1"
+                  className="font-mono"
+                />
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setZoneDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={zoneSaving}
+              onClick={() => void handleSaveZone()}
+              className="bg-[#0057FF] hover:bg-[#0046CC] text-white"
+            >
+              {zoneSaving ? "Saving…" : editingZone ? "Save Changes" : "Add Zone"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Add / Edit Rate Dialog */}
+      <Dialog open={rateDialogOpen} onOpenChange={setRateDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{editingRate ? "Edit Rate Entry" : "Add Rate Entry"}</DialogTitle>
+            <DialogDescription>
+              Configure vendor pricing for a specific service, document type, zone, and weight slab.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label className="text-xs mb-1 block">Vendor</Label>
+                <Input
+                  value={rateForm.vendor}
+                  onChange={(e) => setRateForm((p) => ({ ...p, vendor: e.target.value }))}
+                  placeholder="Vendor name"
+                />
+              </div>
+              <div>
+                <Label className="text-xs mb-1 block">Service</Label>
+                <Input
+                  value={rateForm.service}
+                  onChange={(e) => setRateForm((p) => ({ ...p, service: e.target.value }))}
+                  placeholder="Service name"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label className="text-xs mb-1 block">Doc Type</Label>
+                <Input
+                  value={rateForm.docType}
+                  onChange={(e) => setRateForm((p) => ({ ...p, docType: e.target.value }))}
+                  placeholder="Non Document"
+                />
+              </div>
+              <div>
+                <Label className="text-xs mb-1 block">Zone</Label>
+                <Input
+                  value={rateForm.zone}
+                  onChange={(e) => setRateForm((p) => ({ ...p, zone: e.target.value }))}
+                  placeholder="Zone 1"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label className="text-xs mb-1 block">Weight (kg)</Label>
+                <Input
+                  type="number"
+                  step="0.5"
+                  min="0.1"
+                  value={rateForm.weight}
+                  onChange={(e) => setRateForm((p) => ({ ...p, weight: e.target.value }))}
+                  placeholder="1.0"
+                />
+              </div>
+              <div>
+                <Label className="text-xs mb-1 block">Price (PKR)</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  value={rateForm.price}
+                  onChange={(e) => setRateForm((p) => ({ ...p, price: e.target.value }))}
+                  placeholder="5000"
+                />
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRateDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={rateSaving}
+              onClick={() => void handleSaveRate()}
+              className="bg-[#0057FF] hover:bg-[#0046CC] text-white"
+            >
+              {rateSaving ? "Saving…" : editingRate ? "Save Changes" : "Add Rate"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Upload Excel Dialog */}
+      <Dialog open={uploadDialog !== null} onOpenChange={(o) => !o && setUploadDialog(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {uploadDialog === "zones" ? "Upload Zone Excel Sheet" : "Upload Vendor Rate List"}
+            </DialogTitle>
+            <DialogDescription>
+              {uploadDialog === "zones"
+                ? "Replaces existing zone mappings for the selected service."
+                : "Replaces existing rates for the selected vendor & service. Supports Document, Non Document, FedEx Pak, and Envelope sections."}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            {uploadDialog === "rates" && (
+              <div>
+                <Label className="text-xs mb-1 block">Vendor</Label>
+                <Select value={uploadVendor} onValueChange={setUploadVendor}>
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue placeholder="Choose Vendor" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {vendors.map((v) => (
+                      <SelectItem key={v.id} value={v.name}>
+                        {v.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+            <div>
+              <Label className="text-xs mb-1 block">Service</Label>
+              <Select value={uploadService} onValueChange={setUploadService}>
+                <SelectTrigger className="h-9 text-xs">
+                  <SelectValue placeholder="Choose Service" />
+                </SelectTrigger>
+                <SelectContent>
+                  {allServiceNames.map((name) => (
+                    <SelectItem key={name} value={name}>
+                      {name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div
+              onClick={() => fileInputRef.current?.click()}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                const dropped = e.dataTransfer.files?.[0];
+                if (dropped) setUploadFile(dropped);
+              }}
+              className="border-2 border-dashed border-slate-300 dark:border-zinc-700 rounded-xl p-6 text-center cursor-pointer hover:border-[#0057FF] transition-colors bg-slate-50/50 dark:bg-zinc-900/40"
+            >
+              <FileSpreadsheet className="w-8 h-8 mx-auto text-[#0057FF] mb-2" />
+              <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                {uploadFile ? uploadFile.name : "Click to select or drag & drop Excel (.xlsx, .xls)"}
+              </p>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                {uploadFile
+                  ? `${Math.round(uploadFile.size / 1024)} KB`
+                  : "Maximum clarity with standard carrier Excel templates"}
+              </p>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".xlsx,.xls"
+                hidden
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) setUploadFile(f);
+                  e.target.value = "";
+                }}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setUploadDialog(null)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={uploading || !uploadFile}
+              onClick={() => void handleUploadSubmit()}
+              className="bg-[#0057FF] hover:bg-[#0046CC] text-white"
+            >
+              {uploading ? "Uploading…" : "Upload & Import"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Confirm Delete Dialog */}
+      <Dialog open={deleteTarget !== null} onOpenChange={(o) => !o && setDeleteTarget(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Confirm Delete</DialogTitle>
+            <DialogDescription>
+              {deleteTarget?.kind === "zoneEntry" &&
+                `Delete zone mapping for "${deleteTarget.row.country}" (${deleteTarget.row.code} → ${deleteTarget.row.zone})?`}
+              {deleteTarget?.kind === "zoneService" &&
+                `Delete ALL zone mappings for service "${deleteTarget.displayName}"? This action cannot be undone.`}
+              {deleteTarget?.kind === "rateEntry" &&
+                `Delete rate entry for ${deleteTarget.row.vendor} / ${deleteTarget.row.service} (${deleteTarget.row.zone}, ${deleteTarget.row.weight} kg)?`}
+              {deleteTarget?.kind === "rateList" &&
+                `Delete the entire rate list for ${deleteTarget.vendor} - ${deleteTarget.service}? This action cannot be undone.`}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleteTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={deleting}
+              onClick={() => void handleConfirmDelete()}
+            >
+              {deleting ? "Deleting…" : "Delete"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

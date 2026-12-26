@@ -29,7 +29,12 @@ export const POST = createHandler({ errorMessage: "Error processing file" }, asy
     .catch(() => {});
   await upsertRateFilename(session.organizationId, "", svc, "zone", file.name, now);
 
-  return ok({ success: true, message: `Zone list uploaded successfully for ${service}`, count: parsedZones.length });
+  return ok({
+    success: true,
+    message: `Zone list uploaded successfully for ${service}`,
+    count: parsedZones.length,
+    filename: file.name,
+  });
 });
 
 export const GET = createHandler(async ({ session, searchParams }) => {
@@ -37,23 +42,80 @@ export const GET = createHandler(async ({ session, searchParams }) => {
   if (!service) return ok({ success: false, message: "Service not specified", data: [] });
 
   const svc = service.toLowerCase();
-  const [zones, vendorRows, uploadRes, fileRes] = await Promise.all([
-    prisma.zone.findMany({ where: orgWhere(session, { service: svc }) }),
+  const paginated = searchParams.get("paginated") === "true";
+  const zoneFilter = (searchParams.get("zone") || "").trim();
+  const search = (searchParams.get("search") || "").trim();
+
+  const where = orgWhere(session, {
+    service: svc,
+    ...(zoneFilter && zoneFilter !== "all" ? { zone: zoneFilter } : {}),
+    ...(search
+      ? {
+          OR: [
+            { code: { contains: search } },
+            { country: { contains: search } },
+            { zone: { contains: search } },
+            { phoneCode: { contains: search } },
+          ],
+        }
+      : {}),
+  });
+
+  const [vendorRows, uploadRes, fileRes, distinctZones] = await Promise.all([
     prisma.rate.findMany({ where: orgWhere(session, { service: svc }), select: { vendor: true }, distinct: ["vendor"] }),
     prisma.zoneUpload.findUnique({ where: { organizationId_service: { organizationId: session.organizationId, service: svc } }, select: { uploadedAt: true } }).catch(() => null),
     prisma.filename.findFirst({ where: orgWhere(session, { service: svc, fileType: "zone" }), select: { filename: true, uploadedAt: true } }).catch(() => null),
+    prisma.zone.findMany({ where: orgWhere(session, { service: svc }), select: { zone: true }, distinct: ["zone"] }),
   ]);
-
-  if (zones.length === 0) return ok({ success: false, message: "No zones found for service", data: [] });
 
   const vendors = vendorRows.map((v) => v.vendor);
   const uploadedAt = fileRes?.uploadedAt ?? uploadRes?.uploadedAt ?? null;
   const filename = fileRes?.filename ?? null;
+  const availableZoneBuckets = distinctZones.map((z) => z.zone).filter(Boolean);
+
+  if (paginated) {
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+    const limit = Math.min(200, Math.max(1, parseInt(searchParams.get("limit") || "25", 10) || 25));
+    const skip = (page - 1) * limit;
+    const allowedSort = new Set(["code", "country", "zone", "phoneCode"]);
+    const requestedSort = searchParams.get("sortField") || "country";
+    const sortField = allowedSort.has(requestedSort) ? requestedSort : "country";
+    const sortOrder = searchParams.get("sortOrder") === "desc" ? "desc" : "asc";
+
+    const [zones, total] = await Promise.all([
+      prisma.zone.findMany({
+        where,
+        orderBy: { [sortField]: sortOrder },
+        skip,
+        take: limit,
+      }),
+      prisma.zone.count({ where }),
+    ]);
+
+    return ok({
+      success: true,
+      data: zones.map((z) => ({ ...z, vendors, uploadedAt, filename })),
+      vendors,
+      availableZones: availableZoneBuckets,
+      uploadedAt,
+      filename,
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    });
+  }
+
+  const zones = await prisma.zone.findMany({ where });
+  if (zones.length === 0) return ok({ success: false, message: "No zones found for service", data: [], availableZones: availableZoneBuckets });
 
   return ok({
     success: true,
     data: zones.map((z) => ({ ...z, vendors, uploadedAt, filename })),
     vendors,
+    availableZones: availableZoneBuckets,
+    uploadedAt,
+    filename,
   });
 });
 
