@@ -1,7 +1,11 @@
 import { createJournalEntryForPaymentProcess } from "@/lib/accounts/createJournalEntryForPaymentProcess";
 import { addCustomerTransaction, addVendorTransaction } from "@/lib/server/ledger";
 import { money, round2 } from "@/lib/core/format";
-import { parseDateInputAsLocalDate } from "@/lib/noteFormats";
+import {
+  isCustomerCreditNoteReference,
+  isVendorDebitNoteReference,
+  parseDateInputAsLocalDate,
+} from "@/lib/noteFormats";
 
 export type PlannedAllocation = { invoiceId: number; invoiceNumber: string; amount: number };
 
@@ -160,10 +164,25 @@ export async function processPaymentWithAllocation(
       const planned: PlannedAllocation[] =
         amountForInvoice > 0 ? [{ invoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber, amount: amountForInvoice }] : [];
 
-      let allocationResult: Awaited<ReturnType<typeof allocateExcessPayment>> | null = null;
+      let excessPlanned: PlannedAllocation[] = [];
+      let allocationResult: {
+        allocations: Array<{ invoiceNumber: string; amount: number; status: string }>;
+        remainingUnallocated: number;
+        totalAllocated: number;
+        planned: PlannedAllocation[];
+      } | null = null;
       if (overpaymentAmount > 0.01) {
-        allocationResult = await allocateExcessPayment(tx, invoice.customerId, invoice.vendorId, overpaymentAmount, invoiceNumber, reference, paymentType, paymentDate, orgId);
-        planned.push(...(allocationResult.planned ?? []));
+        excessPlanned = await planExcessAllocations(
+          tx, orgId, paymentType, invoice.customerId, invoice.vendorId, invoiceNumber, overpaymentAmount
+        );
+        const totalAllocated = round2(excessPlanned.reduce((s, p) => s + p.amount, 0));
+        allocationResult = {
+          allocations: excessPlanned.map((p) => ({ invoiceNumber: p.invoiceNumber, amount: p.amount, status: "" })),
+          remainingUnallocated: Math.max(0, round2(overpaymentAmount - totalAllocated)),
+          totalAllocated,
+          planned: excessPlanned,
+        };
+        planned.push(...excessPlanned);
       }
 
       const baseDesc = description || `Payment for invoice ${invoiceNumber}`;
@@ -225,23 +244,32 @@ export async function processPaymentWithAllocation(
 }
 
 export async function calculateInvoicePaymentStatus(
-  prisma: any, invoiceNumber: string, invoiceAmount: number, organizationId?: number, invoiceId?: number
+  prisma: any, invoiceNumber: string, invoiceAmount: number, organizationId?: number, invoiceId?: number, profile?: string
 ) {
   const orgId = requireOrgId(organizationId);
   let resolvedId = invoiceId;
+  let resolvedProfile = profile;
   let amount = money(invoiceAmount);
 
   if (resolvedId == null) {
-    const invoice = await prisma.invoice.findUnique({ where: invoiceKey(orgId, invoiceNumber), select: { id: true, totalAmount: true } });
+    const invoice = await prisma.invoice.findUnique({ where: invoiceKey(orgId, invoiceNumber), select: { id: true, totalAmount: true, profile: true } });
     if (!invoice) return { status: "Unpaid", totalPaid: 0, remainingAmount: amount, totalAmount: amount };
     resolvedId = invoice.id;
+    resolvedProfile = resolvedProfile ?? invoice.profile;
     amount = money(invoice.totalAmount);
   }
+
+  const txTypeFilter =
+    resolvedProfile === "Vendor"
+      ? { transactionType: "EXPENSE" }
+      : resolvedProfile === "Customer"
+        ? { transactionType: "INCOME" }
+        : {};
 
   const [allocationSum, directPayments] = await Promise.all([
     prisma.paymentAllocation.aggregate({ where: { organizationId: orgId, invoiceId: resolvedId }, _sum: { amount: true } }),
     prisma.payment.findMany({
-      where: { organizationId: orgId, invoice: invoiceNumber },
+      where: { organizationId: orgId, invoice: invoiceNumber, ...txTypeFilter },
       select: { amount: true, allocations: { select: { invoiceId: true, amount: true } } },
     }),
   ]);
@@ -323,4 +351,406 @@ export async function reallocatePaymentAcrossInvoices(prisma: any, organizationI
   };
 
   return typeof prisma.$transaction === "function" ? prisma.$transaction(run, { timeout: 30000, maxWait: 10000 }) : run(prisma);
+}
+
+// ─── Party-Wide FIFO Reallocation & Auto-Credit Application ──────────────────
+
+export type FifoInvoiceInput = {
+  id: number;
+  invoiceNumber: string;
+  totalAmount: number;
+  status: string;
+  effectiveDate: Date;
+  shipmentId?: number | null;
+};
+
+export type FifoPaymentInput = {
+  id: number;
+  amount: number;
+  date: Date;
+};
+
+export type FifoAllocationRow = {
+  paymentId: number;
+  invoiceId: number;
+  amount: number;
+};
+
+export type FifoInvoiceUpdate = {
+  id: number;
+  invoiceNumber: string;
+  shipmentId: number | null;
+  oldStatus: string;
+  newStatus: string;
+  paidAmount: number;
+  remainingAmount: number;
+};
+
+/** Pure FIFO allocation planner across all invoices and payments for a single party. */
+export function planPartyFifoReallocation(
+  invoices: FifoInvoiceInput[],
+  payments: FifoPaymentInput[]
+) {
+  const sortedInvoices = [...invoices].sort((a, b) => {
+    const diff = a.effectiveDate.getTime() - b.effectiveDate.getTime();
+    return diff !== 0 ? diff : a.id - b.id;
+  });
+  const sortedPayments = [...payments].sort((a, b) => {
+    const diff = a.date.getTime() - b.date.getTime();
+    return diff !== 0 ? diff : a.id - b.id;
+  });
+
+  const remainingByInv = new Map<number, number>();
+  const paidByInv = new Map<number, number>();
+  for (const inv of sortedInvoices) {
+    remainingByInv.set(inv.id, Math.max(0, round2(money(inv.totalAmount))));
+    paidByInv.set(inv.id, 0);
+  }
+
+  const allocations: FifoAllocationRow[] = [];
+  let invIdx = 0;
+  let unallocatedCredit = 0;
+  let totalPayments = 0;
+
+  for (const pay of sortedPayments) {
+    let left = Math.max(0, round2(money(pay.amount)));
+    totalPayments = round2(totalPayments + left);
+    if (left <= 0.009) continue;
+
+    while (left > 0.009 && invIdx < sortedInvoices.length) {
+      const inv = sortedInvoices[invIdx];
+      const due = remainingByInv.get(inv.id) ?? 0;
+      if (due <= 0.009) {
+        invIdx++;
+        continue;
+      }
+      const applied = round2(Math.min(left, due));
+      if (applied > 0.009) {
+        allocations.push({ paymentId: pay.id, invoiceId: inv.id, amount: applied });
+        paidByInv.set(inv.id, round2((paidByInv.get(inv.id) ?? 0) + applied));
+        const nextDue = Math.max(0, round2(due - applied));
+        remainingByInv.set(inv.id, nextDue);
+        left = Math.max(0, round2(left - applied));
+        if (nextDue <= 0.009) invIdx++;
+      } else {
+        break;
+      }
+    }
+
+    if (left > 0.009) {
+      unallocatedCredit = round2(unallocatedCredit + left);
+    }
+  }
+
+  let paidCount = 0;
+  let partialCount = 0;
+  let unpaidCount = 0;
+  let statusChangedCount = 0;
+  let totalInvoiced = 0;
+
+  const invoiceUpdates: FifoInvoiceUpdate[] = sortedInvoices.map((inv) => {
+    const totalAmt = Math.max(0, round2(money(inv.totalAmount)));
+    totalInvoiced = round2(totalInvoiced + totalAmt);
+    const paidAmount = round2(paidByInv.get(inv.id) ?? 0);
+    let remainingAmount = Math.max(0, round2(totalAmt - paidAmount));
+
+    let newStatus: string;
+    if (remainingAmount <= 0.009 && totalAmt > 0) {
+      newStatus = "Paid";
+      remainingAmount = 0;
+      paidCount++;
+    } else if (paidAmount > 0.009) {
+      newStatus = "Partial";
+      partialCount++;
+    } else if (inv.status === "Overdue") {
+      newStatus = "Overdue";
+      unpaidCount++;
+    } else {
+      newStatus = "Unpaid";
+      unpaidCount++;
+    }
+
+    if (inv.status !== newStatus) statusChangedCount++;
+    return {
+      id: inv.id,
+      invoiceNumber: inv.invoiceNumber,
+      shipmentId: inv.shipmentId ?? null,
+      oldStatus: inv.status,
+      newStatus,
+      paidAmount,
+      remainingAmount,
+    };
+  });
+
+  return {
+    allocations,
+    invoiceUpdates,
+    summary: {
+      invoicesEvaluated: sortedInvoices.length,
+      paymentsApplied: sortedPayments.length,
+      allocationsCreated: allocations.length,
+      paidCount,
+      partialCount,
+      unpaidCount,
+      statusChangedCount,
+      totalInvoiced,
+      totalPayments,
+      unallocatedCredit,
+    },
+  };
+}
+
+/**
+ * Rebuilds PaymentAllocation rows and Invoice statuses for a single vendor or customer
+ * strictly FIFO from real payments. Never mutates Payments, Ledger rows, or Journal Entries.
+ */
+export async function syncPartyInvoiceStatuses(
+  prisma: any,
+  organizationId: number,
+  partyType: "vendor" | "customer",
+  partyId: number
+) {
+  const orgId = requireOrgId(organizationId);
+  const isVendor = partyType === "vendor";
+
+  const [rawInvoices, rawPayments] = await Promise.all([
+    prisma.invoice.findMany({
+      where: isVendor
+        ? { organizationId: orgId, vendorId: partyId, profile: "Vendor", status: { notIn: ["Cancelled", "Pending Cost"] } }
+        : { organizationId: orgId, customerId: partyId, profile: "Customer", status: { notIn: ["Cancelled", "Pending Cost"] } },
+      select: {
+        id: true,
+        invoiceNumber: true,
+        totalAmount: true,
+        status: true,
+        invoiceDate: true,
+        shipmentId: true,
+        shipment: isVendor
+          ? { select: { shipmentDate: true, cosPending: true } }
+          : { select: { shipmentDate: true } },
+      },
+    }),
+    prisma.payment.findMany({
+      where: isVendor
+        ? { organizationId: orgId, transactionType: "EXPENSE", toVendorId: partyId }
+        : { organizationId: orgId, transactionType: "INCOME", fromCustomerId: partyId },
+      select: { id: true, amount: true, date: true, reference: true },
+    }),
+  ]);
+
+  const invoices: FifoInvoiceInput[] = rawInvoices
+    .filter((inv: any) => money(inv.totalAmount) > 0 && (!isVendor || inv.shipment?.cosPending !== true))
+    .map((inv: any) => ({
+      id: inv.id,
+      invoiceNumber: inv.invoiceNumber,
+      totalAmount: money(inv.totalAmount),
+      status: inv.status,
+      effectiveDate: new Date(inv.shipment?.shipmentDate ?? inv.invoiceDate),
+      shipmentId: inv.shipmentId ?? null,
+    }));
+
+  const payments: FifoPaymentInput[] = rawPayments
+    .filter(
+      (p: any) =>
+        money(p.amount) > 0 &&
+        !(isVendor ? isVendorDebitNoteReference(p.reference) : isCustomerCreditNoteReference(p.reference))
+    )
+    .map((p: any) => ({
+      id: p.id,
+      amount: money(p.amount),
+      date: new Date(p.date),
+    }));
+
+  const plan = planPartyFifoReallocation(invoices, payments);
+  const paymentIds = payments.map((p) => p.id);
+  const invoiceIds = invoices.map((i) => i.id);
+
+  const applyTx = async (tx: any) => {
+    if (paymentIds.length > 0 && invoiceIds.length > 0) {
+      await tx.paymentAllocation.deleteMany({
+        where: {
+          organizationId: orgId,
+          OR: [{ paymentId: { in: paymentIds } }, { invoiceId: { in: invoiceIds } }],
+        },
+      });
+    } else if (paymentIds.length > 0) {
+      await tx.paymentAllocation.deleteMany({
+        where: { organizationId: orgId, paymentId: { in: paymentIds } },
+      });
+    } else if (invoiceIds.length > 0) {
+      await tx.paymentAllocation.deleteMany({
+        where: { organizationId: orgId, invoiceId: { in: invoiceIds } },
+      });
+    }
+
+    const CHUNK = 500;
+    for (let i = 0; i < plan.allocations.length; i += CHUNK) {
+      const slice = plan.allocations.slice(i, i + CHUNK);
+      await tx.paymentAllocation.createMany({
+        data: slice.map((a) => ({
+          organizationId: orgId,
+          paymentId: a.paymentId,
+          invoiceId: a.invoiceId,
+          amount: a.amount,
+        })),
+      });
+    }
+
+    const invIdsByStatus = new Map<string, number[]>();
+    const shipIdsByStatus = new Map<string, number[]>();
+    for (const upd of plan.invoiceUpdates) {
+      if (upd.oldStatus === upd.newStatus) continue;
+      const list = invIdsByStatus.get(upd.newStatus) ?? [];
+      list.push(upd.id);
+      invIdsByStatus.set(upd.newStatus, list);
+
+      if (!isVendor && upd.shipmentId != null) {
+        const sList = shipIdsByStatus.get(upd.newStatus) ?? [];
+        sList.push(upd.shipmentId);
+        shipIdsByStatus.set(upd.newStatus, sList);
+      }
+    }
+
+    for (const [status, ids] of invIdsByStatus.entries()) {
+      await tx.invoice.updateMany({
+        where: { organizationId: orgId, id: { in: ids } },
+        data: { status },
+      });
+    }
+    if (!isVendor) {
+      for (const [status, sIds] of shipIdsByStatus.entries()) {
+        await tx.shipment.updateMany({
+          where: { organizationId: orgId, id: { in: sIds } },
+          data: { invoiceStatus: status },
+        });
+      }
+    }
+  };
+
+  if (typeof prisma.$transaction === "function") {
+    await prisma.$transaction(applyTx, { timeout: 60000, maxWait: 15000 });
+  } else {
+    await applyTx(prisma);
+  }
+
+  return { partyType, partyId, ...plan.summary };
+}
+
+/** Runs FIFO invoice status sync across all vendors and/or customers with active invoices. */
+export async function syncAllPartyInvoiceStatuses(
+  prisma: any,
+  organizationId: number,
+  scope: "vendor" | "customer" | "all" = "all"
+) {
+  const orgId = requireOrgId(organizationId);
+  const details: Array<Awaited<ReturnType<typeof syncPartyInvoiceStatuses>>> = [];
+
+  if (scope === "vendor" || scope === "all") {
+    const groups = await prisma.invoice.groupBy({
+      by: ["vendorId"],
+      where: { organizationId: orgId, profile: "Vendor", vendorId: { not: null }, status: { not: "Cancelled" } },
+    });
+    for (const g of groups) {
+      if (g.vendorId != null) {
+        details.push(await syncPartyInvoiceStatuses(prisma, orgId, "vendor", g.vendorId));
+      }
+    }
+  }
+
+  if (scope === "customer" || scope === "all") {
+    const groups = await prisma.invoice.groupBy({
+      by: ["customerId"],
+      where: { organizationId: orgId, profile: "Customer", customerId: { not: null }, status: { not: "Cancelled" } },
+    });
+    for (const g of groups) {
+      if (g.customerId != null) {
+        details.push(await syncPartyInvoiceStatuses(prisma, orgId, "customer", g.customerId));
+      }
+    }
+  }
+
+  return {
+    partiesSynced: details.length,
+    invoicesUpdated: details.reduce((s, d) => s + d.statusChangedCount, 0),
+    allocationsCreated: details.reduce((s, d) => s + d.allocationsCreated, 0),
+    paidCount: details.reduce((s, d) => s + d.paidCount, 0),
+    partialCount: details.reduce((s, d) => s + d.partialCount, 0),
+    unpaidCount: details.reduce((s, d) => s + d.unpaidCount, 0),
+    details,
+  };
+}
+
+/**
+ * Applies any existing unallocated party payments (advance / earlier lump-sum credit)
+ * to a newly created or newly priced invoice inside an active transaction.
+ */
+export async function applyUnallocatedPartyCreditToInvoice(
+  tx: any,
+  organizationId: number,
+  partyType: "vendor" | "customer",
+  partyId: number,
+  invoice: { id: number; invoiceNumber: string; totalAmount: number; shipmentId?: number | null }
+) {
+  const orgId = requireOrgId(organizationId);
+  const totalAmount = round2(money(invoice.totalAmount));
+  if (totalAmount <= 0.009) return { appliedAmount: 0, status: "Unpaid" };
+
+  const isVendor = partyType === "vendor";
+  const profile = isVendor ? "Vendor" : "Customer";
+  const current = await calculateInvoicePaymentStatus(
+    tx, invoice.invoiceNumber, totalAmount, orgId, invoice.id, profile
+  );
+  let remaining = round2(Math.max(0, current.remainingAmount));
+  if (remaining <= 0.009) return { appliedAmount: 0, status: current.status };
+
+  const payments = await tx.payment.findMany({
+    where: isVendor
+      ? { organizationId: orgId, transactionType: "EXPENSE", toVendorId: partyId }
+      : { organizationId: orgId, transactionType: "INCOME", fromCustomerId: partyId },
+    orderBy: [{ date: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      amount: true,
+      reference: true,
+      allocations: { select: { amount: true } },
+    },
+  });
+
+  const rowsToCreate: Array<{ organizationId: number; paymentId: number; invoiceId: number; amount: number }> = [];
+  let appliedAmount = 0;
+
+  for (const p of payments) {
+    if (remaining <= 0.009) break;
+    if (isVendor ? isVendorDebitNoteReference(p.reference) : isCustomerCreditNoteReference(p.reference)) continue;
+    const allocatedSum = (p.allocations ?? []).reduce((s: number, a: any) => s + money(a.amount), 0);
+    const unallocated = round2(Math.max(0, money(p.amount) - allocatedSum));
+    if (unallocated <= 0.009) continue;
+
+    const take = round2(Math.min(remaining, unallocated));
+    if (take <= 0.009) continue;
+    rowsToCreate.push({ organizationId: orgId, paymentId: p.id, invoiceId: invoice.id, amount: take });
+    appliedAmount = round2(appliedAmount + take);
+    remaining = round2(Math.max(0, remaining - take));
+  }
+
+  if (rowsToCreate.length === 0 || appliedAmount <= 0.009) {
+    return { appliedAmount: 0, status: current.status };
+  }
+
+  await tx.paymentAllocation.createMany({ data: rowsToCreate });
+  const next = await calculateInvoicePaymentStatus(
+    tx, invoice.invoiceNumber, totalAmount, orgId, invoice.id, profile
+  );
+  await tx.invoice.update({
+    where: { id: invoice.id },
+    data: { status: next.status },
+  });
+  if (!isVendor && invoice.shipmentId != null) {
+    await tx.shipment.update({
+      where: { id: invoice.shipmentId },
+      data: { invoiceStatus: next.status },
+    });
+  }
+
+  return { appliedAmount, status: next.status };
 }

@@ -4,6 +4,7 @@ import { createHandler, HttpError, ok } from "@/lib/api/handler";
 import { orgData, orgWhere } from "@/lib/core/tenant";
 import { withUniqueRetry } from "@/lib/core/format";
 import { assertPeriodOpen } from "@/lib/accounts/accountingGuards";
+import { applyUnallocatedPartyCreditToInvoice } from "@/lib/accounts/invoicePayments";
 import { generateInvoiceNumber } from "@/lib/server/ledger";
 import { parseDateInputAsLocalDate } from "@/lib/noteFormats";
 import {
@@ -228,6 +229,41 @@ export const POST = createHandler(
                 discount: discountAmount,
                 debitDescription,
               });
+
+              if (customerId && customerTotalCost > 0) {
+                const applied = await applyUnallocatedPartyCreditToInvoice(
+                  tx,
+                  session.organizationId,
+                  "customer",
+                  customerId,
+                  {
+                    id: customerInvoice.id,
+                    invoiceNumber: customerInvoice.invoiceNumber,
+                    totalAmount: customerTotalCost,
+                    shipmentId: shipment.id,
+                  }
+                );
+                if (applied.appliedAmount > 0) {
+                  customerInvoice.status = applied.status;
+                }
+              }
+              if (!isCosPending && vendorId && vendorTotalCost > 0) {
+                const applied = await applyUnallocatedPartyCreditToInvoice(
+                  tx,
+                  session.organizationId,
+                  "vendor",
+                  vendorId,
+                  {
+                    id: vendorInvoice.id,
+                    invoiceNumber: vendorInvoice.invoiceNumber,
+                    totalAmount: vendorTotalCost,
+                    shipmentId: null,
+                  }
+                );
+                if (applied.appliedAmount > 0) {
+                  vendorInvoice.status = applied.status;
+                }
+              }
 
               return {
                 shipment,

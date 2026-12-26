@@ -24,6 +24,8 @@ export const GET = createHandler(
       customerTxGroups,
       vendorInvGroups,
       customerInvGroups,
+      vendorOpenInvGroups,
+      customerOpenInvGroups,
       vendorPayGroups,
       customerPayGroups,
       allJes,
@@ -101,6 +103,28 @@ export const GET = createHandler(
         where: orgWhere(session, { profile: "Customer", customerId: { not: null }, status: { not: "Cancelled" } }),
         _sum: { totalAmount: true },
       }),
+      prisma.invoice.groupBy({
+        by: ["vendorId", "status"],
+        where: orgWhere(session, {
+          profile: "Vendor",
+          vendorId: { not: null },
+          status: { in: ["Unpaid", "Partial", "Overdue", "Pending"] },
+          totalAmount: { gt: 0 },
+        }),
+        _count: { _all: true },
+        _sum: { totalAmount: true },
+      }),
+      prisma.invoice.groupBy({
+        by: ["customerId", "status"],
+        where: orgWhere(session, {
+          profile: "Customer",
+          customerId: { not: null },
+          status: { in: ["Unpaid", "Partial", "Overdue", "Pending"] },
+          totalAmount: { gt: 0 },
+        }),
+        _count: { _all: true },
+        _sum: { totalAmount: true },
+      }),
       prisma.payment.groupBy({
         by: ["toVendorId"],
         where: orgWhere(session, { transactionType: "EXPENSE", toVendorId: { not: null } }),
@@ -170,6 +194,38 @@ export const GET = createHandler(
       else if (r.type === "CREDIT") e.c += money(r._sum.amount);
       vTxMap.set(r.vendorId, e);
     }
+    const vOpenMap = new Map<number, { openCount: number; openSum: number; unpaidOnlySum: number }>();
+    for (const r of vendorOpenInvGroups) {
+      if (r.vendorId == null) continue;
+      const e = vOpenMap.get(r.vendorId) ?? { openCount: 0, openSum: 0, unpaidOnlySum: 0 };
+      const sumAmt = money(r._sum.totalAmount);
+      e.openCount += r._count._all;
+      e.openSum = round2(e.openSum + sumAmt);
+      if (r.status !== "Partial") e.unpaidOnlySum = round2(e.unpaidOnlySum + sumAmt);
+      vOpenMap.set(r.vendorId, e);
+    }
+
+    const cOpenMap = new Map<number, { openCount: number; openSum: number; unpaidOnlySum: number }>();
+    for (const r of customerOpenInvGroups) {
+      if (r.customerId == null) continue;
+      const e = cOpenMap.get(r.customerId) ?? { openCount: 0, openSum: 0, unpaidOnlySum: 0 };
+      const sumAmt = money(r._sum.totalAmount);
+      e.openCount += r._count._all;
+      e.openSum = round2(e.openSum + sumAmt);
+      if (r.status !== "Partial") e.unpaidOnlySum = round2(e.unpaidOnlySum + sumAmt);
+      cOpenMap.set(r.customerId, e);
+    }
+
+    const invoiceStatusMismatches: Array<{
+      partyType: "vendor" | "customer";
+      partyId: number;
+      name: string;
+      ledgerOwed: number;
+      openCount: number;
+      openSum: number;
+      unpaidOnlySum: number;
+    }> = [];
+
     const vInvMap = new Map(vendorInvGroups.map((r) => [r.vendorId!, money(r._sum.totalAmount)]));
     const vPayMap = new Map(vendorPayGroups.map((r) => [r.toVendorId!, money(r._sum.amount)]));
 
@@ -197,6 +253,22 @@ export const GET = createHandler(
           debitDrift,
           creditDrift,
         });
+      }
+
+      const open = vOpenMap.get(v.id);
+      if (open && open.openCount > 0) {
+        const effectiveOwed = round2(Math.max(0, Math.max(invoicesSum - paymentsSum, tx.d - tx.c)));
+        if (effectiveOwed <= 0.05 || open.unpaidOnlySum > effectiveOwed + 1) {
+          invoiceStatusMismatches.push({
+            partyType: "vendor",
+            partyId: v.id,
+            name: v.CompanyName,
+            ledgerOwed: effectiveOwed,
+            openCount: open.openCount,
+            openSum: open.openSum,
+            unpaidOnlySum: open.unpaidOnlySum,
+          });
+        }
       }
     }
 
@@ -234,6 +306,22 @@ export const GET = createHandler(
           debitDrift,
           creditDrift,
         });
+      }
+
+      const open = cOpenMap.get(c.id);
+      if (open && open.openCount > 0) {
+        const effectiveOwed = round2(Math.max(0, Math.max(invoicesSum - paymentsSum, tx.d - tx.c)));
+        if (effectiveOwed <= 0.05 || open.unpaidOnlySum > effectiveOwed + 1) {
+          invoiceStatusMismatches.push({
+            partyType: "customer",
+            partyId: c.id,
+            name: c.CompanyName,
+            ledgerOwed: effectiveOwed,
+            openCount: open.openCount,
+            openSum: open.openSum,
+            unpaidOnlySum: open.unpaidOnlySum,
+          });
+        }
       }
     }
 
@@ -301,11 +389,13 @@ export const GET = createHandler(
       pendingCosCount: pendingCosShipments.length,
       inflatedCosCount: inflatedCosShipments.length,
       partyDriftCount: partyDrift.length,
+      invoiceStatusMismatchCount: invoiceStatusMismatches.length,
       unbalancedJeCount: unbalancedJournalEntries.length,
       duplicatePaymentCount: possibleDuplicates.length,
       totalActionable:
         pendingCosShipments.length +
         partyDrift.length +
+        invoiceStatusMismatches.length +
         unbalancedJournalEntries.length +
         possibleDuplicates.length,
       lockDate,
@@ -330,6 +420,7 @@ export const GET = createHandler(
       })),
       inflatedCosShipments,
       partyDrift,
+      invoiceStatusMismatches,
       unbalancedJournalEntries,
       possibleDuplicates,
     });

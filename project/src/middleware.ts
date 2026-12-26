@@ -30,6 +30,7 @@ export async function middleware(req: NextRequest) {
   // Safepay webhooks) omit Origin entirely and are unaffected.
   if (
     pathname.startsWith("/api") &&
+    !pathname.startsWith("/api/v1/") &&
     !["GET", "HEAD", "OPTIONS"].includes(req.method)
   ) {
     const origin = req.headers.get("origin");
