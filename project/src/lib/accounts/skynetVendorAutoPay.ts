@@ -15,22 +15,102 @@ export function isApxLogisticsVendor(companyName: string): boolean {
   return n.includes("apx") && n.includes("logistics");
 }
 
-async function vendorExpensePaidTotalsByInvoice(
+/** Parse legacy `| ALLOCATIONS:inv1:amt1|inv2:amt2` suffixes stored in Payment.description. */
+export function parseLegacyAllocations(
+  description: string | null | undefined
+): Array<{ invoiceNumber: string; amount: number }> {
+  if (!description || !description.includes("ALLOCATIONS:")) return [];
+  const raw = description.split("ALLOCATIONS:")[1]?.trim().split(/\s/)[0] ?? "";
+  if (!raw) return [];
+  const out: Array<{ invoiceNumber: string; amount: number }> = [];
+  for (const pair of raw.split("|")) {
+    const [invRaw, amtRaw] = pair.split(":");
+    const invoiceNumber = (invRaw ?? "").trim();
+    const amount = round2(parseFloat((amtRaw ?? "").trim()));
+    if (invoiceNumber && Number.isFinite(amount) && amount > 0) {
+      out.push({ invoiceNumber, amount });
+    }
+  }
+  return out;
+}
+
+export async function vendorExpensePaidTotalsByInvoice(
   prisma: PrismaClient,
   organizationId: number,
-  invoiceNumbers: string[]
+  vendorId: number,
+  invoices: Array<{ id: number; invoiceNumber: string }>
 ): Promise<Map<string, number>> {
   const map = new Map<string, number>();
-  if (invoiceNumbers.length === 0) return map;
+  if (invoices.length === 0) return map;
 
-  const rows = await prisma.payment.groupBy({
-    by: ["invoice"],
-    where: { organizationId, transactionType: "EXPENSE", invoice: { in: invoiceNumbers } },
-    _sum: { amount: true },
-  });
-  for (const row of rows) {
-    if (row.invoice) map.set(row.invoice, money(row._sum.amount));
+  const add = (invoiceNumber: string, amount: number) => {
+    if (!invoiceNumber || amount <= 0) return;
+    map.set(invoiceNumber, round2((map.get(invoiceNumber) ?? 0) + amount));
+  };
+
+  const invoiceIdToNum = new Map(invoices.map((i) => [i.id, i.invoiceNumber]));
+  const invoiceIds = invoices.map((i) => i.id);
+  const invoiceNumbers = invoices.map((i) => i.invoiceNumber);
+
+  const [allocRows, directPayments] = await Promise.all([
+    prisma.paymentAllocation.groupBy({
+      by: ["invoiceId"],
+      where: { organizationId, invoiceId: { in: invoiceIds } },
+      _sum: { amount: true },
+    }),
+    prisma.payment.findMany({
+      where: {
+        organizationId,
+        transactionType: "EXPENSE",
+        OR: [{ toVendorId: vendorId }, { invoice: { in: invoiceNumbers } }],
+      },
+      select: {
+        amount: true,
+        invoice: true,
+        description: true,
+        allocations: { select: { invoiceId: true, amount: true } },
+      },
+    }),
+  ]);
+
+  for (const row of allocRows) {
+    const invNum = invoiceIdToNum.get(row.invoiceId);
+    if (invNum) add(invNum, money(row._sum.amount));
   }
+
+  for (const p of directPayments) {
+    const payAmt = money(p.amount);
+    const allocs = p.allocations ?? [];
+    if (allocs.length > 0) {
+      const allocatedSum = allocs.reduce((s, a) => s + money(a.amount), 0);
+      const primaryNum = p.invoice?.trim() || "";
+      const primaryAllocated = primaryNum
+        ? allocs.some((a) => invoiceIdToNum.get(a.invoiceId) === primaryNum)
+        : true;
+      if (primaryNum && !primaryAllocated) {
+        add(primaryNum, Math.max(0, round2(payAmt - allocatedSum)));
+      }
+      continue;
+    }
+
+    const legacy = parseLegacyAllocations(p.description);
+    if (legacy.length > 0) {
+      let legacySum = 0;
+      for (const item of legacy) {
+        add(item.invoiceNumber, item.amount);
+        legacySum = round2(legacySum + item.amount);
+      }
+      if (p.invoice?.trim()) {
+        add(p.invoice.trim(), Math.max(0, round2(payAmt - legacySum)));
+      }
+      continue;
+    }
+
+    if (p.invoice?.trim()) {
+      add(p.invoice.trim(), payAmt);
+    }
+  }
+
   return map;
 }
 
@@ -126,7 +206,7 @@ export async function runVendorBulkAutoPay(
   }
 
   const [paidByInvoice, jeBase] = await Promise.all([
-    vendorExpensePaidTotalsByInvoice(prisma, organizationId, invoices.map((i) => i.invoiceNumber)),
+    vendorExpensePaidTotalsByInvoice(prisma, organizationId, vendorId, invoices),
     getJournalEntryBase(prisma),
   ]);
 
@@ -137,7 +217,7 @@ export async function runVendorBulkAutoPay(
   for (let i = 0; i < invoices.length; i++) {
     const inv = invoices[i];
     const remaining = round2(Math.max(0, money(inv.totalAmount) - (paidByInvoice.get(inv.invoiceNumber) ?? 0)));
-    if (remaining <= 0.005) {
+    if (inv.status === "Paid" || remaining <= 0.005) {
       log?.(`[${i + 1}/${invoices.length}] ${inv.invoiceNumber} — skip (already paid)`);
       results.push({ invoiceNumber: inv.invoiceNumber, success: true, skipped: true, message: "Already paid" });
       continue;

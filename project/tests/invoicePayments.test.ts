@@ -3,6 +3,10 @@ import {
   calculateInvoicePaymentStatus,
   planFifoAllocations,
 } from "@/lib/accounts/invoicePayments";
+import {
+  parseLegacyAllocations,
+  vendorExpensePaidTotalsByInvoice,
+} from "@/lib/accounts/skynetVendorAutoPay";
 
 describe("planFifoAllocations", () => {
   it("keeps one payment's cash split across invoices FIFO without inventing extra payments", () => {
@@ -95,5 +99,78 @@ describe("calculateInvoicePaymentStatus", () => {
       remainingAmount: 5000,
       totalAmount: 5000,
     });
+  });
+});
+
+describe("parseLegacyAllocations", () => {
+  it("extracts invoice allocations from legacy description suffixes", () => {
+    expect(
+      parseLegacyAllocations(
+        "IB-Funds Transfer | ALLOCATIONS:600647:13160.00|600712:6316.00|bad:0|empty:"
+      )
+    ).toEqual([
+      { invoiceNumber: "600647", amount: 13160 },
+      { invoiceNumber: "600712", amount: 6316 },
+    ]);
+    expect(parseLegacyAllocations("Cash Paid")).toEqual([]);
+    expect(parseLegacyAllocations(null)).toEqual([]);
+  });
+});
+
+describe("vendorExpensePaidTotalsByInvoice", () => {
+  it("accounts for PaymentAllocation rows and legacy ALLOCATIONS descriptions without double-counting", async () => {
+    const invoices = [
+      { id: 1, invoiceNumber: "617932" },
+      { id: 2, invoiceNumber: "617937" },
+      { id: 3, invoiceNumber: "600647" },
+      { id: 4, invoiceNumber: "600712" },
+      { id: 5, invoiceNumber: "601207" },
+      { id: 6, invoiceNumber: "607327" },
+    ];
+    const mockPrisma = {
+      paymentAllocation: {
+        groupBy: async () => [{ invoiceId: 6, _sum: { amount: 25306 } }],
+      },
+      payment: {
+        findMany: async () => [
+          // Allocated via PaymentAllocation table (must not double count)
+          {
+            amount: 25306,
+            invoice: "607327",
+            description: "Cash Paid",
+            allocations: [{ invoiceId: 6, amount: 25306 }],
+          },
+          // Legacy payment with excess allocated via description string
+          {
+            amount: 10183,
+            invoice: "601207",
+            description: "Cash Paid | ALLOCATIONS:600647:6563.00",
+            allocations: [],
+          },
+          // Multi-invoice legacy allocation
+          {
+            amount: 20000,
+            invoice: "617932",
+            description: "IBFT | ALLOCATIONS:617937:7630.00|600712:6316.00",
+            allocations: [],
+          },
+          // Plain unallocated direct payment
+          {
+            amount: 5000,
+            invoice: "600647",
+            description: "IBFT",
+            allocations: [],
+          },
+        ],
+      },
+    } as any;
+
+    const totals = await vendorExpensePaidTotalsByInvoice(mockPrisma, 1, 3, invoices);
+    expect(totals.get("607327")).toBe(25306);
+    expect(totals.get("601207")).toBe(3620);
+    expect(totals.get("600647")).toBe(11563);
+    expect(totals.get("617932")).toBe(6054);
+    expect(totals.get("617937")).toBe(7630);
+    expect(totals.get("600712")).toBe(6316);
   });
 });

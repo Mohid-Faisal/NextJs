@@ -122,31 +122,37 @@ function sortByVoucherDate(
   order: "asc" | "desc"
 ): PartyTransaction[] {
   return [...rows].sort((a, b) => {
-    const dateA = new Date(getVoucherDateKey(a, partyType)).getTime();
-    const dateB = new Date(getVoucherDateKey(b, partyType)).getTime();
-    const dateDiff = order === "desc" ? dateB - dateA : dateA - dateB;
-    if (dateDiff !== 0) return dateDiff;
+    const aStart = Boolean(a.reference?.startsWith("STARTING-BALANCE"));
+    const bStart = Boolean(b.reference?.startsWith("STARTING-BALANCE"));
+    let cmp = 0;
+    if (aStart && !bStart) cmp = -1;
+    else if (!aStart && bStart) cmp = 1;
+    else {
+      const dateA = new Date(getVoucherDateKey(a, partyType)).getTime();
+      const dateB = new Date(getVoucherDateKey(b, partyType)).getTime();
+      cmp = dateA - dateB;
 
-    const timeA = new Date(a.createdAt).getTime();
-    const timeB = new Date(b.createdAt).getTime();
-    const timeDiff = order === "desc" ? timeB - timeA : timeA - timeB;
-    if (timeDiff !== 0) return timeDiff;
-
-    // Tie-breaker: CREDIT (payment) rows above DEBIT (shipment) rows
-    if (a.type === "DEBIT" && b.type === "CREDIT") return 1;
-    if (a.type === "CREDIT" && b.type === "DEBIT") return -1;
-
-    if (a.invoice && b.invoice) {
-      const invA = parseInt(a.invoice, 10);
-      const invB = parseInt(b.invoice, 10);
-      if (!Number.isNaN(invA) && !Number.isNaN(invB)) {
-        return order === "desc" ? invB - invA : invA - invB;
+      // Exact mirror of backend compareVoucherChronological:
+      // DEBIT before CREDIT on same day, then createdAt, invoice, id.
+      if (cmp === 0 && a.type !== b.type) {
+        if (a.type === "DEBIT" && b.type === "CREDIT") cmp = -1;
+        else if (a.type === "CREDIT" && b.type === "DEBIT") cmp = 1;
       }
-      return order === "desc"
-        ? b.invoice.localeCompare(a.invoice)
-        : a.invoice.localeCompare(b.invoice);
+
+      if (cmp === 0) {
+        cmp = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+      }
+
+      if (cmp === 0 && a.invoice && b.invoice) {
+        const invA = parseInt(a.invoice, 10);
+        const invB = parseInt(b.invoice, 10);
+        if (!Number.isNaN(invA) && !Number.isNaN(invB)) cmp = invA - invB;
+        else cmp = a.invoice.localeCompare(b.invoice);
+      }
+
+      if (cmp === 0) cmp = a.id - b.id;
     }
-    return order === "desc" ? b.id - a.id : a.id - b.id;
+    return order === "desc" ? -cmp : cmp;
   });
 }
 

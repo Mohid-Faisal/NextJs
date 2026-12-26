@@ -258,18 +258,20 @@ export function compareVoucherChronological(
   b: LedgerTxnWithVoucher,
   includeCreatedAt = true
 ): number {
+  void party;
+  const aStart = isStartingBalanceRef(a.reference);
+  const bStart = isStartingBalanceRef(b.reference);
+  if (aStart && !bStart) return -1;
+  if (!aStart && bStart) return 1;
+
   const dateDiff = a.voucherDate.getTime() - b.voucherDate.getTime();
   if (dateDiff !== 0) return dateDiff;
 
-  // Customer: DEBIT before CREDIT on same day. Vendor: CREDIT before DEBIT on same day.
+  // On the same day, order DEBIT (bill/shipment) before CREDIT (payment) for both
+  // customers and vendors so running balances increase on the bill and settle on payment.
   if (a.type !== b.type) {
-    if (party === "customer") {
-      if (a.type === "DEBIT" && b.type === "CREDIT") return -1;
-      if (a.type === "CREDIT" && b.type === "DEBIT") return 1;
-    } else {
-      if (a.type === "DEBIT" && b.type === "CREDIT") return 1;
-      if (a.type === "CREDIT" && b.type === "DEBIT") return -1;
-    }
+    if (a.type === "DEBIT" && b.type === "CREDIT") return -1;
+    if (a.type === "CREDIT" && b.type === "DEBIT") return 1;
   }
 
   if (includeCreatedAt) {
@@ -280,24 +282,24 @@ export function compareVoucherChronological(
   if (a.invoice && b.invoice) {
     const invA = parseInt(a.invoice, 10);
     const invB = parseInt(b.invoice, 10);
-    if (!Number.isNaN(invA) && !Number.isNaN(invB)) return invA - invB;
-    return a.invoice.localeCompare(b.invoice);
+    if (!Number.isNaN(invA) && !Number.isNaN(invB)) {
+      if (invA !== invB) return invA - invB;
+    } else {
+      const invCmp = a.invoice.localeCompare(b.invoice);
+      if (invCmp !== 0) return invCmp;
+    }
   }
-  return 0;
+  return (a.id ?? 0) - (b.id ?? 0);
 }
 
 export function compareDisplayOrder(
   a: LedgerTxnWithVoucher,
   b: LedgerTxnWithVoucher,
-  sortOrder: "asc" | "desc"
+  sortOrder: "asc" | "desc",
+  party: PartyKind = "customer"
 ): number {
-  const dateDiff = a.voucherDate.getTime() - b.voucherDate.getTime();
-  if (dateDiff !== 0) return sortOrder === "desc" ? -dateDiff : dateDiff;
-  const timeDiff = a.createdAt.getTime() - b.createdAt.getTime();
-  if (timeDiff !== 0) return sortOrder === "desc" ? -timeDiff : timeDiff;
-  if (a.type === "DEBIT" && b.type === "CREDIT") return sortOrder === "desc" ? 1 : -1;
-  if (a.type === "CREDIT" && b.type === "DEBIT") return sortOrder === "desc" ? -1 : 1;
-  return 0;
+  const cmp = compareVoucherChronological(party, a, b, true);
+  return sortOrder === "desc" ? -cmp : cmp;
 }
 
 export function computeRunningBalances<T extends LedgerTxnBase & { id: number }>(
@@ -1532,7 +1534,7 @@ export async function getPartyTransactions(
 
   // Sort filtered transactions
   filtered.sort((a, b) => {
-    if (validSortField === "createdAt") return compareDisplayOrder(a, b, validSortOrder);
+    if (validSortField === "createdAt") return compareDisplayOrder(a, b, validSortOrder, party);
     const av = a[validSortField];
     const bv = b[validSortField];
     const cmp =

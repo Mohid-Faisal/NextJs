@@ -168,9 +168,10 @@ describe("partyLedger voucher-date resolution & chronological tie-breakers", () 
     expect(resolved).toBe(noteDate);
   });
 
-  it("applies exact same-date tie-breakers (Customer DEBIT<CREDIT, Vendor CREDIT<DEBIT, display order)", () => {
+  it("applies consistent same-date tie-breakers (DEBIT<CREDIT chronologically, exact reverse in desc display)", () => {
     const sameDay = new Date("2026-05-01T00:00:00Z");
     const debitRow: LedgerTxnWithVoucher = {
+      id: 1,
       type: "DEBIT",
       amount: 100,
       reference: "600001",
@@ -179,6 +180,7 @@ describe("partyLedger voucher-date resolution & chronological tie-breakers", () 
       voucherDate: sameDay,
     };
     const creditRow: LedgerTxnWithVoucher = {
+      id: 2,
       type: "CREDIT",
       amount: 100,
       reference: "PAY-1",
@@ -188,10 +190,95 @@ describe("partyLedger voucher-date resolution & chronological tie-breakers", () 
     };
 
     expect(compareVoucherChronological("customer", debitRow, creditRow)).toBeLessThan(0);
-    expect(compareVoucherChronological("vendor", debitRow, creditRow)).toBeGreaterThan(0);
-    // Display desc puts CREDIT on top of DEBIT for same day + timestamp
-    expect(compareDisplayOrder(debitRow, creditRow, "desc")).toBeGreaterThan(0);
-    expect(compareDisplayOrder(debitRow, creditRow, "asc")).toBeLessThan(0);
+    expect(compareVoucherChronological("vendor", debitRow, creditRow)).toBeLessThan(0);
+    // Display asc matches chronological (DEBIT before CREDIT); desc reverses (CREDIT on top)
+    expect(compareDisplayOrder(debitRow, creditRow, "asc", "vendor")).toBeLessThan(0);
+    expect(compareDisplayOrder(debitRow, creditRow, "desc", "vendor")).toBeGreaterThan(0);
+  });
+
+  it("keeps running vendor balances strictly consistent in desc display order (regression for 04/08/25 & 22/08/25)", () => {
+    const rows: Array<LedgerTxnWithVoucher & { id: number }> = [
+      {
+        id: 1,
+        type: "DEBIT",
+        amount: 152853,
+        reference: "607327",
+        invoice: "607327",
+        createdAt: new Date("2025-07-21T05:00:00Z"),
+        voucherDate: new Date("2025-07-21T05:00:00Z"),
+      },
+      {
+        id: 2,
+        type: "DEBIT",
+        amount: 151921,
+        reference: "609332",
+        invoice: "609332",
+        createdAt: new Date("2025-08-04T05:00:00Z"),
+        voucherDate: new Date("2025-08-04T05:00:00Z"),
+      },
+      {
+        id: 3,
+        type: "CREDIT",
+        amount: 151921,
+        reference: "609332",
+        invoice: "609332",
+        createdAt: new Date("2025-08-04T05:00:00Z"),
+        voucherDate: new Date("2025-08-04T05:00:00Z"),
+      },
+      {
+        id: 4,
+        type: "DEBIT",
+        amount: 39000,
+        reference: "609457",
+        invoice: "609457",
+        createdAt: new Date("2025-08-22T05:00:00Z"),
+        voucherDate: new Date("2025-08-22T05:00:00Z"),
+      },
+      {
+        id: 5,
+        type: "CREDIT",
+        amount: 39000,
+        reference: "609457",
+        invoice: "609457",
+        createdAt: new Date("2025-08-22T05:00:00Z"),
+        voucherDate: new Date("2025-08-22T05:00:00Z"),
+      },
+      {
+        id: 6,
+        type: "DEBIT",
+        amount: 90600,
+        reference: "609462",
+        invoice: "609462",
+        createdAt: new Date("2025-08-22T05:00:00Z"),
+        voucherDate: new Date("2025-08-22T05:00:00Z"),
+      },
+      {
+        id: 7,
+        type: "CREDIT",
+        amount: 90600,
+        reference: "609462",
+        invoice: "609462",
+        createdAt: new Date("2025-08-22T05:00:00Z"),
+        voucherDate: new Date("2025-08-22T05:00:00Z"),
+      },
+    ];
+
+    const chronological = [...rows].sort((a, b) => compareVoucherChronological("vendor", a, b, true));
+    const { balanceByTxId, finalBalance } = computeRunningBalances("vendor", chronological);
+    expect(finalBalance).toBe(152853);
+    // 04/08/25 bill increases 152,853 -> 304,774, then payment settles back to 152,853 (never 932!)
+    expect(balanceByTxId.get(2)?.newBalance).toBe(304774);
+    expect(balanceByTxId.get(3)?.newBalance).toBe(152853);
+
+    const descDisplay = [...rows].sort((a, b) => compareDisplayOrder(a, b, "desc", "vendor"));
+    for (let i = 0; i < descDisplay.length - 1; i++) {
+      const curr = descDisplay[i];
+      const below = descDisplay[i + 1];
+      const delta = curr.type === "DEBIT" ? curr.amount : -curr.amount;
+      expect(balanceByTxId.get(curr.id)?.newBalance).toBe(
+        (balanceByTxId.get(below.id)?.newBalance ?? 0) + delta
+      );
+    }
   });
 });
 
