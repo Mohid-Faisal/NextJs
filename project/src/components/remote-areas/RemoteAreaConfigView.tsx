@@ -464,17 +464,8 @@ export default function RemoteAreaConfigView() {
             disabled={!s || s.totalEntries === 0}
             className="h-8 px-2.5 text-xs font-semibold rounded-lg"
           >
-            <Download className="w-3.5 h-3.5 mr-1" />
-            Export CSV
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setActiveTab("import")}
-            className="h-8 px-2.5 text-xs font-semibold rounded-lg"
-          >
             <Upload className="w-3.5 h-3.5 mr-1" />
-            Import
+            Export CSV
           </Button>
           <Button
             size="sm"
@@ -572,7 +563,7 @@ export default function RemoteAreaConfigView() {
             <span className="truncate">Live Tester</span>
           </TabsTrigger>
           <TabsTrigger value="import" className="w-full h-8 px-2 text-xs font-bold rounded-md">
-            <Upload className="w-3.5 h-3.5 mr-1.5 shrink-0" />
+            <Download className="w-3.5 h-3.5 mr-1.5 shrink-0" />
             <span className="truncate">Import Center</span>
           </TabsTrigger>
         </TabsList>
@@ -678,7 +669,7 @@ export default function RemoteAreaConfigView() {
                       <PlusCircle className="w-3.5 h-3.5 mr-1" /> Add Rule
                     </Button>
                     <Button size="sm" onClick={() => setActiveTab("import")} className="h-8 text-xs">
-                      <Upload className="w-3.5 h-3.5 mr-1" /> Import File
+                      <Download className="w-3.5 h-3.5 mr-1" /> Import File
                     </Button>
                   </div>
                 </div>
@@ -895,7 +886,7 @@ export default function RemoteAreaConfigView() {
                           className="h-7 px-2 text-[11px]"
                           onClick={() => handleExportCsv(c.company)}
                         >
-                          <Download className="w-3 h-3" />
+                          <Upload className="w-3 h-3" />
                         </Button>
                         <Button
                           size="sm"
@@ -1117,7 +1108,7 @@ export default function RemoteAreaConfigView() {
                       if (f) setSelectedFile(f);
                     }}
                   />
-                  <Upload className="w-8 h-8 mx-auto text-indigo-500 mb-2" />
+                  <Download className="w-8 h-8 mx-auto text-indigo-500 mb-2" />
                   <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
                     {selectedFile
                       ? `${selectedFile.name} (${(selectedFile.size / 1024).toFixed(1)} KB)`
