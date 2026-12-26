@@ -91,7 +91,7 @@ function ShipmentsPageContent() {
   const [deleteTarget, setDeleteTarget] = useState<ShipmentWithInvoices | null>(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const [manageTrackingFor, setManageTrackingFor] = useState<ShipmentWithInvoices | null>(null);
-  const [viewMode, setViewMode] = useState<"cards" | "list">("cards");
+  const [viewMode, setViewMode] = useState<"cards" | "list">("list");
 
   useEffect(() => {
     try {
