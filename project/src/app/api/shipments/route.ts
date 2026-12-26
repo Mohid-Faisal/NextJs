@@ -31,6 +31,7 @@ export const GET = createHandler(
     const { take, skip } = parseListPaging(searchParams, 10);
     const status = searchParams.get("status") || undefined;
     const invoiceStatus = searchParams.get("invoiceStatus") || undefined;
+    const cosPendingParam = searchParams.get("cosPending");
     const search = searchParams.get("search")?.trim() || "";
     const fromDate = searchParams.get("fromDate");
     const toDate = searchParams.get("toDate");
@@ -42,6 +43,7 @@ export const GET = createHandler(
     const where: Record<string, any> = { ...orgWhere(session) };
     if (status) where.deliveryStatus = status;
     if (invoiceStatus) where.invoiceStatus = invoiceStatus;
+    if (cosPendingParam === "true") where.cosPending = true;
     if (agency && agency !== "All") where.agency = agency;
     if (fromDate || toDate) {
       where.shipmentDate = {
@@ -74,7 +76,7 @@ export const GET = createHandler(
     const { deliveryStatus: _ds, ...baseWhereNoStatus } = where;
     void _ds;
 
-    const [shipments, total, statusGroups, sumResult] = await Promise.all([
+    const [shipments, total, statusGroups, sumResult, pendingCosCount] = await Promise.all([
       prisma.shipment.findMany({
         skip,
         take,
@@ -91,6 +93,7 @@ export const GET = createHandler(
         _count: { _all: true },
       }),
       prisma.shipment.aggregate({ where, _sum: { totalCost: true } }),
+      prisma.shipment.count({ where: orgWhere(session, { cosPending: true }) }),
     ]);
 
     const statusCountMap = new Map(statusGroups.map((g) => [g.deliveryStatus ?? "", g._count._all]));
@@ -141,6 +144,7 @@ export const GET = createHandler(
       inTransitCount: statusCountMap.get("In Transit") ?? 0,
       deliveredCount: statusCountMap.get("Delivered") ?? 0,
       cancelledCount: statusCountMap.get("Cancelled") ?? 0,
+      pendingCosCount,
       totalValue: Number(sumResult._sum.totalCost || 0),
     });
   }

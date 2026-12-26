@@ -75,6 +75,11 @@ export function InvoiceSettlementView({ mode }: { mode: SettlementMode }) {
     null
   );
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [dupWarning, setDupWarning] = useState<{
+    message: string;
+    duplicates: Array<{ id: number; date: string; amount: number; reference: string | null; reason: string }>;
+  } | null>(null);
+  const [submittingPayment, setSubmittingPayment] = useState(false);
   const [debitAccountId, setDebitAccountId] = useState(0);
   const [creditAccountId, setCreditAccountId] = useState(0);
   const [formData, setFormData] = useState({
@@ -248,58 +253,79 @@ export function InvoiceSettlementView({ mode }: { mode: SettlementMode }) {
     },
   });
 
-  const payMutation = useApiMutation<Record<string, unknown>, Record<string, unknown>>(
-    "/api/accounts/payments/process",
-    { method: "POST", toastError: true }
-  );
-
-  const handlePaymentSubmit = async () => {
+  const handlePaymentSubmit = async (allowDuplicate = false) => {
     if (!selectedInvoice) return;
     if (!debitAccountId || !creditAccountId) {
       toast.error("Please select both debit and credit accounts.");
       return;
     }
 
-    const res = await payMutation.mutate({
-      invoiceNumber: selectedInvoice.invoiceNumber,
-      paymentAmount: formData.paymentAmount,
-      paymentType: isVendor ? "VENDOR_PAYMENT" : "CUSTOMER_PAYMENT",
-      paymentMethod: formData.paymentMethod,
-      reference: formData.reference,
-      description: formData.description,
-      paymentDate: parseDateInputAsLocalDate(formData.paymentDate).toISOString(),
-      debitAccountId,
-      creditAccountId,
-    });
-
-    if (!res) return;
-
-    toast.success(
-      `${isVendor ? "Vendor" : "Customer"} payment processed successfully!`,
-      {
-        description: `Payment of PKR ${parseFloat(formData.paymentAmount).toLocaleString()} processed for invoice ${selectedInvoice.invoiceNumber}`,
+    setSubmittingPayment(true);
+    try {
+      const resp = await fetch("/api/accounts/payments/process", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          invoiceNumber: selectedInvoice.invoiceNumber,
+          paymentAmount: formData.paymentAmount,
+          paymentType: isVendor ? "VENDOR_PAYMENT" : "CUSTOMER_PAYMENT",
+          paymentMethod: formData.paymentMethod,
+          reference: formData.reference,
+          description: formData.description,
+          paymentDate: parseDateInputAsLocalDate(formData.paymentDate).toISOString(),
+          debitAccountId,
+          creditAccountId,
+          ...(allowDuplicate ? { allowDuplicate: true } : {}),
+        }),
+      });
+      const res = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+      if (resp.status === 409 && res.code === "POSSIBLE_DUPLICATE_PAYMENT") {
+        setDupWarning({
+          message: String(res.error || "Possible duplicate payment detected."),
+          duplicates: Array.isArray(res.duplicates)
+            ? (res.duplicates as Array<{ id: number; date: string; amount: number; reference: string | null; reason: string }>)
+            : [],
+        });
+        return;
       }
-    );
+      if (!resp.ok) {
+        toast.error(String(res.error || res.message || `Request failed (${resp.status})`));
+        return;
+      }
 
-    setSelectedInvoice(null);
-    setDialogOpen(false);
-    setFormData({
-      paymentAmount: "",
-      paymentMethod: "CASH",
-      reference: "",
-      description: "",
-      paymentDate: toDatetimeLocalValue(new Date()),
-    });
-    justCompletedRef.current = true;
+      setDupWarning(null);
+      toast.success(
+        `${isVendor ? "Vendor" : "Customer"} payment processed successfully!`,
+        {
+          description: `Payment of PKR ${parseFloat(formData.paymentAmount).toLocaleString()} processed for invoice ${selectedInvoice.invoiceNumber}`,
+        }
+      );
 
-    const clean = new URLSearchParams(searchParams.toString());
-    ["invoice", "invoiceId", "bill", "billId", "amount", "vendor", "customer", "status"].forEach(
-      (k) => clean.delete(k)
-    );
-    const qs = clean.toString();
-    router.replace(qs ? `${baseRoute}?${qs}` : baseRoute);
-    setPage(1);
-    void refetchInvoices();
+      setSelectedInvoice(null);
+      setDialogOpen(false);
+      setFormData({
+        paymentAmount: "",
+        paymentMethod: "CASH",
+        reference: "",
+        description: "",
+        paymentDate: toDatetimeLocalValue(new Date()),
+      });
+      justCompletedRef.current = true;
+      window.dispatchEvent(new Event("accounting-health-updated"));
+
+      const clean = new URLSearchParams(searchParams.toString());
+      ["invoice", "invoiceId", "bill", "billId", "amount", "vendor", "customer", "status"].forEach(
+        (k) => clean.delete(k)
+      );
+      const qs = clean.toString();
+      router.replace(qs ? `${baseRoute}?${qs}` : baseRoute);
+      setPage(1);
+      void refetchInvoices();
+    } catch {
+      toast.error("Failed to process payment.");
+    } finally {
+      setSubmittingPayment(false);
+    }
   };
 
   const cashBankAccountOptions = useMemo(
@@ -470,11 +496,11 @@ export function InvoiceSettlementView({ mode }: { mode: SettlementMode }) {
 
       <FormDialog
         open={dialogOpen}
-        onOpenChange={setDialogOpen}
+        onOpenChange={(next) => { setDialogOpen(next); if (!next) setDupWarning(null); }}
         title={`Process ${profile} Payment`}
-        onSubmit={handlePaymentSubmit}
+        onSubmit={() => void handlePaymentSubmit(false)}
         submitLabel={`Process ${profile} Payment`}
-        submitting={payMutation.loading}
+        submitting={submittingPayment}
         submitDisabled={!selectedInvoice || accountsLoading}
         maxWidthClass="sm:max-w-2xl"
       >
@@ -654,6 +680,35 @@ export function InvoiceSettlementView({ mode }: { mode: SettlementMode }) {
             >
               Initialize Chart of Accounts
             </Button>
+          </div>
+        )}
+        {dupWarning && (
+          <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 space-y-2 text-xs text-rose-900 dark:text-rose-200">
+            <p className="font-semibold">Possible Duplicate Payment Detected</p>
+            <p>{dupWarning.message}</p>
+            {dupWarning.duplicates.length > 0 && (
+              <ul className="list-disc pl-4 space-y-0.5 font-mono text-[11px]">
+                {dupWarning.duplicates.slice(0, 5).map((d) => (
+                  <li key={d.id}>
+                    #{d.id} · {d.date} · PKR {Math.round(d.amount).toLocaleString()} · ref {d.reference || "-"}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="flex gap-2 pt-1">
+              <Button
+                type="button"
+                size="sm"
+                variant="destructive"
+                disabled={submittingPayment}
+                onClick={() => void handlePaymentSubmit(true)}
+              >
+                Save Anyway
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => setDupWarning(null)}>
+                Cancel
+              </Button>
+            </div>
           </div>
         )}
       </FormDialog>

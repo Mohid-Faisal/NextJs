@@ -167,11 +167,6 @@ export async function processPaymentWithAllocation(
       }
 
       const baseDesc = description || `Payment for invoice ${invoiceNumber}`;
-      if (paymentAmountNum > 0) {
-        if (isCust) await addCustomerTransaction(tx, invoice.customerId, "CREDIT", paymentAmountNum, baseDesc, reference, invoiceNumber, paymentDate, orgId);
-        else await addVendorTransaction(tx, invoice.vendorId, "CREDIT", paymentAmountNum, baseDesc, reference, invoiceNumber, paymentDate, orgId);
-      }
-
       const allocSuffix = allocationResult?.allocations.length
         ? ` | ALLOCATIONS:${allocationResult.allocations.map((a) => `${a.invoiceNumber}:${a.amount.toFixed(2)}`).join("|")}`
         : "";
@@ -196,13 +191,27 @@ export async function processPaymentWithAllocation(
         },
       });
 
+      if (paymentAmountNum > 0) {
+        if (isCust) {
+          await addCustomerTransaction(
+            tx, invoice.customerId, "CREDIT", paymentAmountNum, baseDesc, reference, invoiceNumber, paymentDate, orgId,
+            { paymentId: payment.id, invoiceId: invoice.id }
+          );
+        } else {
+          await addVendorTransaction(
+            tx, invoice.vendorId, "CREDIT", paymentAmountNum, baseDesc, reference, invoiceNumber, paymentDate, orgId,
+            { paymentId: payment.id, invoiceId: invoice.id }
+          );
+        }
+      }
+
       await persistAllocationsAndStatuses(tx, orgId, payment.id, planned);
 
       if (debitAccountId && creditAccountId) {
         await createJournalEntryForPaymentProcess(
           payment,
           { paymentAmount: paymentAmountNum, paymentType, description, paymentDate, debitAccountId, creditAccountId, reference },
-          { invoiceNumber: invoice.invoiceNumber },
+          { id: invoice.id, invoiceNumber: invoice.invoiceNumber },
           orgId,
           tx
         );

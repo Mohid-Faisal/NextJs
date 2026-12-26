@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { createHandler, HttpError, ok } from "@/lib/api/handler";
 import { orgData, orgWhere } from "@/lib/core/tenant";
 import { withUniqueRetry } from "@/lib/core/format";
+import { assertPeriodOpen } from "@/lib/accounts/accountingGuards";
 import { generateInvoiceNumber } from "@/lib/server/ledger";
 import { parseDateInputAsLocalDate } from "@/lib/noteFormats";
 import {
@@ -29,7 +30,7 @@ export const POST = createHandler(
       deliveryTime, deliveryStatus, shippingMode, packaging, vendor, serviceMode,
       amount, packageDescription, weight, length, width, height, weightVol,
       fixedCharge, decValue, price, discount, fuelSurcharge, insurance, customs,
-      tax, declaredValue, reissue, profitPercentage, cos, manualRate, packages,
+      tax, declaredValue, reissue, profitPercentage, cos, cosPending, manualRate, packages,
       packageTotals, calculatedValues, totalPackages, totalWeight, totalWeightVol,
       vendorPrice,
     } = requestBody;
@@ -77,11 +78,16 @@ export const POST = createHandler(
     const profitAmount = Math.round((originalPrice * profitPercentageValue) / 100);
     const customerTotalCost = Math.round(priceWithProfit + fuelSurchargeAmount - discountAmount);
 
+    const shipmentDateObj = shipmentDate ? parseDateInputAsLocalDate(shipmentDate) : new Date();
+    await assertPeriodOpen(session.organizationId, shipmentDateObj, "create shipment");
+
+    const isCosPending = Boolean(cosPending);
     const parsedCos = parseFloat(cos) || Number(calculatedValues?.cos) || 0;
     const parsedVendorPrice = parseFloat(vendorPrice) || Number(calculatedValues?.vendorPrice) || 0;
     const vendorTotalCost = await resolveShipmentVendorCost(prisma, {
       organizationId: session.organizationId,
       manualRate: Boolean(manualRate),
+      cosPending: isCosPending,
       cos: parsedCos,
       vendorPrice: parsedVendorPrice > 0 ? parsedVendorPrice : null,
       vendor,
@@ -104,14 +110,15 @@ export const POST = createHandler(
       profitPercentage: profitPercentageValue,
       profitAmount,
     });
-    const baseVendorLines = buildShipmentLineItems({
-      packages,
-      baseAmount: vendorTotalCost,
-      forVendor: true,
-    });
+    const baseVendorLines = isCosPending
+      ? [{ description: "Vendor Cost Pending (Update Later)", value: 0 }]
+      : buildShipmentLineItems({
+          packages,
+          baseAmount: vendorTotalCost,
+          forVendor: true,
+        });
 
     let invoiceNumber = await generateInvoiceNumber(prisma, session.organizationId);
-    const shipmentDateObj = shipmentDate ? parseDateInputAsLocalDate(shipmentDate) : new Date();
     const initialTrackingHistory = buildInitialTrackingHistory(shipmentDateObj);
     const debitDescription = `${finalRecipientName ? `Consignee: ${finalRecipientName} | ` : ""}Tracking: ${trackingId} | Country: ${finalDestination} | Type: ${packaging} | Weight: ${totalWeight}Kg`;
 
@@ -135,7 +142,9 @@ export const POST = createHandler(
               const vendorBalance = vendorRec?.currentBalance ?? 0;
 
               const custApp = computeBalanceApplication("customer", customerBalance, customerTotalCost);
-              const vendApp = computeBalanceApplication("vendor", vendorBalance, vendorTotalCost);
+              const vendApp = isCosPending
+                ? { appliedBalance: 0, remainingAmount: 0, invoiceStatus: "Pending Cost" as const }
+                : computeBalanceApplication("vendor", vendorBalance, vendorTotalCost);
 
               const shipment = await tx.shipment.create({
                 data: orgData(session, {
@@ -175,7 +184,8 @@ export const POST = createHandler(
                   declaredValue: parseFloat(declaredValue) || 0,
                   reissue: parseFloat(reissue) || 0,
                   profitPercentage: profitPercentageValue,
-                  cos: vendorTotalCost,
+                  cos: isCosPending ? 0 : vendorTotalCost,
+                  cosPending: isCosPending,
                   totalCost: customerTotalCost,
                   subtotal,
                   manualRate: Boolean(manualRate),

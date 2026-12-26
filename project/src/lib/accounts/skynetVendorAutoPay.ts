@@ -1,6 +1,7 @@
 import { format } from "date-fns";
 import type { PrismaClient } from "@prisma/client";
 import { isUniqueViolation, money, round2 } from "@/lib/core/format";
+import { getAccountingLockDate, isDateLocked } from "@/lib/accounts/accountingGuards";
 import { type ChartAccountRow, resolveVendorPaymentAccountIds } from "@/lib/accounts/vendorPaymentAccounts";
 
 /** Matches "Skynet Worldwide Express" and common variants (case-insensitive). */
@@ -190,13 +191,14 @@ export async function runVendorBulkAutoPay(
     };
   }
 
-  const [accounts, invoices] = await Promise.all([
+  const [accounts, invoices, lockDate] = await Promise.all([
     prisma.chartOfAccount.findMany({ where: { isActive: true, organizationId }, select: { id: true, accountName: true, category: true } }),
     prisma.invoice.findMany({
       where: { vendorId, profile: "Vendor", organizationId },
-      include: { shipment: { select: { shipmentDate: true } }, vendor: { select: { id: true, CompanyName: true } } },
+      include: { shipment: { select: { shipmentDate: true, cosPending: true } }, vendor: { select: { id: true, CompanyName: true } } },
       orderBy: [{ invoiceDate: "asc" }, { id: "asc" }],
     }),
+    getAccountingLockDate(organizationId),
   ]);
 
   const accountIds = resolveVendorPaymentAccountIds(accounts as ChartAccountRow[], config.paymentMethod);
@@ -216,6 +218,11 @@ export async function runVendorBulkAutoPay(
 
   for (let i = 0; i < invoices.length; i++) {
     const inv = invoices[i];
+    if (inv.status === "Pending Cost" || inv.shipment?.cosPending || money(inv.totalAmount) <= 0) {
+      log?.(`[${i + 1}/${invoices.length}] ${inv.invoiceNumber} — skip (vendor cost pending)`);
+      results.push({ invoiceNumber: inv.invoiceNumber, success: true, skipped: true, message: "Pending vendor cost" });
+      continue;
+    }
     const remaining = round2(Math.max(0, money(inv.totalAmount) - (paidByInvoice.get(inv.invoiceNumber) ?? 0)));
     if (inv.status === "Paid" || remaining <= 0.005) {
       log?.(`[${i + 1}/${invoices.length}] ${inv.invoiceNumber} — skip (already paid)`);
@@ -224,6 +231,11 @@ export async function runVendorBulkAutoPay(
     }
 
     const paymentDate = new Date(inv.shipment?.shipmentDate ?? inv.invoiceDate);
+    if (isDateLocked(paymentDate, lockDate)) {
+      log?.(`[${i + 1}/${invoices.length}] ${inv.invoiceNumber} — skip (period locked through ${lockDate})`);
+      results.push({ invoiceNumber: inv.invoiceNumber, success: true, skipped: true, message: `Period locked through ${lockDate}` });
+      continue;
+    }
     const paymentDateStr = format(paymentDate, "yyyy-MM-dd");
     const reference = inv.invoiceNumber;
     const previousBalance = runningVendorBalance;
@@ -263,6 +275,8 @@ export async function runVendorBulkAutoPay(
               data: {
                 organizationId,
                 vendorId,
+                paymentId: payment.id,
+                invoiceId: inv.id,
                 type: "CREDIT",
                 amount: remaining,
                 description: config.description,
@@ -282,6 +296,8 @@ export async function runVendorBulkAutoPay(
               data: {
                 organizationId,
                 entryNumber,
+                paymentId: payment.id,
+                invoiceId: inv.id,
                 date: paymentDate,
                 description: `Invoice Payment: Vendor payment for ${inv.invoiceNumber} - ${config.description}`,
                 reference,

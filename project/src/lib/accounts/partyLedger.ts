@@ -1,6 +1,7 @@
 import { Country } from "country-state-city";
 import { prisma } from "@/lib/prisma";
 import { HttpError, ok } from "@/lib/api/handler";
+import { assertPeriodOpen } from "@/lib/accounts/accountingGuards";
 import type { SessionPayload } from "@/lib/core/auth";
 import {
   buildShipmentDebitTransactionLineDescription,
@@ -1432,9 +1433,10 @@ export async function getPartyTransactions(
   const validSortOrder: "asc" | "desc" = searchParams.get("sortOrder") === "asc" ? "asc" : "desc";
   const recalcBalances = searchParams.get("recalc") === "true";
 
-  // Self-heal data integrity before reading
-  if (isCust) await healCustomerLedger(session, partyId, partyRow);
-  else await healVendorLedger(session, partyId, partyRow);
+  // GET is strictly read-only — never mutate invoices, shipments, or ledger rows on page load.
+  // Explicit recalculation persists balances only when recalc=true is requested by the user.
+  void healCustomerLedger;
+  void healVendorLedger;
 
   // Load full party history once so running balances are always chronologically exact
   const allTxns: any[] = await txModel.findMany({
@@ -1487,9 +1489,6 @@ export async function getPartyTransactions(
         )
       );
     }
-    await partyModel.update({ where: { id: partyId }, data: { currentBalance: finalBalance } });
-    partyRow.currentBalance = finalBalance;
-  } else if (!search && Math.abs((Number(partyRow.currentBalance) || 0) - finalBalance) > 0.01) {
     await partyModel.update({ where: { id: partyId }, data: { currentBalance: finalBalance } });
     partyRow.currentBalance = finalBalance;
   }
@@ -1722,6 +1721,9 @@ export async function postPartyTransaction(
   }
 
   const parsedDate = date ? parseDateInputAsLocalDate(date) : undefined;
+  if (!isStarting) {
+    await assertPeriodOpen(session.organizationId, parsedDate ?? new Date(), `post ${party} transaction`);
+  }
   const result = isCust
     ? await addCustomerTransaction(
         prisma,

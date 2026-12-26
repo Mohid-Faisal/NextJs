@@ -17,7 +17,7 @@ export async function createJournalEntryForPaymentProcess(
     creditAccountId: number;
     reference?: string;
   },
-  invoice: { invoiceNumber: string },
+  invoice: { id?: number | null; invoiceNumber: string },
   organizationId: number,
   db: any = prisma
 ) {
@@ -40,6 +40,8 @@ export async function createJournalEntryForPaymentProcess(
       date: journalEntryDate,
       description: `Invoice Payment: ${label} payment for ${invoice.invoiceNumber} - ${body.description || "No description"}${userRef}`,
       reference: paymentKey,
+      paymentId: payment.id,
+      invoiceId: invoice?.id ?? null,
       totalDebit: amount,
       totalCredit: amount,
       isPosted: true,

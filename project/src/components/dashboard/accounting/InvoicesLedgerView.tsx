@@ -85,16 +85,17 @@ interface AgencyOption {
   name?: string;
 }
 
-const STATUS_TABS = ["All", "Unpaid", "Paid", "Partial", "Overdue"] as const;
+const STATUS_TABS = ["All", "Unpaid", "Paid", "Partial", "Overdue", "Pending Cost"] as const;
 const STATUS_TAB_STYLES: Record<(typeof STATUS_TABS)[number], { active: string; hover: string; num: string }> = {
   All: { active: "bg-blue-50 dark:bg-blue-900/30 text-indigo-600 dark:text-indigo-400 shadow-sm", hover: "hover:bg-blue-50/60 dark:hover:bg-blue-900/20", num: "text-blue-600 dark:text-blue-300" },
   Unpaid: { active: "bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 shadow-sm", hover: "hover:bg-red-50/60 dark:hover:bg-red-900/20", num: "text-red-600 dark:text-red-300" },
   Paid: { active: "bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 shadow-sm", hover: "hover:bg-emerald-50/60 dark:hover:bg-emerald-900/20", num: "text-emerald-600 dark:text-emerald-300" },
   Partial: { active: "bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 shadow-sm", hover: "hover:bg-blue-50/60 dark:hover:bg-blue-900/20", num: "text-blue-600 dark:text-blue-300" },
   Overdue: { active: "bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 shadow-sm", hover: "hover:bg-amber-50/60 dark:hover:bg-amber-900/20", num: "text-amber-600 dark:text-amber-300" },
+  "Pending Cost": { active: "bg-orange-50 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400 shadow-sm", hover: "hover:bg-orange-50/60 dark:hover:bg-orange-900/20", num: "text-orange-600 dark:text-orange-300" },
 };
 
-const STATUS_CHOICES = ["Unpaid", "Paid", "Overdue", "Partial", "Cancelled"] as const;
+const STATUS_CHOICES = ["Unpaid", "Paid", "Overdue", "Partial", "Pending Cost", "Cancelled"] as const;
 
 function formatInvoiceDateTime(value: string): string {
   const dt = new Date(value);

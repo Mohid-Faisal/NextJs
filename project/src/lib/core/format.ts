@@ -167,6 +167,7 @@ export function getStatusBadgeClass(status: string): string {
   }
   if (
     s === "pending" ||
+    s === "pending cost" ||
     s === "partial" ||
     s === "partially paid" ||
     s === "processing" ||

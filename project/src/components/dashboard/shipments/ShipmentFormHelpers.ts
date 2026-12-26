@@ -26,7 +26,7 @@ export interface ShipmentFormState {
   amount: number; packageDescription: string; weight: number; length: number; width: number; height: number;
   weightVol: number; fixedCharge: number | string; decValue: number; price: string; discount: string;
   fuelSurcharge: string; insurance: string; customs: string; tax: string; declaredValue: string;
-  reissue: string; profitPercentage: string; cos: string; vendorPrice?: string;
+  reissue: string; profitPercentage: string; cos: string; cosPending: boolean; vendorPrice?: string;
   manualRate: boolean; paymentOption: string;
 }
 
@@ -90,7 +90,7 @@ export const createDefaultForm = (): ShipmentFormState => ({
   deliveryStatus: "", shippingMode: "Courier / Express", incoterm: "DDP", packaging: "", vendor: "", serviceMode: "",
   amount: 1, packageDescription: "", weight: 0, length: 0, width: 0, height: 0, weightVol: 0, fixedCharge: 0, decValue: 0,
   price: "0", discount: "0", fuelSurcharge: "0", insurance: "0", customs: "0", tax: "0", declaredValue: "0",
-  reissue: "0", profitPercentage: "0", cos: "0", manualRate: true, paymentOption: "Manual",
+  reissue: "0", profitPercentage: "0", cos: "0", cosPending: false, manualRate: true, paymentOption: "Manual",
 });
 
 export function computeBoxMetrics(pkg: Package, wUnit: WeightUnit, dUnit: DimUnit) {
@@ -202,7 +202,7 @@ export function mapShipmentToForm(s: Record<string, unknown>, vendorInvoice?: { 
     price: resolvedPrice, discount: String(s.discount ?? 0), fuelSurcharge: String(s.fuelSurcharge ?? 0),
     insurance: String(s.insurance ?? 0), customs: String(s.customs ?? 0), tax: String(s.tax ?? 0),
     declaredValue: String(s.declaredValue ?? 0), reissue: String(s.reissue ?? 0),
-    profitPercentage: String(s.profitPercentage || "0"), cos: resolvedCos, vendorPrice: resolvedCos,
+    profitPercentage: String(s.profitPercentage || "0"), cos: resolvedCos, cosPending: Boolean(s.cosPending), vendorPrice: resolvedCos,
     manualRate: Boolean(s.manualRate), paymentOption: String(cv.paymentOption || "Manual"),
   };
 }

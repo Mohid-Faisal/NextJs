@@ -242,7 +242,14 @@ function AddShipmentContent() {
       if (!res.ok || !data.success || !data.price) { toast.error(data.error || "Failed to calculate rate"); return; }
       const ceilBase = Math.ceil(data.originalCost), ceilFinal = Math.ceil(data.totalCost);
       const fixedCharge = data.fixedCharge || 0, vendorPrice = data.vendorPrice || 0;
-      setForm((p) => ({ ...p, price: String(ceilFinal), fixedCharge: String(fixedCharge), vendorPrice: String(vendorPrice), cos: vendorPrice > 0 ? String(vendorPrice) : p.cos }));
+      setForm((p) => ({
+        ...p,
+        price: String(ceilFinal),
+        fixedCharge: String(fixedCharge),
+        vendorPrice: String(vendorPrice),
+        cos: vendorPrice > 0 ? String(vendorPrice) : p.cos,
+        ...(vendorPrice > 0 ? { cosPending: false } : {}),
+      }));
       setCalculatedValues({ subtotal: ceilFinal, total: data.totalCost ? Math.ceil(data.totalCost) : ceilFinal, vendorPrice });
       toast.success(
         `Rate calculated! Original: $${ceilBase.toFixed(2)}, Final: $${ceilFinal.toFixed(2)}` +
@@ -587,18 +594,46 @@ function AddShipmentContent() {
               <CardContent className="p-2.5">
                 <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 mb-2">
                   <div className="flex items-center gap-2"><FaFileInvoice className="text-primary text-sm" /><span className="font-medium text-xs sm:text-sm">Rate &amp; Taxes information</span></div>
-                  <span className="flex items-center gap-2 ml-0 sm:ml-auto">
-                    <Label className="mr-1 text-xs font-medium">Manual Rate</Label>
-                    <Switch checked={form.manualRate} onCheckedChange={(c) => { setForm((p) => ({ ...p, manualRate: !!c })); if (!c) void calculateRate(); }} className="data-[state=checked]:bg-blue-600 data-[state=checked]:border-blue-600" />
-                  </span>
+                  <div className="flex flex-wrap items-center gap-4 ml-0 sm:ml-auto">
+                    <span className="flex items-center gap-2">
+                      <Label htmlFor="cosPendingSwitch" className="text-xs font-medium text-amber-700 dark:text-amber-400">Vendor Cost Pending (Update Later)</Label>
+                      <Switch
+                        id="cosPendingSwitch"
+                        checked={form.cosPending}
+                        onCheckedChange={(c) => setForm((p) => ({ ...p, cosPending: !!c, ...(c ? { cos: "0", vendorPrice: "0" } : {}) }))}
+                        className="data-[state=checked]:bg-amber-500 data-[state=checked]:border-amber-500"
+                      />
+                    </span>
+                    <span className="flex items-center gap-2">
+                      <Label className="mr-1 text-xs font-medium">Manual Rate</Label>
+                      <Switch checked={form.manualRate} onCheckedChange={(c) => { setForm((p) => ({ ...p, manualRate: !!c })); if (!c) void calculateRate(); }} className="data-[state=checked]:bg-blue-600 data-[state=checked]:border-blue-600" />
+                    </span>
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-                  {RATE_FIELDS.filter((f) => !f.manualOnly || form.manualRate).map((f) => (
-                    <div key={f.name}>
-                      <Label className="mb-1 block text-xs">{f.label} {f.suffix && <span className="text-[11px] text-gray-500">{f.suffix}</span>}</Label>
-                      <Input name={f.name} type={f.type} step={f.step} value={String(form[f.name] ?? "")} placeholder={f.placeholder} readOnly={f.readOnly} disabled={f.readOnly} className={`w-full h-8 text-sm ${f.readOnly ? "bg-gray-50 cursor-not-allowed" : ""}`} onChange={f.readOnly ? undefined : handleChange} />
-                    </div>
-                  ))}
+                  {RATE_FIELDS.filter((f) => !f.manualOnly || form.manualRate || form.cosPending).map((f) => {
+                    const isCosField = f.name === "cos";
+                    const disabled = Boolean(f.readOnly || (isCosField && form.cosPending));
+                    return (
+                      <div key={f.name}>
+                        <Label className="mb-1 block text-xs">
+                          {f.label} {f.suffix && <span className="text-[11px] text-gray-500">{f.suffix}</span>}
+                          {isCosField && form.cosPending && <span className="ml-1 text-[10px] font-semibold text-amber-600">(Pending)</span>}
+                        </Label>
+                        <Input
+                          name={f.name}
+                          type={f.type}
+                          step={f.step}
+                          value={isCosField && form.cosPending ? "0" : String(form[f.name] ?? "")}
+                          placeholder={f.placeholder}
+                          readOnly={disabled}
+                          disabled={disabled}
+                          className={`w-full h-8 text-sm ${disabled ? "bg-gray-50 dark:bg-zinc-800/50 cursor-not-allowed" : ""}`}
+                          onChange={disabled ? undefined : handleChange}
+                        />
+                      </div>
+                    );
+                  })}
                   <div>
                     <Label className="mb-1 block text-xs">Payment Option</Label>
                     <Select value={form.paymentOption || "Manual"} onValueChange={(v) => handleSelect("paymentOption", v)}>
@@ -607,6 +642,25 @@ function AddShipmentContent() {
                     </Select>
                   </div>
                 </div>
+                {form.cosPending && (
+                  <div className="mt-2 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+                    <strong>Pending Vendor Cost (Option A):</strong> The vendor bill will be saved as <span className="font-semibold">Pending Cost</span> with <span className="font-semibold">0</span> posted to vendor payable and excluded from Auto-Pay until you confirm the actual CoS in <span className="font-semibold">Accounting Health</span>.
+                  </div>
+                )}
+                {!form.cosPending && Number(form.cos) > 0 && (() => {
+                  const estPrice = Number(form.price) || 0;
+                  const estFuel = Number(form.fuelSurcharge) || 0;
+                  const estDisc = estPrice * ((Number(form.discount) || 0) / 100);
+                  const estCustomerTotal = Math.round(estPrice + estFuel - estDisc);
+                  if (estCustomerTotal > 0 && Number(form.cos) >= estCustomerTotal) {
+                    return (
+                      <div className="mt-2 rounded-lg border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-800 dark:text-rose-300">
+                        <strong>Check Vendor Cost (CoS):</strong> Entered CoS (<span className="font-semibold tabular-nums">PKR {Number(form.cos).toLocaleString()}</span>) is equal to or higher than the customer total (<span className="font-semibold tabular-nums">PKR {estCustomerTotal.toLocaleString()}</span>). If you don&apos;t know the real vendor cost yet, turn on <strong>Vendor Cost Pending</strong> above.
+                      </div>
+                    );
+                  }
+                  return null;
+                })()}
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 mt-2.5 pt-2.5 border-t border-border">
                   <div className="flex flex-wrap items-center gap-4 text-sm">
                     <span><span className="font-medium">Subtotal</span> <span className="text-green-600 font-semibold tabular-nums">PKR {calculatedValues.subtotal > 0 ? calculatedValues.subtotal.toFixed(2) : "0.00"}</span></span>
@@ -676,6 +730,7 @@ function AddShipmentContent() {
                     <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Packages &amp; Pricing</p>
                     <p><span className="text-muted-foreground">Packages:</span> <span className="font-semibold">{totals.amount} pcs · {totals.weight} kg (Vol: {totals.weightVol} kg)</span></p>
                     <p><span className="text-muted-foreground">Price:</span> <span className="font-semibold">PKR {Number(form.price || 0).toLocaleString()}</span></p>
+                    <p><span className="text-muted-foreground">Vendor Cost (CoS):</span> {form.cosPending ? <span className="inline-flex items-center rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 px-2 py-0.5 text-[10px] font-semibold">Pending (Update Later)</span> : <span className="font-semibold">PKR {Number(form.cos || 0).toLocaleString()}</span>}</p>
                     <p><span className="text-muted-foreground">Discount / Fuel / Profit:</span> <span className="font-semibold">{form.discount || 0}% · PKR {form.fuelSurcharge || 0} · {form.profitPercentage || 0}%</span></p>
                     <p><span className="text-muted-foreground">Payment Option:</span> <span className="font-semibold">{form.paymentOption || "Manual"}</span></p>
                     <p className="pt-0.5 text-sm sm:text-base font-bold text-emerald-600">TOTAL: PKR {(calculatedValues.total > 0 ? calculatedValues.total : Number(form.price || 0)).toLocaleString()}</p>

@@ -5,6 +5,8 @@ import type { SessionPayload } from "@/lib/core/auth";
 import { orgData, orgWhere } from "@/lib/core/tenant";
 import { HttpError } from "@/lib/api/handler";
 import { generateVendorInvoiceNumber } from "@/lib/core/format";
+import { assertPeriodOpen } from "@/lib/accounts/accountingGuards";
+import { calculateInvoicePaymentStatus } from "@/lib/accounts/invoicePayments";
 import { checkShipmentLimit } from "@/lib/billing/usage";
 import { parseDateInputAsLocalDate } from "@/lib/noteFormats";
 import {
@@ -237,6 +239,7 @@ export async function resolveShipmentVendorCost(
   params: {
     organizationId: number;
     manualRate: boolean;
+    cosPending?: boolean;
     cos: number;
     vendorPrice: number | null;
     existingCos?: number;
@@ -250,6 +253,9 @@ export async function resolveShipmentVendorCost(
     fixedCharge: number;
   }
 ): Promise<number> {
+  // Option A strict Pending Vendor Cost: never guess or overwrite with rate table / selling price.
+  if (params.cosPending) return 0;
+
   const fallbackCos = params.existingCos ?? 0;
   const fallbackInv = params.existingVendorInvAmount ?? 0;
   const vp = params.vendorPrice ?? 0;
@@ -423,7 +429,8 @@ export async function createShipmentInvoicesAndLedger(
       opts.invoiceNumber,
       opts.invoiceNumber,
       opts.invoiceDate,
-      session.organizationId
+      session.organizationId,
+      { invoiceId: customerInvoice.id }
     );
   }
   if (customerDebit > 0) {
@@ -435,7 +442,8 @@ export async function createShipmentInvoicesAndLedger(
       opts.invoiceNumber,
       opts.invoiceNumber,
       opts.invoiceDate,
-      session.organizationId
+      session.organizationId,
+      { invoiceId: customerInvoice.id }
     );
   }
 
@@ -454,7 +462,8 @@ export async function createShipmentInvoicesAndLedger(
       vendorInvoiceNumber,
       vendorInvoiceNumber,
       opts.invoiceDate,
-      session.organizationId
+      session.organizationId,
+      { invoiceId: vendorInvoice.id }
     );
   }
   if (vendorDebit > 0) {
@@ -466,7 +475,8 @@ export async function createShipmentInvoicesAndLedger(
       vendorInvoiceNumber,
       vendorInvoiceNumber,
       opts.invoiceDate,
-      session.organizationId
+      session.organizationId,
+      { invoiceId: vendorInvoice.id }
     );
   }
 
@@ -482,7 +492,7 @@ export async function updateShipmentWithLedger(session: SessionPayload, body: Re
     deliveryStatus, shippingMode, packaging, vendor, serviceMode, amount,
     packageDescription, weight, length, width, height, weightVol, fixedCharge,
     decValue, price, discount, fuelSurcharge, insurance, customs, tax,
-    declaredValue, reissue, profitPercentage, manualRate, cos, packages,
+    declaredValue, reissue, profitPercentage, manualRate, cosPending, cos, packages,
     packageTotals, calculatedValues, totalPackages, totalWeight, totalWeightVol,
     totalCost, invoiceStatus,
   } = body;
@@ -537,6 +547,11 @@ export async function updateShipmentWithLedger(session: SessionPayload, body: Re
     Math.round(priceWithProfit + fuelSurchargeAmount - discountAmount)
   );
 
+  const existingCosPending = Boolean((existingShipment as any).cosPending);
+  const effectiveCosPending =
+    cosPending !== undefined ? Boolean(cosPending) : existingCosPending;
+  const cosPendingChanged = cosPending !== undefined && effectiveCosPending !== existingCosPending;
+
   const effectiveManualRate =
     manualRate !== undefined ? Boolean(manualRate) : Boolean(existingShipment.manualRate);
   const effectiveCos =
@@ -568,6 +583,7 @@ export async function updateShipmentWithLedger(session: SessionPayload, body: Re
   const vendorTotalCost = await resolveShipmentVendorCost(prisma, {
     organizationId: session.organizationId,
     manualRate: effectiveManualRate,
+    cosPending: effectiveCosPending,
     cos: effectiveCos,
     vendorPrice: parsedVendorPrice,
     existingCos: existingShipmentCos,
@@ -613,6 +629,7 @@ export async function updateShipmentWithLedger(session: SessionPayload, body: Re
     body.vendorPrice !== undefined &&
     Math.abs((parseFloat(String(body.vendorPrice)) || 0) - existingVendorInvAmount) > 0.5;
   const vendorPricingChanged =
+    cosPendingChanged ||
     (effectiveManualRate && cosChanged) ||
     (!effectiveManualRate && (vendorPriceChanged || priceChanged));
 
@@ -626,6 +643,7 @@ export async function updateShipmentWithLedger(session: SessionPayload, body: Re
   const shouldUpdateInvoices =
     customerPricingChanged ||
     vendorPricingChanged ||
+    cosPendingChanged ||
     (trackingId !== undefined && trackingId !== existingShipment.trackingId) ||
     (destination !== undefined && destination !== existingShipment.destination) ||
     shipmentDate !== undefined ||
@@ -644,6 +662,22 @@ export async function updateShipmentWithLedger(session: SessionPayload, body: Re
 
   const parsedShipmentDate = shipmentDate ? parseDateInputAsLocalDate(shipmentDate) : undefined;
   const effectivePackagesSource = packages !== undefined ? packages : existingShipment.packages;
+
+  // Period lock applies only to financial/date edits, not pure tracking/delivery status updates.
+  const touchesFinancials =
+    customerPricingChanged ||
+    vendorPricingChanged ||
+    cosPendingChanged ||
+    (vendor !== undefined && vendor !== (existingShipment.vendor ?? "")) ||
+    (parsedShipmentDate !== undefined &&
+      (!existingShipment.shipmentDate ||
+        parsedShipmentDate.getTime() !== existingShipment.shipmentDate.getTime()));
+  if (touchesFinancials) {
+    await assertPeriodOpen(session.organizationId, existingShipment.shipmentDate, "update shipment");
+    if (parsedShipmentDate) {
+      await assertPeriodOpen(session.organizationId, parsedShipmentDate, "move shipment to date");
+    }
+  }
 
   const updatedShipment = await prisma.$transaction(async (tx) => {
     const [resolvedVendor, resolvedCustomer] = await Promise.all([
@@ -694,9 +728,14 @@ export async function updateShipmentWithLedger(session: SessionPayload, body: Re
         declaredValue: declaredValue !== undefined ? parseFloat(declaredValue) || 0 : undefined,
         reissue: reissue !== undefined ? parseFloat(reissue) || 0 : undefined,
         profitPercentage: profitPercentage !== undefined ? parseFloat(profitPercentage) || 0 : undefined,
-        ...(cos !== undefined
-          ? { cos: vendorTotalCost > 0 ? vendorTotalCost : Number(existingShipment.cos) || 0 }
-          : {}),
+        ...(effectiveCosPending
+          ? { cos: 0, cosPending: true }
+          : cos !== undefined || cosPendingChanged
+            ? {
+                cos: vendorTotalCost > 0 ? vendorTotalCost : Number(existingShipment.cos) || 0,
+                ...(cosPending !== undefined ? { cosPending: false } : {}),
+              }
+            : {}),
         totalCost: calculatedTotalCost,
         manualRate: manualRate !== undefined ? Boolean(manualRate) : undefined,
         totalPackages: totalPackages ? parseInt(totalPackages, 10) : undefined,
@@ -774,29 +813,58 @@ export async function updateShipmentWithLedger(session: SessionPayload, body: Re
         }
 
         const rawAmount = isVendorInvoice
-          ? vendorPricingChanged && vendorTotalCost > 0
-            ? vendorTotalCost
-            : oldAmount > 0
-              ? oldAmount
-              : vendorTotalCost
+          ? effectiveCosPending
+            ? 0
+            : vendorPricingChanged && vendorTotalCost > 0
+              ? vendorTotalCost
+              : oldAmount > 0
+                ? oldAmount
+                : vendorTotalCost
           : customerPricingChanged
             ? customerTotalCost
             : oldAmount;
         const finalAmount = typeof rawAmount === "number" && !Number.isNaN(rawAmount) ? rawAmount : oldAmount;
 
+        // Guard: cannot revert a vendor bill back to Pending Cost if payments exist against it.
+        if (isVendorInvoice && effectiveCosPending && !existingCosPending) {
+          const [allocCount, directPayCount] = await Promise.all([
+            tx.paymentAllocation.count({ where: { organizationId: session.organizationId, invoiceId: invoice.id } }),
+            tx.payment.count({ where: orgWhere(session, { invoice: invoice.invoiceNumber, transactionType: "EXPENSE" }) }),
+          ]);
+          if (allocCount > 0 || directPayCount > 0) {
+            throw new HttpError(
+              409,
+              `Cannot mark vendor bill ${invoice.invoiceNumber} as Pending Cost because payment(s) already exist against it.`
+            );
+          }
+        }
+
         const rebuildLines = isVendorInvoice
-          ? packages !== undefined || vendorPricingChanged
+          ? effectiveCosPending || packages !== undefined || vendorPricingChanged
           : packages !== undefined || customerPricingChanged;
 
-        const nextLineItems = rebuildLines
-          ? buildShipmentLineItems({
-              packages: effectivePackagesSource,
-              baseAmount: isVendorInvoice ? vendorTotalCost : originalPrice,
-              forVendor: isVendorInvoice,
-              profitPercentage: profitPercentageValue,
-              profitAmount,
-            })
-          : invoice.lineItems || [];
+        const nextLineItems =
+          isVendorInvoice && effectiveCosPending
+            ? [{ description: "Vendor Cost Pending (Update Later)", value: 0 }]
+            : rebuildLines
+              ? buildShipmentLineItems({
+                  packages: effectivePackagesSource,
+                  baseAmount: isVendorInvoice ? vendorTotalCost : originalPrice,
+                  forVendor: isVendorInvoice,
+                  profitPercentage: profitPercentageValue,
+                  profitAmount,
+                })
+              : invoice.lineItems || [];
+
+        let nextStatus = invoice.status;
+        if (isVendorInvoice && effectiveCosPending) {
+          nextStatus = "Pending Cost";
+        } else if (isVendorInvoice && !effectiveCosPending && (invoice.status === "Pending Cost" || cosPendingChanged)) {
+          const paySt = await calculateInvoicePaymentStatus(
+            tx, invoice.invoiceNumber, finalAmount, session.organizationId, invoice.id
+          );
+          nextStatus = paySt.status;
+        }
 
         await tx.invoice.update({
           where: { id: invoice.id },
@@ -807,6 +875,7 @@ export async function updateShipmentWithLedger(session: SessionPayload, body: Re
             ...(parsedShipmentDate ? { invoiceDate: parsedShipmentDate } : {}),
             lineItems: nextLineItems as unknown as any,
             totalAmount: finalAmount,
+            ...(isVendorInvoice && nextStatus !== invoice.status ? { status: nextStatus } : {}),
             ...(!isVendorInvoice && customerPricingChanged
               ? { fscCharges: fuelSurchargeAmount, discount: discountAmount }
               : {}),
@@ -854,12 +923,51 @@ export async function updateShipmentWithLedger(session: SessionPayload, body: Re
           }
         }
 
+        if (isVendorInvoice && effectiveCosPending) {
+          // Strict Option A: reverse any existing vendor DEBIT row and JE so payable stays 0.
+          const oldDebits = await tx.vendorTransaction.findMany({
+            where: orgWhere(session, {
+              type: "DEBIT",
+              OR: [
+                { invoiceId: invoice.id },
+                { reference: invoice.invoiceNumber },
+                { invoice: invoice.invoiceNumber },
+              ],
+            }),
+          });
+          if (oldDebits.length > 0) {
+            for (const d of oldDebits) {
+              await tx.vendors.update({
+                where: { id: d.vendorId },
+                data: { currentBalance: { decrement: Number(d.amount) || 0 } },
+              });
+            }
+            await tx.vendorTransaction.deleteMany({ where: { id: { in: oldDebits.map((d) => d.id) } } });
+          }
+          const oldJes = await tx.journalEntry.findMany({
+            where: orgWhere(session, {
+              OR: [{ invoiceId: invoice.id }, { reference: invoice.invoiceNumber }],
+            }),
+            select: { id: true },
+          });
+          if (oldJes.length > 0) {
+            const jeIds = oldJes.map((j) => j.id);
+            await tx.journalEntryLine.deleteMany({ where: { journalEntryId: { in: jeIds } } });
+            await tx.journalEntry.deleteMany({ where: { id: { in: jeIds } } });
+          }
+          continue;
+        }
+
         if (isVendorInvoice && effectiveVendorId && finalAmount > 0) {
           const existingVendorTx = await tx.vendorTransaction.findFirst({
             where: {
               vendorId: effectiveVendorId,
               type: "DEBIT",
-              OR: [{ reference: invoice.invoiceNumber }, { invoice: invoice.invoiceNumber }],
+              OR: [
+                { invoiceId: invoice.id },
+                { reference: invoice.invoiceNumber },
+                { invoice: invoice.invoiceNumber },
+              ],
             },
           });
           if (
@@ -871,7 +979,7 @@ export async function updateShipmentWithLedger(session: SessionPayload, body: Re
             const prevBal = Number(existingVendorTx.previousBalance) || 0;
             await tx.vendorTransaction.update({
               where: { id: existingVendorTx.id },
-              data: { amount: finalAmount, newBalance: prevBal + finalAmount },
+              data: { amount: finalAmount, newBalance: prevBal + finalAmount, invoiceId: invoice.id },
             });
             await tx.vendors.update({
               where: { id: effectiveVendorId },
@@ -880,7 +988,8 @@ export async function updateShipmentWithLedger(session: SessionPayload, body: Re
           } else if (!existingVendorTx) {
             await addVendorTransaction(
               tx, effectiveVendorId, "DEBIT", finalAmount, lineDesc,
-              invoice.invoiceNumber, invoice.invoiceNumber, txDate, session.organizationId
+              invoice.invoiceNumber, invoice.invoiceNumber, txDate, session.organizationId,
+              { invoiceId: invoice.id }
             );
           }
         }
@@ -1022,6 +1131,8 @@ export async function deleteShipmentCascade(session: SessionPayload, shipmentId:
   const shipment = await prisma.shipment.findFirst({ where: orgWhere(session, { id: shipmentId }) });
   if (!shipment) throw new HttpError(404, "Shipment not found");
 
+  await assertPeriodOpen(session.organizationId, shipment.shipmentDate, "delete shipment");
+
   const trackingId = shipment.trackingId ?? "";
   const invoiceNumber = shipment.invoiceNumber ?? "";
   const invoiceNumberInt = invoiceNumber ? parseInt(invoiceNumber, 10) : NaN;
@@ -1043,6 +1154,21 @@ export async function deleteShipmentCascade(session: SessionPayload, shipmentId:
       )
     )
   );
+  const invIds = relatedInvoices.map((i) => i.id);
+  const [allocCount, directPaymentCount] = await Promise.all([
+    invIds.length > 0
+      ? prisma.paymentAllocation.count({ where: { organizationId: session.organizationId, invoiceId: { in: invIds } } })
+      : Promise.resolve(0),
+    allInvNums.length > 0
+      ? prisma.payment.count({ where: orgWhere(session, { invoice: { in: allInvNums } }) })
+      : Promise.resolve(0),
+  ]);
+  if (allocCount > 0 || directPaymentCount > 0) {
+    throw new HttpError(
+      409,
+      "Cannot delete shipment because linked payment(s) exist on its invoice(s). Delete or reallocate those payments first."
+    );
+  }
   const custInvNums = Array.from(
     new Set(relatedInvoices.filter((i) => i.profile === "Customer").map((i) => i.invoiceNumber))
   );

@@ -142,6 +142,7 @@ model Shipment {
   totalCost         Decimal   @db.Decimal(19, 4)
   subtotal          Decimal   @default(0) @db.Decimal(19, 4)
   manualRate        Boolean   @default(false)
+  cosPending        Boolean   @default(false)
   totalPackages     Int       @default(0)
   totalWeight       Float     @default(0)
   totalWeightVol    Float     @default(0)
@@ -158,6 +159,7 @@ model Shipment {
   // duplicate-key errors and caused cross-tenant numbering collisions.
   @@unique([organizationId, invoiceNumber])
   @@index([organizationId])
+  @@index([organizationId, cosPending])
 }
 
 model Customers {
@@ -401,6 +403,8 @@ model CustomerTransaction {
   description     String
   reference       String?
   invoice         String?
+  paymentId       Int?
+  invoiceId       Int?
   previousBalance Decimal   @db.Decimal(19, 4)
   newBalance      Decimal   @db.Decimal(19, 4)
   createdAt       DateTime  @default(now())
@@ -408,6 +412,8 @@ model CustomerTransaction {
   @@index([customerId])
   @@index([createdAt])
   @@index([organizationId])
+  @@unique([organizationId, paymentId])
+  @@index([organizationId, invoiceId])
 }
 
 model VendorTransaction {
@@ -420,6 +426,8 @@ model VendorTransaction {
   description     String
   reference       String?
   invoice         String?
+  paymentId       Int?
+  invoiceId       Int?
   previousBalance Decimal   @db.Decimal(19, 4)
   newBalance      Decimal   @db.Decimal(19, 4)
   createdAt       DateTime @default(now())
@@ -427,6 +435,8 @@ model VendorTransaction {
   @@index([vendorId])
   @@index([createdAt])
   @@index([organizationId])
+  @@unique([organizationId, paymentId])
+  @@index([organizationId, invoiceId])
 }
 
 model vendorservice {
@@ -608,6 +618,8 @@ model JournalEntry {
   date           DateTime
   description    String
   reference      String?
+  paymentId      Int?
+  invoiceId      Int?
   totalDebit     Decimal            @db.Decimal(19, 4)
   totalCredit    Decimal            @db.Decimal(19, 4)
   isPosted       Boolean            @default(false)
@@ -618,6 +630,8 @@ model JournalEntry {
 
   @@unique([organizationId, entryNumber])
   @@index([organizationId])
+  @@index([organizationId, paymentId])
+  @@index([organizationId, invoiceId])
 }
 
 model JournalEntryLine {

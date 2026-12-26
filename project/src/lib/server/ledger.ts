@@ -184,9 +184,15 @@ export async function lookupVendorRate(
   }
 }
 
+export interface LedgerLinkIds {
+  paymentId?: number | null;
+  invoiceId?: number | null;
+}
+
 async function addPartyTransaction(
   prisma: any, kind: PartyKind, partyId: number, type: "CREDIT" | "DEBIT", amount: number,
-  description: string, reference?: string, invoice?: string, date?: Date | string, organizationId?: number
+  description: string, reference?: string, invoice?: string, date?: Date | string, organizationId?: number,
+  links?: LedgerLinkIds
 ) {
   const amountNum = Number(amount) || 0;
   // Customer receivable: CREDIT increases, DEBIT decreases. Vendor payable: DEBIT increases, CREDIT decreases.
@@ -206,6 +212,8 @@ async function addPartyTransaction(
       previousBalance, newBalance,
       createdAt: date ? parseDateInputAsLocalDate(date) : new Date(),
       ...(organizationId != null ? { organizationId } : {}),
+      ...(links?.paymentId != null ? { paymentId: links.paymentId } : {}),
+      ...(links?.invoiceId != null ? { invoiceId: links.invoiceId } : {}),
     },
   });
   return { previousBalance, newBalance };
@@ -213,16 +221,18 @@ async function addPartyTransaction(
 
 export function addCustomerTransaction(
   prisma: any, customerId: number, type: "CREDIT" | "DEBIT", amount: number,
-  description: string, reference?: string, invoice?: string, date?: Date | string, organizationId?: number
+  description: string, reference?: string, invoice?: string, date?: Date | string, organizationId?: number,
+  links?: LedgerLinkIds
 ) {
-  return addPartyTransaction(prisma, "customer", customerId, type, amount, description, reference, invoice, date, organizationId);
+  return addPartyTransaction(prisma, "customer", customerId, type, amount, description, reference, invoice, date, organizationId, links);
 }
 
 export function addVendorTransaction(
   prisma: any, vendorId: number, type: "CREDIT" | "DEBIT", amount: number,
-  description: string, reference?: string, invoice?: string, date?: Date | string, organizationId?: number
+  description: string, reference?: string, invoice?: string, date?: Date | string, organizationId?: number,
+  links?: LedgerLinkIds
 ) {
-  return addPartyTransaction(prisma, "vendor", vendorId, type, amount, description, reference, invoice, date, organizationId);
+  return addPartyTransaction(prisma, "vendor", vendorId, type, amount, description, reference, invoice, date, organizationId, links);
 }
 
 export async function syncShipmentInvoiceDebitTransactionDescriptions(
@@ -352,7 +362,8 @@ export async function updateInvoiceBalance(
 
 export async function createJournalEntryForTransaction(
   prisma: any, type: TxType, amount: number, description: string,
-  reference?: string, invoice?: string, date?: Date | string, organizationId?: number
+  reference?: string, invoice?: string, date?: Date | string, organizationId?: number,
+  links?: LedgerLinkIds
 ) {
   try {
     const orgFilter = organizationId != null ? { organizationId } : {};
@@ -407,7 +418,13 @@ export async function createJournalEntryForTransaction(
       }
 
       const entry = await tx.journalEntry.create({
-        data: { ...orgFilter, entryNumber, date: entryDate, description, reference: reference || `Transaction-${Date.now()}`, totalDebit: amount, totalCredit: amount, isPosted: true, postedAt: entryDate },
+        data: {
+          ...orgFilter, entryNumber, date: entryDate, description,
+          reference: reference || `Transaction-${Date.now()}`,
+          ...(links?.paymentId != null ? { paymentId: links.paymentId } : {}),
+          ...(links?.invoiceId != null ? { invoiceId: links.invoiceId } : {}),
+          totalDebit: amount, totalCredit: amount, isPosted: true, postedAt: entryDate,
+        },
       });
       const [debitKey, debitDesc, creditKey, creditDesc] = JOURNAL_RULES[type];
       if (byKey[debitKey] && byKey[creditKey]) {

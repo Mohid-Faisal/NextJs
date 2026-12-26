@@ -12,6 +12,7 @@ import { money, parseAmount, parseFlexibleDate, parseListPaging } from "@/lib/co
 import { findCashOrBankAccount, type ChartAccountLike } from "@/lib/accounts/defaultAccounts";
 import { calculateInvoicePaymentStatus, processPaymentWithAllocation, reallocatePaymentAcrossInvoices } from "@/lib/accounts/invoicePayments";
 import { createJournalEntryForPaymentProcess } from "@/lib/accounts/createJournalEntryForPaymentProcess";
+import { assertNoDuplicatePayment, assertPeriodOpen, getAccountingLockDate, isDateLocked } from "@/lib/accounts/accountingGuards";
 import { cleanupOrphanPaymentJournalEntriesAfterDelete, findJournalEntriesForPayment } from "@/lib/accounts/cleanupOrphanPaymentJournalEntries";
 import { findLatestVendorInvoiceBeforePaymentDate, normalizePaymentMethod, resolveVendorPaymentAccountIds, type ChartAccountRow } from "@/lib/accounts/vendorPaymentAccounts";
 import type { VendorBulkAutoPayOptions, VendorBulkAutoPayResult } from "@/lib/accounts/skynetVendorAutoPay";
@@ -71,7 +72,7 @@ async function ensureUniquePaymentReference(session: SessionPayload, reference: 
 
 function createBalancedPaymentJE(
   db: any,
-  opts: { organizationId: number; entryNumber: string; date: Date; category: string; description: string; reference: string; amount: number; debitAccountId: number; creditAccountId: number; includeOrgOnLines?: boolean }
+  opts: { organizationId: number; entryNumber: string; date: Date; category: string; description: string; reference: string; amount: number; debitAccountId: number; creditAccountId: number; paymentId?: number; invoiceId?: number; includeOrgOnLines?: boolean }
 ) {
   const lineOrg = opts.includeOrgOnLines ? { organizationId: opts.organizationId } : {};
   return db.journalEntry.create({
@@ -81,6 +82,8 @@ function createBalancedPaymentJE(
       date: opts.date,
       description: opts.description,
       reference: opts.reference,
+      ...(opts.paymentId != null ? { paymentId: opts.paymentId } : {}),
+      ...(opts.invoiceId != null ? { invoiceId: opts.invoiceId } : {}),
       totalDebit: opts.amount,
       totalCredit: opts.amount,
       isPosted: true,
@@ -203,6 +206,7 @@ export async function createInternalPayment(session: SessionPayload, body: any) 
 
   const trimmedRef = await ensureUniquePaymentReference(session, body.reference, undefined, true);
   const paymentDate = parseDateInputAsLocalDate(body.date);
+  await assertPeriodOpen(session.organizationId, paymentDate, "create payment");
   const data: any = {
     transactionType: TYPE_MAP[body.transactionType] ?? body.transactionType,
     category: body.category,
@@ -230,7 +234,7 @@ export async function createInternalPayment(session: SessionPayload, body: any) 
     await createBalancedPaymentJE(tx, {
       organizationId: session.organizationId, entryNumber, date: paymentDate, category: body.category,
       description: `Payment: ${body.category} - ${body.description || "No description"}${userRef}`,
-      reference: `Payment-${created.id}`, amount: Number(body.amount),
+      reference: `Payment-${created.id}`, paymentId: created.id, amount: Number(body.amount),
       debitAccountId: body.debitAccountId, creditAccountId: body.creditAccountId,
     });
     return created;
@@ -252,9 +256,12 @@ async function syncPartyCreditTransaction(
     if (!partyId || existing.transactionType !== (isCustomer ? "INCOME" : "EXPENSE")) continue;
     const txModel: any = isCustomer ? prisma.customerTransaction : prisma.vendorTransaction;
     const partyModel: any = isCustomer ? prisma.customers : prisma.vendors;
-    const row = await txModel.findFirst({
-      where: orgWhere(session, { [isCustomer ? "customerId" : "vendorId"]: partyId, ...(existing.invoice ? { invoice: existing.invoice } : {}), reference: paymentRef, type: "CREDIT" }),
-    });
+    // Prefer durable paymentId link; fall back to legacy reference/invoice match.
+    const row =
+      (await txModel.findFirst({ where: orgWhere(session, { paymentId: existing.id }) })) ??
+      (await txModel.findFirst({
+        where: orgWhere(session, { [isCustomer ? "customerId" : "vendorId"]: partyId, ...(existing.invoice ? { invoice: existing.invoice } : {}), reference: paymentRef, type: "CREDIT" }),
+      }));
     if (!row) continue;
 
     if (Math.abs(amountDelta) > 0.0001) {
@@ -282,6 +289,27 @@ export async function updatePayment(session: SessionPayload, paymentId: number, 
   const nextRef = await ensureUniquePaymentReference(session, body.reference, paymentId, true);
   const newDate = body.date ? parseDateInputAsLocalDate(body.date) : existing.date;
   const newAmountNum = Number(body.amount) || 0;
+
+  await assertPeriodOpen(session.organizationId, existing.date, "update payment");
+  await assertPeriodOpen(session.organizationId, newDate, "move payment to date");
+  const partyIdForDup =
+    body.transactionType === "INCOME"
+      ? (body.fromCustomerId ?? existing.fromCustomerId)
+      : body.transactionType === "EXPENSE"
+        ? (body.toVendorId ?? existing.toVendorId)
+        : null;
+  if (partyIdForDup && (body.transactionType === "INCOME" || body.transactionType === "EXPENSE")) {
+    await assertNoDuplicatePayment(prisma, {
+      organizationId: session.organizationId,
+      transactionType: body.transactionType,
+      partyId: Number(partyIdForDup),
+      amount: newAmountNum,
+      date: newDate,
+      reference: nextRef,
+      excludePaymentId: paymentId,
+      allowDuplicate: Boolean(body.allowDuplicate),
+    });
+  }
 
   const updatedPayment = await prisma.payment.update({
     where: { id: paymentId },
@@ -329,6 +357,7 @@ export async function patchPaymentAmount(session: SessionPayload, paymentId: num
   const existing = await findOrgPayment(session, paymentId);
   if (!existing) throw httpMsgError(404, "Payment not found");
   if (body.amount === undefined) throw httpMsgError(400, "Amount is required for update");
+  await assertPeriodOpen(session.organizationId, existing.date, "update payment amount");
 
   const newAmountNum = parseFloat(body.amount) || 0;
   const updatedPayment = await prisma.payment.update({ where: { id: paymentId }, data: { amount: newAmountNum } });
@@ -363,6 +392,7 @@ export async function patchPaymentAmount(session: SessionPayload, paymentId: num
 export async function deletePayment(session: SessionPayload, paymentId: number) {
   const payment = await findOrgPayment(session, paymentId);
   if (!payment) throw new HttpError(404, "Payment not found");
+  await assertPeriodOpen(session.organizationId, payment.date, "delete payment");
 
   const existingAllocations = await prisma.paymentAllocation.findMany({ where: { paymentId: payment.id }, select: { invoiceId: true } });
   const allocatedInvoiceIds = Array.from(new Set(existingAllocations.map((a) => a.invoiceId)));
@@ -384,20 +414,24 @@ export async function deletePayment(session: SessionPayload, paymentId: number) 
 
   try {
     if (payment.fromCustomerId && payment.transactionType === "INCOME") {
-      const custTxns = await prisma.customerTransaction.findMany({
+      const byFk = await prisma.customerTransaction.findMany({ where: orgWhere(session, { paymentId: payment.id }) });
+      const custTxns = byFk.length > 0 ? byFk : await prisma.customerTransaction.findMany({
         where: orgWhere(session, { customerId: payment.fromCustomerId, reference: payment.reference || `Payment-${payment.id}`, ...(payment.invoice ? { invoice: payment.invoice } : {}), type: "CREDIT" }),
       });
       await removePartyTxns(true, custTxns, payment.fromCustomerId);
     }
 
     if (payment.toVendorId && payment.transactionType === "EXPENSE") {
+      const byFk = await prisma.vendorTransaction.findMany({ where: orgWhere(session, { paymentId: payment.id }) });
       const refCandidates = [payment.reference?.trim(), `Payment-${payment.id}`, `PAY-${payment.id}`].filter((r): r is string => Boolean(r));
       const hasSharedRef = payment.reference?.trim()
         ? (await prisma.payment.count({ where: orgWhere(session, { id: { not: payment.id }, toVendorId: payment.toVendorId, reference: payment.reference.trim() }) })) > 0
         : false;
-      let venTxns = payment.invoice
-        ? await prisma.vendorTransaction.findMany({ where: orgWhere(session, { vendorId: payment.toVendorId, reference: { in: refCandidates }, invoice: payment.invoice, type: "CREDIT" }) })
-        : [];
+      let venTxns = byFk.length > 0
+        ? byFk
+        : payment.invoice
+          ? await prisma.vendorTransaction.findMany({ where: orgWhere(session, { vendorId: payment.toVendorId, reference: { in: refCandidates }, invoice: payment.invoice, type: "CREDIT" }) })
+          : [];
       if (venTxns.length === 0 && !hasSharedRef) {
         venTxns = await prisma.vendorTransaction.findMany({ where: orgWhere(session, { vendorId: payment.toVendorId, reference: { in: refCandidates }, type: "CREDIT" }) });
       }
@@ -416,7 +450,13 @@ export async function deletePayment(session: SessionPayload, paymentId: number) 
   }
 
   try {
-    const jes = await findJournalEntriesForPayment(session, { id: payment.id, reference: payment.reference, amount: money(payment.amount), date: payment.date, category: payment.category, invoice: payment.invoice });
+    const byFkJes = await prisma.journalEntry.findMany({
+    where: orgWhere(session, { paymentId: payment.id }),
+    select: { id: true, entryNumber: true, reference: true, date: true, description: true, totalDebit: true, totalCredit: true },
+  });
+  const jes = byFkJes.length > 0
+    ? byFkJes
+    : await findJournalEntriesForPayment(session, { id: payment.id, reference: payment.reference, amount: money(payment.amount), date: payment.date, category: payment.category, invoice: payment.invoice });
     await prisma.$transaction(async (tx) => {
       if (jes.length > 0) {
         const ids = jes.map((e) => e.id);
@@ -472,6 +512,22 @@ export async function processInvoicePayment(session: SessionPayload, req: NextRe
 
   await ensureUniquePaymentReference(session, reference);
 
+  const effectivePaymentDate = paymentDate ? parseDateInputAsLocalDate(paymentDate) : new Date();
+  await assertPeriodOpen(session.organizationId, effectivePaymentDate, "record payment");
+  const isCustomerPay = paymentType === "CUSTOMER_PAYMENT";
+  const partyIdForGuard = isCustomerPay ? invoice.customerId : invoice.vendorId;
+  if (isCustomerPay || paymentType === "VENDOR_PAYMENT") {
+    await assertNoDuplicatePayment(prisma, {
+      organizationId: session.organizationId,
+      transactionType: isCustomerPay ? "INCOME" : "EXPENSE",
+      partyId: partyIdForGuard,
+      amount: paymentAmountNum,
+      date: effectivePaymentDate,
+      reference,
+      allowDuplicate: Boolean(body.allowDuplicate),
+    });
+  }
+
   const dup = await prisma.payment.findFirst({
     where: orgWhere(session, { amount: paymentAmountNum, reference: reference || null, invoice: invoiceNumber, createdAt: { gte: new Date(Date.now() - 10_000) } }),
   });
@@ -494,21 +550,11 @@ export async function processInvoicePayment(session: SessionPayload, req: NextRe
       const rem = Math.max(0, before.remainingAmount);
       const applyAmt = Math.min(paymentAmountNum, rem);
 
-      if (isCust) {
-        if (!invoice.customerId) throw new Error("This invoice is not associated with a customer");
-        await addCustomerTransaction(tx, invoice.customerId, "CREDIT", applyAmt, description || `Payment for invoice ${invoiceNumber}`, reference, invoiceNumber, paymentDate, session.organizationId);
-        const over = Math.max(0, paymentAmountNum - rem);
-        if (over > 0) await addCustomerTransaction(tx, invoice.customerId, "CREDIT", over, `Overpayment credit for invoice ${invoiceNumber}`, `CREDIT-${invoiceNumber}`, invoiceNumber, paymentDate, session.organizationId);
-      } else if (paymentType === "VENDOR_PAYMENT") {
-        if (!invoice.vendorId) throw new Error("This invoice is not associated with a vendor");
-        await addVendorTransaction(tx, invoice.vendorId, "CREDIT", paymentAmountNum, description || `Payment for invoice ${invoiceNumber}`, reference, invoiceNumber, paymentDate, session.organizationId);
-      }
-
       const payment = await tx.payment.create({
         data: orgData(session, {
           transactionType: isCust ? "INCOME" : "EXPENSE",
           category: isCust ? "Customer Payment" : "Vendor Payment",
-          date: paymentDate ? parseDateInputAsLocalDate(paymentDate) : new Date(),
+          date: effectivePaymentDate,
           amount: paymentAmountNum,
           fromPartyType: isCust ? "CUSTOMER" : "US",
           fromCustomerId: isCust ? invoice.customerId : null,
@@ -522,8 +568,17 @@ export async function processInvoicePayment(session: SessionPayload, req: NextRe
           description: description || `Payment for invoice ${invoiceNumber}`,
         }),
       });
+      if (isCust) {
+        if (!invoice.customerId) throw new Error("This invoice is not associated with a customer");
+        await addCustomerTransaction(tx, invoice.customerId, "CREDIT", applyAmt, description || `Payment for invoice ${invoiceNumber}`, reference, invoiceNumber, paymentDate, session.organizationId, { paymentId: payment.id, invoiceId: invoice.id });
+        const over = Math.max(0, paymentAmountNum - rem);
+        if (over > 0) await addCustomerTransaction(tx, invoice.customerId, "CREDIT", over, `Overpayment credit for invoice ${invoiceNumber}`, `CREDIT-${invoiceNumber}`, invoiceNumber, paymentDate, session.organizationId, { invoiceId: invoice.id });
+      } else if (paymentType === "VENDOR_PAYMENT") {
+        if (!invoice.vendorId) throw new Error("This invoice is not associated with a vendor");
+        await addVendorTransaction(tx, invoice.vendorId, "CREDIT", paymentAmountNum, description || `Payment for invoice ${invoiceNumber}`, reference, invoiceNumber, paymentDate, session.organizationId, { paymentId: payment.id, invoiceId: invoice.id });
+      }
       if (applyAmt > 0) await tx.paymentAllocation.create({ data: { organizationId: session.organizationId, paymentId: payment.id, invoiceId: invoice.id, amount: applyAmt } });
-      await createJournalEntryForPaymentProcess(payment, { paymentAmount: paymentAmountNum, paymentType, description, paymentDate, debitAccountId: debitAccount.id, creditAccountId: creditAccount.id, reference }, invoice, session.organizationId, tx);
+      await createJournalEntryForPaymentProcess(payment, { paymentAmount: paymentAmountNum, paymentType, description, paymentDate, debitAccountId: debitAccount.id, creditAccountId: creditAccount.id, reference }, { id: invoice.id, invoiceNumber: invoice.invoiceNumber }, session.organizationId, tx);
 
       const paymentStatus = await calculateInvoicePaymentStatus(tx, invoiceNumber, money(invoice.totalAmount), session.organizationId, invoice.id);
       await tx.invoice.update({ where: { organizationId_invoiceNumber: { organizationId: session.organizationId, invoiceNumber } }, data: { status: paymentStatus.status } });
@@ -539,7 +594,10 @@ export async function processInvoicePayment(session: SessionPayload, req: NextRe
 // ─── Excel Imports (Bulk Payments & Vendor Excel) ────────────────────────────
 
 export async function importBulkPaymentsExcel(session: SessionPayload, rows: Record<string, unknown>[]) {
-  const accounts = await prisma.chartOfAccount.findMany({ where: orgWhere(session, { isActive: true }), select: { id: true, accountName: true, category: true } });
+  const [accounts, lockDate] = await Promise.all([
+    prisma.chartOfAccount.findMany({ where: orgWhere(session, { isActive: true }), select: { id: true, accountName: true, category: true } }),
+    getAccountingLockDate(session.organizationId),
+  ]);
   let nextSeq = Number((await nextJournalEntryNumber(prisma, session.organizationId)).split("-")[1]);
   const results: Array<{ row: number; success: boolean; message?: string; amount?: number; category?: string; type?: string; journalEntry?: string }> = [];
 
@@ -571,6 +629,7 @@ export async function importBulkPaymentsExcel(session: SessionPayload, rows: Rec
         ? `Only Income and Expense imports are supported (got "${typeStr}")`
         : !category ? "Missing category"
         : !date ? "Invalid or missing date"
+        : isDateLocked(date, lockDate) ? `Accounting period locked through ${lockDate}`
         : amount === null || amount <= 0 ? "Invalid or missing amount"
         : !paymentMethod ? `Unknown payment method "${methodStr}"` : null;
     if (err) {
@@ -637,9 +696,10 @@ export async function importVendorPaymentsExcel(session: SessionPayload, vendorI
   const vendor = await prisma.vendors.findFirst({ where: orgWhere(session, { id: vendorId }) });
   if (!vendor) throw new HttpError(404, "Vendor not found");
 
-  const [accounts, existingPayments] = await Promise.all([
+  const [accounts, existingPayments, lockDate] = await Promise.all([
     prisma.chartOfAccount.findMany({ where: orgWhere(session, { isActive: true }), select: { id: true, accountName: true, category: true } }),
     prisma.payment.findMany({ where: orgWhere(session, { toVendorId: vendorId, transactionType: "EXPENSE" }), select: { date: true, amount: true } }),
+    getAccountingLockDate(session.organizationId),
   ]);
   const fpKey = (d: Date, amt: number) => `${format(d, "yyyy-MM-dd")}|${Math.round(amt * 100)}`;
   const recorded = new Set(existingPayments.map((p) => fpKey(p.date, money(p.amount))));
@@ -662,6 +722,10 @@ export async function importVendorPaymentsExcel(session: SessionPayload, vendorI
     }
     if (!paymentDate) {
       results.push({ row: excelRow, success: false, message: "Invalid or missing payment date" });
+      continue;
+    }
+    if (isDateLocked(paymentDate, lockDate)) {
+      results.push({ row: excelRow, success: false, message: `Accounting period locked through ${lockDate}` });
       continue;
     }
 

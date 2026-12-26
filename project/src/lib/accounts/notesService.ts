@@ -21,6 +21,7 @@ import {
   parseDateInputAsLocalDate,
 } from "@/lib/noteFormats";
 import { nextSequenceNumber } from "@/lib/sequences";
+import { assertPeriodOpen } from "@/lib/accounts/accountingGuards";
 import { addCustomerTransaction, addVendorTransaction } from "@/lib/server/ledger";
 
 export type NoteDomain = "credit" | "debit";
@@ -312,6 +313,7 @@ export async function createNote(
   ]);
   const noteNumber = formatAdjustmentReference(entryType, nextSeq);
   const parsedDate = parseDateInputAsLocalDate(date);
+  await assertPeriodOpen(session.organizationId, parsedDate, `create ${meta.label.toLowerCase()}`);
   const lineDesc = normalizeNoteLineDescription(
     entryType === "DEBIT" ? "debit" : "credit",
     description,
@@ -536,6 +538,8 @@ export async function updateNoteById(
     body.date !== undefined && body.date !== null && body.date !== ""
       ? parseDateInputAsLocalDate(body.date)
       : note.date;
+  await assertPeriodOpen(session.organizationId, note.date, `update ${meta.label.toLowerCase()}`);
+  await assertPeriodOpen(session.organizationId, newDate, `move ${meta.label.toLowerCase()} to date`);
   const lineDesc = normalizeNoteLineDescription(
     kind,
     body.description !== undefined ? String(body.description) : note.description ?? "",
@@ -664,6 +668,7 @@ export async function deleteNoteById(domain: NoteDomain, session: SessionPayload
   const note: any =
     domain === "credit" ? await findOrgCreditNote(session, id) : await findOrgDebitNote(session, id);
   if (!note) throw new HttpError(404, `${meta.label} not found`);
+  await assertPeriodOpen(session.organizationId, note.date, `delete ${meta.label.toLowerCase()}`);
 
   const noteNumber: string = note[meta.numberField];
   const partyId: number | null = note[meta.partyParam];

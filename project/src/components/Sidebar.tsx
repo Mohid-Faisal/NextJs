@@ -7,14 +7,14 @@ import {
   Users, Package, Settings, BarChart2, ShoppingCart, LayoutGrid, Globe, Truck, Plus,
   DollarSign, ChevronDown, ChevronUp, User, Building2, Search, FileText, FileCode,
   CreditCard, Book, BookOpen, ClipboardList, TrendingUp, Mail, Wallet,
-  ArrowDownCircle, ArrowUpCircle, UserCheck, Crown, Palette, PieChart,
+  ArrowDownCircle, ArrowUpCircle, UserCheck, Crown, Palette, PieChart, ShieldCheck,
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { usePermissions } from "@/components/PermissionContext";
 import { getClientSession } from "@/lib/clientSession";
 
 type IconComp = ComponentType<{ className?: string }>;
-type SubLink = { href: string; label: string; icon: IconComp; visible?: boolean };
+type SubLink = { href: string; label: string; icon: IconComp; visible?: boolean; badgeCount?: number };
 type GroupKey = "shipments" | "income" | "expense" | "accounts" | "reports" | "settings";
 
 const ACTIVE_TOP = "bg-sidebar-primary text-sidebar-primary-foreground";
@@ -28,6 +28,7 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
   const [expiredTrialsCount, setExpiredTrialsCount] = useState(0);
+  const [accountingHealthCount, setAccountingHealthCount] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
 
   const [openGroups, setOpenGroups] = useState<Record<GroupKey, boolean>>({
@@ -103,6 +104,25 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
   const canBillingOrRev = hasPermission("manage_billing") || hasPermission("view_revenue");
   const hasAccountsFeature = hasFeature("accounts");
 
+  useEffect(() => {
+    if (!canBillingOrRev || !hasAccountsFeature) return;
+    let cancelled = false;
+    const loadHealth = async () => {
+      try {
+        const res = await fetch("/api/accounts/health?summary=true");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled) setAccountingHealthCount(Number(data.totalActionable) || 0);
+      } catch { /* ignore */ }
+    };
+    void loadHealth();
+    window.addEventListener("accounting-health-updated", loadHealth);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("accounting-health-updated", loadHealth);
+    };
+  }, [canBillingOrRev, hasAccountsFeature, pathname]);
+
   const renderTopLink = (
     href: string,
     label: string,
@@ -156,16 +176,23 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
         <AnimatePresence>
           {expanded && shouldExpand && (
             <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="pl-10 mt-2 space-y-1">
-              {items.filter((i) => i.visible !== false).map(({ href, label: subLabel, icon: SubIcon }) => (
+              {items.filter((i) => i.visible !== false).map(({ href, label: subLabel, icon: SubIcon, badgeCount }) => (
                 <Link
                   key={href}
                   href={href}
-                  className={`flex items-center gap-3 text-sm rounded-md px-3 py-2 transition-all ${
+                  className={`flex items-center justify-between gap-2 text-sm rounded-md px-3 py-2 transition-all ${
                     isLinkActive(href) ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent/50"
                   }`}
                 >
-                  <SubIcon className="w-4 h-4 shrink-0" />
-                  {subLabel}
+                  <span className="flex items-center gap-3 min-w-0">
+                    <SubIcon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{subLabel}</span>
+                  </span>
+                  {badgeCount != null && badgeCount > 0 && (
+                    <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold rounded-full bg-amber-500 text-white shrink-0">
+                      {badgeCount > 99 ? "99+" : badgeCount}
+                    </span>
+                  )}
                 </Link>
               ))}
             </motion.div>
@@ -247,6 +274,7 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
             pathname.startsWith("/dashboard/accounts") && !pathname.startsWith("/dashboard/accounts/payments") && !pathname.startsWith("/dashboard/accounts/ledger"),
             [
               { href: "/dashboard/accounts/financial-summary", label: "Financial Summary", icon: PieChart },
+              { href: "/dashboard/accounts/health", label: "Accounting Health", icon: ShieldCheck, badgeCount: accountingHealthCount },
               { href: "/dashboard/chart-of-accounts", label: "Chart of Accounts", icon: ClipboardList },
               { href: "/dashboard/accounts/account-books", label: "Account Books", icon: BookOpen },
               { href: "/dashboard/journal-entries", label: "Journal Entries", icon: Book },
