@@ -8,6 +8,7 @@ export default function RemoteAreaLookupPage() {
   return (
     <PublicToolShell
       breadcrumbLabel="Remote area lookup"
+      toolFlag="remoteArea"
       layout="split"
       contentMaxWidth="max-w-4xl"
       wrapperClassName="min-h-screen bg-slate-50 flex flex-col items-center px-4 py-10 sm:py-16"

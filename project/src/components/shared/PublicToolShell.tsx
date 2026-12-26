@@ -7,6 +7,7 @@ export function PublicToolShell({
   breadcrumbLabel,
   showToolsCrumb = true,
   layout = "standard",
+  toolFlag,
   wrapperClassName = "min-h-screen bg-slate-50 py-10 px-4 sm:px-6 lg:px-8",
   containerClassName = "w-full max-w-7xl mx-auto",
   contentMaxWidth = "max-w-4xl",
@@ -16,6 +17,7 @@ export function PublicToolShell({
   breadcrumbLabel: string;
   showToolsCrumb?: boolean;
   layout?: "standard" | "split";
+  toolFlag?: "remoteArea";
   wrapperClassName?: string;
   containerClassName?: string;
   contentMaxWidth?: string;
@@ -28,10 +30,15 @@ export function PublicToolShell({
     let active = true;
     fetch("/api/public-tools", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
-      .then((data) => { if (active && data) setDisabled(!!data.disabled); })
+      .then((data) => {
+        if (!active || !data) return;
+        const toolBlocked =
+          toolFlag === "remoteArea" && data.remoteAreaEnabled === false;
+        setDisabled(Boolean(data.disabled) || toolBlocked);
+      })
       .catch((e) => console.error("Failed to load public tools flag", e));
     return () => { active = false; };
-  }, []);
+  }, [toolFlag]);
 
   if (disabled) {
     return (

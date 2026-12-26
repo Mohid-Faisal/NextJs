@@ -320,7 +320,7 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
             [
               { href: "/dashboard/settings", label: "Settings", icon: Settings },
               { href: "/dashboard/settings/branding", label: "Branding & Interface", icon: Palette, visible: hasPermission("view_config") },
-              ...(isSuperAdmin ? [{ href: "/dashboard/saas/carriers", label: "Carriers", icon: Truck }] : []),
+              ...(isSuperAdmin ? [{ href: "/dashboard/saas/carriers", label: "Integrations", icon: Truck }] : []),
               { href: "/dashboard/settings/api-keys", label: "API Keys & Docs", icon: KeyRound, visible: hasPermission("view_config") },
               { href: "/dashboard/settings/manage-zones", label: "Zones & Rate Lists", icon: Globe, visible: hasPermission("manage_statuses") || hasPermission("manage_billing") },
               { href: "/dashboard/settings/remote-area-lookup", label: "Remote Area", icon: Search, visible: hasPermission("view_map") && hasFeature("map") },

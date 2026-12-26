@@ -4,11 +4,13 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import {
+  ArrowUpRight,
   Briefcase,
   Building,
   Check,
   Clock,
   CreditCard,
+  Globe,
   Hash,
   Layers,
   Lock,
@@ -24,8 +26,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { DashboardLoading, FormDialog, PageHeader } from "@/components/dashboard";
 import { Field, SelectField, SettingsCrudTable, type SettingsCrudColumn } from "@/components/dashboard/settings";
+import { getClientSession } from "@/lib/clientSession";
 
-type TabId = "statuses" | "services" | "billing" | "bookingNumbering";
+type TabId = "statuses" | "services" | "billing" | "bookingNumbering" | "siteConfig";
 type ServiceSubTab = "services" | "shippingModes" | "deliveryTimes" | "packagingTypes" | "vendorServices" | "agencies" | "offices";
 type GenericSubTab = Exclude<ServiceSubTab, "services" | "vendorServices">;
 type GenericModalType = "shippingMode" | "deliveryTime" | "packagingType" | "agency" | "office";
@@ -63,11 +66,12 @@ const EMPTY_DATA: SettingsData = {
   packagingTypes: [], agencies: [], offices: [], vendorServices: [], vendors: [],
 };
 
-const TABS: Array<{ id: TabId; label: string; description: string; icon: LucideIcon }> = [
+const TABS: Array<{ id: TabId; label: string; description: string; icon: LucideIcon; superAdminOnly?: boolean }> = [
   { id: "statuses", label: "Shipment Statuses", description: "Manage shipment statuses, icons and colors", icon: Sliders },
   { id: "services", label: "Services", description: "Manage air, land, sea and custom services", icon: Truck },
   { id: "billing", label: "Billing", description: "Manage currency, tax, invoice design", icon: CreditCard },
   { id: "bookingNumbering", label: "Booking Numbers", description: "Prefix, padding and next number for booking numbers", icon: Hash },
+  { id: "siteConfig", label: "Site Configuration", description: "Public tools and site-wide access", icon: Globe, superAdminOnly: true },
 ];
 
 const SUBTABS: Array<{ id: ServiceSubTab; label: string; icon: LucideIcon }> = [
@@ -130,15 +134,61 @@ function SettingsPageInner() {
   const [openModal, setOpenModal] = useState<ModalType | null>(null);
   const [editingId, setEditingId] = useState<number | string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [publicToolsDisabled, setPublicToolsDisabled] = useState(true);
+  const [publicRemoteAreaEnabled, setPublicRemoteAreaEnabled] = useState(false);
+  const [savingSiteConfig, setSavingSiteConfig] = useState(false);
+  const [siteOrigin, setSiteOrigin] = useState("");
   const [statusForm, setStatusForm] = useState({ name: "", code: "", color: "#4F46E5", order: 0, status: "Active" });
   const [serviceForm, setServiceForm] = useState({ name: "", code: "", mode: "Air", currency: "USD", status: "Active" });
   const [genericForm, setGenericForm] = useState({ name: "", code: "" });
   const [vendorSvcForm, setVendorSvcForm] = useState({ vendor: "", service: "" });
 
   useEffect(() => {
+    setSiteOrigin(window.location.origin);
+    let active = true;
+    getClientSession().then((user) => {
+      if (active && user) setIsSuperAdmin(user.platformRole === "SUPER_ADMIN");
+    });
+    fetch("/api/public-tools", { cache: "no-store", credentials: "include" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((d) => {
+        if (!active || !d) return;
+        setPublicToolsDisabled(Boolean(d.disabled));
+        setPublicRemoteAreaEnabled(Boolean(d.remoteAreaEnabled));
+      })
+      .catch(() => { /* ignore */ });
+    return () => { active = false; };
+  }, []);
+
+  const handleSaveSiteConfig = async () => {
+    setSavingSiteConfig(true);
+    try {
+      const res = await fetch("/api/public-tools", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ remoteAreaEnabled: publicRemoteAreaEnabled }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(json.error || "Failed to save site configuration");
+        return;
+      }
+      setPublicToolsDisabled(Boolean(json.disabled));
+      setPublicRemoteAreaEnabled(Boolean(json.remoteAreaEnabled));
+      toast.success("Public Remote Area Lookup configuration saved!");
+    } catch {
+      toast.error("Failed to save site configuration");
+    } finally {
+      setSavingSiteConfig(false);
+    }
+  };
+
+  useEffect(() => {
     const t = searchParams.get("tab") as TabId | null;
-    if (t && TABS.some((x) => x.id === t)) setActiveTab(t);
-  }, [searchParams]);
+    if (t && TABS.some((x) => x.id === t && (!x.superAdminOnly || isSuperAdmin))) setActiveTab(t);
+  }, [searchParams, isSuperAdmin]);
 
   const loadAll = useCallback(async () => {
     try {
@@ -272,7 +322,7 @@ function SettingsPageInner() {
 
       <div className="flex flex-col lg:flex-row gap-8 items-start">
         <div className="w-full lg:w-72 shrink-0 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-xl p-3 space-y-1 shadow-sm">
-          {TABS.map(({ id, label, description, icon: Icon }) => {
+          {TABS.filter((t) => !t.superAdminOnly || isSuperAdmin).map(({ id, label, description, icon: Icon }) => {
             const active = activeTab === id;
             return (
               <button
@@ -486,6 +536,88 @@ function SettingsPageInner() {
                 </CardContent>
               </Card>
             </form>
+          )}
+
+          {activeTab === "siteConfig" && isSuperAdmin && (
+            <div className="space-y-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                  Public Remote Area Lookup
+                </h2>
+                <p className="text-sm text-muted-foreground mt-0.5">
+                  Allow anyone to check whether a destination is classified as a remote area without logging in.
+                </p>
+              </div>
+
+              <Card className="py-0 gap-0 rounded-2xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs">
+                <CardContent className="p-6 space-y-5">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                        Enable public remote area lookup
+                      </p>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        When enabled, the lookup tool is accessible at <span className="font-mono">/tools/remote-area-lookup</span>
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={publicRemoteAreaEnabled}
+                      onClick={() => setPublicRemoteAreaEnabled((v) => !v)}
+                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 ${
+                        publicRemoteAreaEnabled ? "bg-indigo-600" : "bg-slate-200 dark:bg-zinc-700"
+                      }`}
+                    >
+                      <span
+                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition-transform duration-200 mt-0.5 ${
+                          publicRemoteAreaEnabled ? "translate-x-[22px]" : "translate-x-0.5"
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {publicToolsDisabled && publicRemoteAreaEnabled && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50/80 dark:border-amber-900/50 dark:bg-amber-950/30 px-3.5 py-2 text-xs text-amber-800 dark:text-amber-300">
+                      Note: Global <strong>Public tools</strong> is currently turned OFF in the top navbar. Turn it ON for visitors to access public tool URLs.
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      Public URL
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        readOnly
+                        value={`${siteOrigin}/tools/remote-area-lookup`}
+                        className="h-10 font-mono text-xs rounded-xl bg-slate-50/60 dark:bg-zinc-950/40 text-slate-700 dark:text-slate-200"
+                      />
+                      <a
+                        href="/tools/remote-area-lookup"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Open public remote area lookup"
+                        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-zinc-800 transition-colors"
+                      >
+                        <ArrowUpRight className="w-4 h-4" />
+                      </a>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end pt-1">
+                    <Button
+                      type="button"
+                      disabled={savingSiteConfig}
+                      onClick={() => void handleSaveSiteConfig()}
+                      className="h-9 px-5 text-xs font-semibold rounded-lg bg-slate-950 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200"
+                    >
+                      {savingSiteConfig ? "Saving..." : "Save Config"}
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
           )}
         </div>
       </div>
