@@ -90,10 +90,21 @@ interface DuplicatePair {
   b: { id: number; date: string; reference: string | null; invoice: string | null };
 }
 
+interface InvoiceStatusMismatchRow {
+  partyType: "vendor" | "customer";
+  partyId: number;
+  name: string;
+  ledgerOwed: number;
+  openCount: number;
+  openSum: number;
+  unpaidOnlySum: number;
+}
+
 interface HealthResponse {
   pendingCosCount: number;
   inflatedCosCount: number;
   partyDriftCount: number;
+  invoiceStatusMismatchCount: number;
   unbalancedJeCount: number;
   duplicatePaymentCount: number;
   totalActionable: number;
@@ -101,6 +112,7 @@ interface HealthResponse {
   pendingCosShipments: PendingCosShipment[];
   inflatedCosShipments: InflatedCosShipment[];
   partyDrift: PartyDriftRow[];
+  invoiceStatusMismatches: InvoiceStatusMismatchRow[];
   unbalancedJournalEntries: UnbalancedJe[];
   possibleDuplicates: DuplicatePair[];
 }
@@ -165,6 +177,7 @@ export default function AccountingHealthPage() {
   const [lockInput, setLockInput] = useState<string>("");
   const [lockInitialized, setLockInitialized] = useState(false);
   const [savingLock, setSavingLock] = useState(false);
+  const [syncingKey, setSyncingKey] = useState<string | null>(null);
 
   // Statement Reconciler state
   const [reconcileVendorId, setReconcileVendorId] = useState("");
@@ -277,6 +290,38 @@ export default function AccountingHealthPage() {
     }
   };
 
+  const handleSyncParty = async (partyType: "vendor" | "customer" | "all", partyId?: number) => {
+    const key = partyId != null ? `${partyType}:${partyId}` : partyType;
+    setSyncingKey(key);
+    try {
+      const res = await fetch("/api/accounts/sync-invoice-statuses", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(partyId != null ? { partyType, partyId } : { partyType }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(json.error || "Failed to sync invoice statuses.");
+        return;
+      }
+      if (partyId != null) {
+        toast.success(
+          `Synced ${json.invoicesEvaluated ?? 0} invoices (${json.statusChangedCount ?? 0} updated: ${json.paidCount ?? 0} Paid, ${json.partialCount ?? 0} Partial, ${json.unpaidCount ?? 0} Unpaid).`
+        );
+      } else {
+        toast.success(
+          `Synced ${json.partiesSynced ?? 0} parties (${json.invoicesUpdated ?? 0} invoices updated: ${json.paidCount ?? 0} Paid, ${json.partialCount ?? 0} Partial, ${json.unpaidCount ?? 0} Unpaid).`
+        );
+      }
+      await refetch();
+      notifySidebar();
+    } catch {
+      toast.error("Failed to sync invoice statuses.");
+    } finally {
+      setSyncingKey(null);
+    }
+  };
+
   const tabItems: Array<{ id: HealthTab; label: string; count?: number }> = [
     { id: "pending", label: "Pending Vendor Costs", count: data?.pendingCosCount ?? 0 },
     {
@@ -284,6 +329,7 @@ export default function AccountingHealthPage() {
       label: "Integrity Checks",
       count:
         (data?.partyDriftCount ?? 0) +
+        (data?.invoiceStatusMismatchCount ?? 0) +
         (data?.unbalancedJeCount ?? 0) +
         (data?.duplicatePaymentCount ?? 0) +
         (data?.inflatedCosCount ?? 0),
@@ -430,6 +476,75 @@ export default function AccountingHealthPage() {
           {/* TAB 2: INTEGRITY CHECKS */}
           {tab === "integrity" && (
             <div className="space-y-4">
+              {/* Invoice Status Sync (FIFO) */}
+              <Card className="rounded-2xl border border-slate-200 dark:border-zinc-800 shadow-xs">
+                <CardHeader className="pb-2 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+                  <div>
+                    <CardTitle className="text-base">Invoice Status Sync (FIFO) ({data?.invoiceStatusMismatchCount ?? 0})</CardTitle>
+                    <CardDescription>
+                      Rebuilds <code>PaymentAllocation</code> and <code>Invoice.status</code> strictly oldest-first from real payments. Never alters ledger balances, payments, or journal entries.
+                    </CardDescription>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={syncingKey !== null}
+                    onClick={() => void handleSyncParty("all")}
+                    className="gap-1.5 shrink-0"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${syncingKey === "all" ? "animate-spin" : ""}`} />
+                    {syncingKey === "all" ? "Syncing..." : "Sync All Parties (FIFO)"}
+                  </Button>
+                </CardHeader>
+                <CardContent className="p-0 overflow-x-auto">
+                  {(data?.invoiceStatusMismatches.length ?? 0) === 0 ? (
+                    <p className="p-4 text-sm text-emerald-600 flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4" /> All party invoice statuses match their ledger net balances.
+                    </p>
+                  ) : (
+                    <table className="w-full text-xs">
+                      <thead className="bg-slate-50 dark:bg-zinc-800/60 border-y border-border">
+                        <tr>
+                          <th className="text-left px-3 py-2">Party</th>
+                          <th className="text-left px-3 py-2">Type</th>
+                          <th className="text-right px-3 py-2">Net Owed</th>
+                          <th className="text-right px-3 py-2">Open Invoices</th>
+                          <th className="text-right px-3 py-2">Unpaid Total</th>
+                          <th className="text-right px-3 py-2">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data?.invoiceStatusMismatches.map((m) => {
+                          const rowKey = `${m.partyType}:${m.partyId}`;
+                          return (
+                            <tr key={rowKey} className="border-b border-border/60">
+                              <td className="px-3 py-2 font-medium">{m.name}</td>
+                              <td className="px-3 py-2 capitalize">{m.partyType}</td>
+                              <td className="px-3 py-2 text-right tabular-nums">{fmtNum(m.ledgerOwed)}</td>
+                              <td className="px-3 py-2 text-right tabular-nums">{m.openCount}</td>
+                              <td className="px-3 py-2 text-right tabular-nums text-amber-600 font-semibold">{fmtNum(m.unpaidOnlySum)}</td>
+                              <td className="px-3 py-2 text-right whitespace-nowrap space-x-2">
+                                <Button
+                                  size="sm"
+                                  className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+                                  disabled={syncingKey !== null}
+                                  onClick={() => void handleSyncParty(m.partyType, m.partyId)}
+                                >
+                                  {syncingKey === rowKey ? "Syncing..." : "Sync FIFO"}
+                                </Button>
+                                <Link className="text-blue-600 hover:underline" href={`/dashboard/accounts/transactions/${m.partyType}/${m.partyId}`}>
+                                  Open Ledger
+                                </Link>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  )}
+                </CardContent>
+              </Card>
+
               {/* Party Drift */}
               <Card className="rounded-2xl border border-slate-200 dark:border-zinc-800 shadow-xs">
                 <CardHeader className="pb-2">

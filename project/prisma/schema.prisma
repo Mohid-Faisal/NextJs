@@ -59,6 +59,27 @@ model Organization {
   members       OrganizationMember[]
   subscription  Subscription?
   paymentProofs PaymentProof[]
+  apiKeys       ApiKey[]
+}
+
+model ApiKey {
+  id              Int          @id @default(autoincrement())
+  organizationId  Int
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name            String
+  keyPrefix       String
+  keyHash         String       @unique
+  scopes          Json
+  rateLimitPerMin Int          @default(60)
+  requestCount    Int          @default(0)
+  lastUsedAt      DateTime?
+  expiresAt       DateTime?
+  revokedAt       DateTime?
+  createdByUserId Int?
+  createdAt       DateTime     @default(now())
+
+  @@index([organizationId])
+  @@index([organizationId, revokedAt])
 }
 
 model OrganizationMember {

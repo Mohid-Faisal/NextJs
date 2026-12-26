@@ -10,7 +10,12 @@ import type { SessionPayload } from "@/lib/core/auth";
 import { findOrgInvoiceByNumber, findOrgPayment, nextJournalEntryNumber, orgData, orgWhere } from "@/lib/core/tenant";
 import { money, parseAmount, parseFlexibleDate, parseListPaging } from "@/lib/core/format";
 import { findCashOrBankAccount, type ChartAccountLike } from "@/lib/accounts/defaultAccounts";
-import { calculateInvoicePaymentStatus, processPaymentWithAllocation, reallocatePaymentAcrossInvoices } from "@/lib/accounts/invoicePayments";
+import {
+  calculateInvoicePaymentStatus,
+  processPaymentWithAllocation,
+  reallocatePaymentAcrossInvoices,
+  syncPartyInvoiceStatuses,
+} from "@/lib/accounts/invoicePayments";
 import { createJournalEntryForPaymentProcess } from "@/lib/accounts/createJournalEntryForPaymentProcess";
 import { assertNoDuplicatePayment, assertPeriodOpen, getAccountingLockDate, isDateLocked } from "@/lib/accounts/accountingGuards";
 import { cleanupOrphanPaymentJournalEntriesAfterDelete, findJournalEntriesForPayment } from "@/lib/accounts/cleanupOrphanPaymentJournalEntries";
@@ -473,18 +478,24 @@ export async function deletePayment(session: SessionPayload, paymentId: number) 
   }
 
   try {
-    const toRefresh = new Map<number, { id: number; invoiceNumber: string; totalAmount: unknown }>();
-    if (payment.invoice) {
-      const inv = await findOrgInvoiceByNumber(session, payment.invoice);
-      if (inv) toRefresh.set(inv.id, inv);
-    }
-    if (allocatedInvoiceIds.length > 0) {
-      const allocInvs = await prisma.invoice.findMany({ where: orgWhere(session, { id: { in: allocatedInvoiceIds } }), select: { id: true, invoiceNumber: true, totalAmount: true } });
-      for (const inv of allocInvs) toRefresh.set(inv.id, inv);
-    }
-    for (const inv of toRefresh.values()) {
-      const st = await calculateInvoicePaymentStatus(prisma, inv.invoiceNumber, money(inv.totalAmount), session.organizationId, inv.id);
-      await prisma.invoice.update({ where: { id: inv.id }, data: { status: st.status } });
+    if (payment.fromCustomerId && payment.transactionType === "INCOME") {
+      await syncPartyInvoiceStatuses(prisma, session.organizationId, "customer", payment.fromCustomerId);
+    } else if (payment.toVendorId && payment.transactionType === "EXPENSE") {
+      await syncPartyInvoiceStatuses(prisma, session.organizationId, "vendor", payment.toVendorId);
+    } else {
+      const toRefresh = new Map<number, { id: number; invoiceNumber: string; totalAmount: unknown }>();
+      if (payment.invoice) {
+        const inv = await findOrgInvoiceByNumber(session, payment.invoice);
+        if (inv) toRefresh.set(inv.id, inv);
+      }
+      if (allocatedInvoiceIds.length > 0) {
+        const allocInvs = await prisma.invoice.findMany({ where: orgWhere(session, { id: { in: allocatedInvoiceIds } }), select: { id: true, invoiceNumber: true, totalAmount: true } });
+        for (const inv of allocInvs) toRefresh.set(inv.id, inv);
+      }
+      for (const inv of toRefresh.values()) {
+        const st = await calculateInvoicePaymentStatus(prisma, inv.invoiceNumber, money(inv.totalAmount), session.organizationId, inv.id);
+        await prisma.invoice.update({ where: { id: inv.id }, data: { status: st.status } });
+      }
     }
   } catch (err) {
     console.error("Error updating invoice status after payment delete:", err);
@@ -761,13 +772,22 @@ export async function importVendorPaymentsExcel(session: SessionPayload, vendorI
     }
   }
 
+  const importedCount = results.filter((r) => r.success && !r.skipped).length;
+  if (importedCount > 0) {
+    try {
+      await syncPartyInvoiceStatuses(prisma, session.organizationId, "vendor", vendorId);
+    } catch (syncErr) {
+      console.error("Error syncing vendor invoice statuses after Excel import:", syncErr);
+    }
+  }
+
   return {
     success: true,
     vendorId,
     vendorName: vendor.CompanyName,
     summary: {
       processed: results.length,
-      imported: results.filter((r) => r.success && !r.skipped).length,
+      imported: importedCount,
       skipped: results.filter((r) => r.skipped).length,
       failed: results.filter((r) => !r.success).length,
     },

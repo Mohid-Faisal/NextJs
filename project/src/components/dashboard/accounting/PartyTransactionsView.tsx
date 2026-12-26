@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { format, parseISO } from "date-fns";
-import { RefreshCw, Upload } from "lucide-react";
+import { CheckCheck, RefreshCw, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -174,6 +174,7 @@ export function PartyTransactionsView({ partyType }: { partyType: PartyLedgerTyp
 
   const [recalcTick, setRecalcTick] = useState(0);
   const [isRecalculating, setIsRecalculating] = useState(false);
+  const [syncingInvoices, setSyncingInvoices] = useState(false);
   const [bulkUploading, setBulkUploading] = useState(false);
   const bulkInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -224,6 +225,32 @@ export function PartyTransactionsView({ partyType }: { partyType: PartyLedgerTyp
       await refetch();
     } finally {
       setIsRecalculating(false);
+    }
+  };
+
+  const handleSyncInvoices = async () => {
+    if (!partyId) return;
+    setSyncingInvoices(true);
+    try {
+      const res = await fetch("/api/accounts/sync-invoice-statuses", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ partyType, partyId: Number(partyId) }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(json.error || "Failed to sync invoice statuses");
+        return;
+      }
+      toast.success(
+        `Synced ${json.invoicesEvaluated ?? 0} invoices (${json.statusChangedCount ?? 0} updated: ${json.paidCount ?? 0} Paid, ${json.partialCount ?? 0} Partial, ${json.unpaidCount ?? 0} Unpaid)`
+      );
+      window.dispatchEvent(new Event("accounting-health-updated"));
+      await refetch();
+    } catch {
+      toast.error("Failed to sync invoice statuses");
+    } finally {
+      setSyncingInvoices(false);
     }
   };
 
@@ -533,6 +560,17 @@ export function PartyTransactionsView({ partyType }: { partyType: PartyLedgerTyp
                 </Button>
               </>
             )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void handleSyncInvoices()}
+              disabled={loading || syncingInvoices || !partyId}
+              className="h-9 gap-1.5"
+            >
+              <CheckCheck className={`h-3.5 w-3.5 ${syncingInvoices ? "animate-pulse" : ""}`} />
+              <span>{syncingInvoices ? "Syncing..." : "Sync Invoices"}</span>
+            </Button>
             <Button
               type="button"
               variant="outline"

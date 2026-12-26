@@ -6,7 +6,7 @@ import { orgData, orgWhere } from "@/lib/core/tenant";
 import { HttpError } from "@/lib/api/handler";
 import { generateVendorInvoiceNumber } from "@/lib/core/format";
 import { assertPeriodOpen } from "@/lib/accounts/accountingGuards";
-import { calculateInvoicePaymentStatus } from "@/lib/accounts/invoicePayments";
+import { applyUnallocatedPartyCreditToInvoice, calculateInvoicePaymentStatus } from "@/lib/accounts/invoicePayments";
 import { checkShipmentLimit } from "@/lib/billing/usage";
 import { parseDateInputAsLocalDate } from "@/lib/noteFormats";
 import {
@@ -1012,6 +1012,52 @@ export async function updateShipmentWithLedger(session: SessionPayload, body: Re
           }
         } catch (balanceError) {
           console.error(`Error updating balances/JE for invoice ${invoice.invoiceNumber}:`, balanceError);
+        }
+
+        try {
+          if (
+            isVendorInvoice &&
+            !effectiveCosPending &&
+            finalAmount > 0 &&
+            effectiveVendorId &&
+            (invoice.status === "Pending Cost" || cosPendingChanged || Math.abs(oldAmount - finalAmount) > 0.0001)
+          ) {
+            await applyUnallocatedPartyCreditToInvoice(
+              tx,
+              session.organizationId,
+              "vendor",
+              effectiveVendorId,
+              { id: invoice.id, invoiceNumber: invoice.invoiceNumber, totalAmount: finalAmount, shipmentId: null }
+            );
+            const vStatus = await calculateInvoicePaymentStatus(
+              tx, invoice.invoiceNumber, finalAmount, session.organizationId, invoice.id, "Vendor"
+            );
+            if (vStatus.status !== nextStatus) {
+              await tx.invoice.update({ where: { id: invoice.id }, data: { status: vStatus.status } });
+            }
+          } else if (
+            !isVendorInvoice &&
+            finalAmount > 0 &&
+            effectiveCustomerId &&
+            Math.abs(oldAmount - finalAmount) > 0.0001
+          ) {
+            await applyUnallocatedPartyCreditToInvoice(
+              tx,
+              session.organizationId,
+              "customer",
+              effectiveCustomerId,
+              { id: invoice.id, invoiceNumber: invoice.invoiceNumber, totalAmount: finalAmount, shipmentId: updated.id }
+            );
+            const cStatus = await calculateInvoicePaymentStatus(
+              tx, invoice.invoiceNumber, finalAmount, session.organizationId, invoice.id, "Customer"
+            );
+            if (cStatus.status !== nextStatus) {
+              await tx.invoice.update({ where: { id: invoice.id }, data: { status: cStatus.status } });
+              await tx.shipment.update({ where: { id: updated.id }, data: { invoiceStatus: cStatus.status } });
+            }
+          }
+        } catch (creditError) {
+          console.error(`Error applying unallocated credit for invoice ${invoice.invoiceNumber}:`, creditError);
         }
       }
     }

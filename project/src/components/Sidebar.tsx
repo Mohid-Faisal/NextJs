@@ -7,7 +7,7 @@ import {
   Users, Package, Settings, BarChart2, ShoppingCart, LayoutGrid, Globe, Truck, Plus,
   DollarSign, ChevronDown, ChevronUp, User, Building2, Search, FileText, FileCode,
   CreditCard, Book, BookOpen, ClipboardList, TrendingUp, Mail, Wallet,
-  ArrowDownCircle, ArrowUpCircle, UserCheck, Crown, Palette, PieChart, ShieldCheck,
+  ArrowDownCircle, ArrowUpCircle, UserCheck, Crown, Palette, PieChart, ShieldCheck, KeyRound,
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { usePermissions } from "@/components/PermissionContext";
@@ -39,7 +39,8 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
     reports: pathname.startsWith("/dashboard/reports") || pathname.startsWith("/dashboard/accounts/ledger") || pathname.startsWith("/dashboard/accounts/expenses"),
     settings:
       pathname.startsWith("/dashboard/shipment-settings") || pathname === "/dashboard/settings" ||
-      pathname.startsWith("/dashboard/settings/branding") || pathname.startsWith("/dashboard/settings/manage-") ||
+      pathname.startsWith("/dashboard/settings/branding") || pathname.startsWith("/dashboard/settings/api-keys") ||
+      pathname.startsWith("/dashboard/settings/manage-") ||
       pathname.startsWith("/dashboard/settings/remote-area-lookup") || pathname.startsWith("/dashboard/settings/hscodes"),
   });
 
@@ -297,10 +298,11 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
 
           {(hasPermission("view_config") || hasPermission("manage_statuses") || hasPermission("manage_billing") || hasPermission("view_map") || hasPermission("manage_hscodes")) && renderGroup(
             "settings", "Configuration", Settings,
-            pathname.startsWith("/dashboard/shipment-settings") || pathname === "/dashboard/settings",
+            pathname.startsWith("/dashboard/shipment-settings") || pathname === "/dashboard/settings" || pathname.startsWith("/dashboard/settings/api-keys"),
             [
               { href: "/dashboard/settings", label: "Settings", icon: Settings },
               { href: "/dashboard/settings/branding", label: "Branding & Interface", icon: Palette, visible: hasPermission("view_config") },
+              { href: "/dashboard/settings/api-keys", label: "API Keys & Docs", icon: KeyRound, visible: hasPermission("view_config") },
               { href: "/dashboard/settings/manage-zones", label: "Zones & Rate Lists", icon: Globe, visible: hasPermission("manage_statuses") || hasPermission("manage_billing") },
               { href: "/dashboard/settings/remote-area-lookup", label: "Remote Area", icon: Search, visible: hasPermission("view_map") && hasFeature("map") },
               { href: "/dashboard/settings/hscodes", label: "HS Codes", icon: FileCode, visible: hasPermission("manage_hscodes") },

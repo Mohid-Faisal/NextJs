@@ -54,6 +54,9 @@ export type AuditAction =
   // files
   | "file.uploaded"
   | "file.deleted"
+  // API keys
+  | "api_key.created"
+  | "api_key.revoked"
   // marketplace matching & automation
   | "marketplace.inquiry.created"
   | "marketplace.inquiry.invited"
