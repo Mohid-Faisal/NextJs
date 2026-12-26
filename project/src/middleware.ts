@@ -62,6 +62,7 @@ export async function middleware(req: NextRequest) {
   const isPublicPage =
     pathname === "/" ||
     pathname.startsWith("/tracking") ||
+    pathname.startsWith("/embed") ||
     pathname.startsWith("/marketplace") ||
     pathname === "/privacy" ||
     pathname === "/terms" ||

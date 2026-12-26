@@ -49,7 +49,6 @@ const nextConfig: NextConfig = {
         source: "/:path*",
         headers: [
           { key: "X-Content-Type-Options", value: "nosniff" },
-          { key: "X-Frame-Options", value: "SAMEORIGIN" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           {
             key: "Permissions-Policy",
@@ -59,11 +58,24 @@ const nextConfig: NextConfig = {
             key: "Strict-Transport-Security",
             value: "max-age=63072000; includeSubDomains; preload",
           },
+          { key: "X-App-Build", value: "2026-11-08-v1" },
+        ],
+      },
+      {
+        source: "/((?!embed(?:/|$)).*)",
+        headers: [
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
           // PHASE 1 (report-only): observe violations before enforcing.
           // Once clean for a week, move this value to the enforcing
           // "Content-Security-Policy" header below.
           { key: "Content-Security-Policy-Report-Only", value: csp },
-          { key: "X-App-Build", value: "2026-11-08-v1" },
+        ],
+      },
+      {
+        source: "/embed/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors *" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
         ],
       },
       {

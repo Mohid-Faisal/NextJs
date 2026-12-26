@@ -162,10 +162,10 @@ function AccordionSection({ title, expanded, onToggle, children }: { title: stri
 }
 
 export default function TrackingResultsDialog({
-  open = true, onOpenChange, initialBookingId = "", autoSearch = true, asPage = false, onOrganizationLoaded,
+  open = true, onOpenChange, initialBookingId = "", autoSearch = true, asPage = false, embedded = false, orgSlug, onOrganizationLoaded,
 }: {
   open?: boolean; onOpenChange?: (open: boolean) => void; initialBookingId?: string;
-  autoSearch?: boolean; asPage?: boolean; onOrganizationLoaded?: (org: { id: number; name: string } | null) => void;
+  autoSearch?: boolean; asPage?: boolean; embedded?: boolean; orgSlug?: string; onOrganizationLoaded?: (org: { id: number; name: string } | null) => void;
 }) {
   const [bookingId, setBookingId] = useState(initialBookingId);
   const [shipment, setShipment] = useState<Shipment | null>(null);
@@ -181,7 +181,9 @@ export default function TrackingResultsDialog({
     setLoading(true);
     setSearched(true);
     try {
-      const response = await fetch(`/api/track?bookingId=${encodeURIComponent(q)}`);
+      const qs = new URLSearchParams({ bookingId: q });
+      if (orgSlug) qs.set("org", orgSlug);
+      const response = await fetch(`/api/track?${qs.toString()}`);
       const data = await response.json();
       if (response.ok && data.shipment) {
         setShipment(data.shipment);
@@ -198,7 +200,7 @@ export default function TrackingResultsDialog({
     } finally {
       setLoading(false);
     }
-  }, [bookingId, onOrganizationLoaded]);
+  }, [bookingId, orgSlug, onOrganizationLoaded]);
 
   useEffect(() => {
     if (!asPage && !open) return;
@@ -256,12 +258,14 @@ export default function TrackingResultsDialog({
     <>
       {asPage ? (
         <motion.div className="w-full max-w-xl mx-auto text-center" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
-          <div className="sm:hidden flex justify-center mb-5">
-            <Link href="/" aria-label="Proxima Smart Solutions Home">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/SaaS-Logo.png" alt="Proxima Smart Solutions (PSS) Logo" className="h-20 w-auto object-contain" />
-            </Link>
-          </div>
+          {!embedded && (
+            <div className="sm:hidden flex justify-center mb-5">
+              <Link href="/" aria-label="Proxima Smart Solutions Home">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/SaaS-Logo.png" alt="Proxima Smart Solutions (PSS) Logo" className="h-20 w-auto object-contain" />
+              </Link>
+            </div>
+          )}
           <h1 className="text-3xl sm:text-4xl lg:text-[2.65rem] font-extrabold tracking-tight mb-2.5">
             <span className="bg-linear-to-r from-sky-400 to-blue-600 bg-clip-text text-transparent">Track Your</span>{" "}
             <span className="text-[#1d1b26] dark:text-white">Shipment</span>

@@ -25,12 +25,50 @@ export const GET = createHandler(
     errorMessage: "An error occurred while tracking. Please try again.",
   },
   async ({ searchParams }) => {
+    const orgSlug = searchParams.get("org")?.trim() ?? "";
+    const metaOnly = searchParams.get("meta") === "true";
+
+    const scopedOrg = orgSlug
+      ? await prisma.organization.findUnique({
+          where: { slug: orgSlug },
+          select: { id: true, name: true, slug: true, logoUrl: true, status: true },
+        })
+      : null;
+
+    if (orgSlug && !scopedOrg) {
+      return fail("Organization not found", 404);
+    }
+    if (scopedOrg?.status === "suspended") {
+      return fail("This organization's access is suspended. Please contact support.", 403);
+    }
+    if (metaOnly && scopedOrg) {
+      return NextResponse.json(
+        {
+          success: true,
+          organization: {
+            id: scopedOrg.id,
+            name: scopedOrg.name,
+            slug: scopedOrg.slug,
+            logoUrl: scopedOrg.logoUrl,
+          },
+        },
+        { headers: { "Cache-Control": "public, max-age=60, s-maxage=300" } }
+      );
+    }
+
     const signedToken = searchParams.get("t")?.trim() ?? "";
     const bookingId = (signedToken ? verifyTrackingToken(signedToken) : null) ?? searchParams.get("bookingId")?.trim();
     if (!bookingId) return fail("Booking ID or Tracking ID is required", 400);
 
     const shipment = await prisma.shipment.findFirst({
-      where: { OR: [{ invoiceNumber: { equals: bookingId } }, { trackingId: { equals: bookingId } }] },
+      where: {
+        ...(scopedOrg ? { organizationId: scopedOrg.id } : {}),
+        OR: [
+          { invoiceNumber: { equals: bookingId } },
+          { trackingId: { equals: bookingId } },
+          ...(scopedOrg ? [{ referenceNumber: { equals: bookingId } }] : []),
+        ],
+      },
       select: {
         id: true, organizationId: true, trackingId: true, invoiceNumber: true, destination: true,
         deliveryStatus: true, trackingStatus: true, trackingStatusHistory: true, shippingMode: true,
@@ -41,10 +79,12 @@ export const GET = createHandler(
     });
     if (!shipment) return fail("No shipment found with this booking ID", 404);
 
-    const org = await prisma.organization.findUnique({
-      where: { id: shipment.organizationId },
-      select: { name: true, logoUrl: true, status: true },
-    });
+    const org =
+      scopedOrg ??
+      (await prisma.organization.findUnique({
+        where: { id: shipment.organizationId },
+        select: { id: true, name: true, slug: true, logoUrl: true, status: true },
+      }));
     if (org?.status === "suspended") {
       return fail("This organization's access is suspended. Please contact support.", 403);
     }
