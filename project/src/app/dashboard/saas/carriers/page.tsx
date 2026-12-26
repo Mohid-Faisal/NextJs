@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
+  ArrowUpRight,
   CheckCircle2,
   ChevronDown,
+  Globe,
   Info,
   Plus,
   RefreshCw,
@@ -430,6 +432,122 @@ function CarrierCard({
   );
 }
 
+function PublicRemoteAreaCard() {
+  const [origin, setOrigin] = useState("");
+  const [publicToolsDisabled, setPublicToolsDisabled] = useState(true);
+  const [enabled, setEnabled] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    setOrigin(window.location.origin);
+    let active = true;
+    fetch("/api/public-tools", { cache: "no-store", credentials: "include" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        setPublicToolsDisabled(Boolean(data.disabled));
+        setEnabled(Boolean(data.remoteAreaEnabled));
+      })
+      .catch(() => { /* ignore */ })
+      .finally(() => { if (active) setLoaded(true); });
+    return () => { active = false; };
+  }, []);
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      const res = await fetch("/api/public-tools", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ remoteAreaEnabled: enabled }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(json.error || "Failed to save Public Remote Area Lookup configuration");
+        return;
+      }
+      setPublicToolsDisabled(Boolean(json.disabled));
+      setEnabled(Boolean(json.remoteAreaEnabled));
+      toast.success("Public Remote Area Lookup configuration saved.");
+    } catch {
+      toast.error("Failed to save Public Remote Area Lookup configuration");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="pt-2 space-y-2.5">
+      <div>
+        <h2 className="text-base font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
+          <Globe className="w-4 h-4 text-indigo-600" />
+          Public Remote Area Lookup
+        </h2>
+        <p className="text-xs text-muted-foreground mt-0.5">
+          Allow anyone to check whether a destination is classified as a remote area without logging in.
+        </p>
+      </div>
+
+      <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 shadow-xs space-y-3.5 max-w-2xl">
+        <div className="flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-slate-900 dark:text-white">
+              Enable public remote area lookup
+            </p>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              When enabled, the lookup tool is accessible at{" "}
+              <span className="font-mono">/tools/remote-area-lookup</span>
+            </p>
+          </div>
+          <PillToggle checked={enabled} onChange={setEnabled} disabled={!loaded} />
+        </div>
+
+        {publicToolsDisabled && enabled && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50/80 dark:border-amber-900/50 dark:bg-amber-950/30 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300">
+            Note: Global <strong>Public tools</strong> is currently turned OFF in the top navbar. Turn it ON for visitors to access public tool URLs.
+          </div>
+        )}
+
+        <div className="space-y-1">
+          <Label className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 block">
+            Public URL
+          </Label>
+          <div className="flex items-center gap-2">
+            <Input
+              readOnly
+              value={`${origin}/tools/remote-area-lookup`}
+              className="h-9 font-mono text-xs rounded-lg bg-slate-50/60 dark:bg-zinc-950/40 text-slate-700 dark:text-slate-200"
+            />
+            <a
+              href="/tools/remote-area-lookup"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Open public remote area lookup"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-zinc-800 transition-colors"
+            >
+              <ArrowUpRight className="w-4 h-4" />
+            </a>
+          </div>
+        </div>
+
+        <div className="flex justify-end pt-0.5">
+          <Button
+            type="button"
+            size="sm"
+            disabled={saving || !loaded}
+            onClick={() => void handleSave()}
+            className="h-8 px-4 text-xs font-semibold rounded-lg bg-slate-950 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200"
+          >
+            {saving ? "Saving..." : "Save Config"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function CarriersPageContent() {
   const { data, loading, refetch } = useApiQuery<{ carriers?: CarrierView[] }>("/api/saas/carriers", undefined, {
     toastError: "Failed to load carrier integrations",
@@ -571,6 +689,8 @@ function CarriersPageContent() {
           ))}
         </div>
       )}
+
+      <PublicRemoteAreaCard />
 
       <FormDialog
         open={addOpen}
