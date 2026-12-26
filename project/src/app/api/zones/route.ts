@@ -77,15 +77,21 @@ export const GET = createHandler(async ({ session, searchParams }) => {
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
     const limit = Math.min(200, Math.max(1, parseInt(searchParams.get("limit") || "25", 10) || 25));
     const skip = (page - 1) * limit;
-    const allowedSort = new Set(["code", "country", "zone", "phoneCode"]);
     const requestedSort = searchParams.get("sortField") || "country";
-    const sortField = allowedSort.has(requestedSort) ? requestedSort : "country";
-    const sortOrder = searchParams.get("sortOrder") === "desc" ? "desc" : "asc";
+    const sortOrder: "asc" | "desc" = searchParams.get("sortOrder") === "desc" ? "desc" : "asc";
+    const orderBy =
+      requestedSort === "code"
+        ? { code: sortOrder }
+        : requestedSort === "zone"
+          ? { zone: sortOrder }
+          : requestedSort === "phoneCode"
+            ? { phoneCode: sortOrder }
+            : { country: sortOrder };
 
     const [zones, total] = await Promise.all([
       prisma.zone.findMany({
         where,
-        orderBy: { [sortField]: sortOrder },
+        orderBy,
         skip,
         take: limit,
       }),

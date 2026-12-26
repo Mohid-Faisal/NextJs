@@ -76,12 +76,20 @@ export const GET = createHandler(async ({ session, searchParams }) => {
     ...(searchOr.length > 0 ? { OR: searchOr } : {}),
   });
 
-  const allowedSort = new Set(["vendor", "zone", "weight", "price", "docType"]);
   const requestedSort = searchParams.get("sortField") || "";
-  const sortOrder = searchParams.get("sortOrder") === "desc" ? "desc" : "asc";
-  const orderBy = allowedSort.has(requestedSort)
-    ? [{ [requestedSort]: sortOrder }, { weight: "asc" as const }, { zone: "asc" as const }]
-    : [{ vendor: "asc" as const }, { weight: "asc" as const }, { zone: "asc" as const }];
+  const sortOrder: "asc" | "desc" = searchParams.get("sortOrder") === "desc" ? "desc" : "asc";
+  const orderBy =
+    requestedSort === "vendor"
+      ? [{ vendor: sortOrder }, { weight: "asc" as const }, { zone: "asc" as const }]
+      : requestedSort === "zone"
+        ? [{ zone: sortOrder }, { weight: "asc" as const }, { vendor: "asc" as const }]
+        : requestedSort === "weight"
+          ? [{ weight: sortOrder }, { zone: "asc" as const }, { vendor: "asc" as const }]
+          : requestedSort === "price"
+            ? [{ price: sortOrder }, { weight: "asc" as const }, { zone: "asc" as const }]
+            : requestedSort === "docType"
+              ? [{ docType: sortOrder }, { weight: "asc" as const }, { zone: "asc" as const }]
+              : [{ vendor: "asc" as const }, { weight: "asc" as const }, { zone: "asc" as const }];
 
   const baseFilter = orgWhere(session, {
     service,

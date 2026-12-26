@@ -1,6 +1,5 @@
 import { prisma } from "@/lib/prisma";
 import { createHandler, ok } from "@/lib/api/handler";
-import { orgData } from "@/lib/core/tenant";
 import { validateRateInput } from "@/lib/rates/zonesAndRatesUtils";
 
 export const POST = createHandler(
@@ -13,7 +12,7 @@ export const POST = createHandler(
     }
 
     const created = await prisma.rate.create({
-      data: orgData(session, validated.data),
+      data: { ...validated.data, organizationId: session.organizationId },
     });
 
     return ok({ success: true, data: created, message: "Rate entry added successfully." }, 201);
