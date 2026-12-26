@@ -4,7 +4,7 @@ import { createHandler, HttpError, ok } from "@/lib/api/handler";
 import { orgData, orgWhere } from "@/lib/core/tenant";
 import { money, parseListPaging } from "@/lib/core/format";
 import { parseDateInputAsLocalDate } from "@/lib/noteFormats";
-import { calculateInvoicePaymentStatus } from "@/lib/accounts/invoicePayments";
+import { calculateInvoicesPaymentStatuses } from "@/lib/accounts/invoicePayments";
 import { addCustomerTransaction, addVendorTransaction, createJournalEntryForTransaction } from "@/lib/server/ledger";
 
 export const GET = createHandler(
@@ -81,12 +81,11 @@ export const GET = createHandler(
       allStatusCount += count;
     }
 
-    const invoicesWithRemainingAmount = await Promise.all(
-      invoices.map(async (inv) => {
-        const st = await calculateInvoicePaymentStatus(prisma, inv.invoiceNumber, money(inv.totalAmount), session.organizationId, inv.id);
-        return { ...inv, remainingAmount: st.remainingAmount };
-      })
-    );
+    const paymentStatusMap = await calculateInvoicesPaymentStatuses(prisma, invoices, session.organizationId);
+    const invoicesWithRemainingAmount = invoices.map((inv) => ({
+      ...inv,
+      remainingAmount: paymentStatusMap.get(inv.id)?.remainingAmount ?? money(inv.totalAmount),
+    }));
 
     return ok({
       invoices: invoicesWithRemainingAmount,

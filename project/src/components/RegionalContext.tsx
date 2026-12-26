@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { clearOrgCurrentCache, fetchOrgCurrentCached } from "@/lib/clientSession";
 import {
   FALLBACK_RATES,
   convertCurrency,
@@ -64,20 +65,18 @@ export function RegionalProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const refreshRegional = useCallback(async () => {
+  const loadRegional = useCallback(async (force: boolean) => {
     setLoading(true);
     try {
-      const res = await fetch("/api/org/current");
-      if (res.ok) {
-        const data = await res.json();
-        const org = data?.organization;
-        const reg = data?.regional;
-        if (org?.currency) setCurrency(org.currency);
-        if (reg?.countryCode) setCountryCode(reg.countryCode);
-        if (reg?.timeZone) setTimeZone(reg.timeZone);
-        if (typeof reg?.autoExchangeRates === "boolean") {
-          setAutoExchangeRates(reg.autoExchangeRates);
-        }
+      if (force) clearOrgCurrentCache();
+      const data = await fetchOrgCurrentCached({ force });
+      const org = data?.organization;
+      const reg = data?.regional;
+      if (org?.currency) setCurrency(org.currency);
+      if (reg?.countryCode) setCountryCode(reg.countryCode);
+      if (reg?.timeZone) setTimeZone(reg.timeZone);
+      if (typeof reg?.autoExchangeRates === "boolean") {
+        setAutoExchangeRates(reg.autoExchangeRates);
       }
     } catch {
       // Ignore transient errors
@@ -86,9 +85,11 @@ export function RegionalProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const refreshRegional = useCallback(() => loadRegional(true), [loadRegional]);
+
   useEffect(() => {
-    void Promise.all([refreshRegional(), refreshRates()]);
-  }, [refreshRegional, refreshRates]);
+    void Promise.all([loadRegional(false), refreshRates()]);
+  }, [loadRegional, refreshRates]);
 
   const convert = useCallback(
     (amount: number, fromCurrency?: string, toCurrency?: string) => {

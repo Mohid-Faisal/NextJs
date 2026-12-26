@@ -290,6 +290,80 @@ export async function calculateInvoicePaymentStatus(
   return { status, totalPaid, remainingAmount, totalAmount };
 }
 
+/**
+ * Batched equivalent of calculateInvoicePaymentStatus using 2 queries
+ * (paymentAllocation.groupBy + payment.findMany), honoring each invoice's
+ * profile (Vendor -> EXPENSE, Customer -> INCOME) and unallocatedDirectAmount.
+ */
+export async function calculateInvoicesPaymentStatuses(
+  prisma: any,
+  invoices: Array<{ id: number; invoiceNumber: string; totalAmount: unknown; profile?: string | null }>,
+  organizationId: number
+): Promise<Map<number, { status: string; totalPaid: number; remainingAmount: number; totalAmount: number }>> {
+  const orgId = requireOrgId(organizationId);
+  const result = new Map<number, { status: string; totalPaid: number; remainingAmount: number; totalAmount: number }>();
+  if (invoices.length === 0) return result;
+
+  const invIds = invoices.map((i) => i.id);
+  const invNumbers = Array.from(new Set(invoices.map((i) => i.invoiceNumber).filter(Boolean)));
+
+  const [allocGroups, directPayments] = await Promise.all([
+    prisma.paymentAllocation.groupBy({
+      by: ["invoiceId"],
+      where: { organizationId: orgId, invoiceId: { in: invIds } },
+      _sum: { amount: true },
+    }),
+    invNumbers.length > 0
+      ? prisma.payment.findMany({
+          where: { organizationId: orgId, invoice: { in: invNumbers } },
+          select: {
+            invoice: true,
+            transactionType: true,
+            amount: true,
+            allocations: { select: { invoiceId: true, amount: true } },
+          },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const allocByInvId = new Map<number, number>();
+  for (const row of allocGroups) {
+    allocByInvId.set(row.invoiceId, round2(money(row._sum.amount || 0)));
+  }
+
+  const paymentsByInvNumber = new Map<string, Array<{ invoice: string | null; transactionType: string; amount: unknown; allocations?: Array<{ invoiceId: number; amount: unknown }> }>>();
+  for (const row of directPayments) {
+    if (!row.invoice) continue;
+    const list = paymentsByInvNumber.get(row.invoice) ?? [];
+    list.push(row);
+    paymentsByInvNumber.set(row.invoice, list);
+  }
+
+  for (const inv of invoices) {
+    let totalPaid = round2(allocByInvId.get(inv.id) ?? 0);
+    const rows = paymentsByInvNumber.get(inv.invoiceNumber) ?? [];
+    for (const row of rows) {
+      if (inv.profile === "Vendor" && row.transactionType !== "EXPENSE") continue;
+      if (inv.profile === "Customer" && row.transactionType !== "INCOME") continue;
+      totalPaid = round2(totalPaid + unallocatedDirectAmount(row, inv.id));
+    }
+
+    const totalAmount = round2(money(inv.totalAmount));
+    let remainingAmount = Math.max(0, round2(totalAmount - totalPaid));
+    let status = "Unpaid";
+    if (remainingAmount <= 0.009 && totalAmount > 0) {
+      status = "Paid";
+      remainingAmount = 0;
+    } else if (totalPaid > 0.009) {
+      status = "Partial";
+    }
+
+    result.set(inv.id, { status, totalPaid, remainingAmount, totalAmount });
+  }
+
+  return result;
+}
+
 /** Rebuilds PaymentAllocation rows for a payment and refreshes statuses for all affected invoices. */
 export async function reallocatePaymentAcrossInvoices(prisma: any, organizationId: number, paymentId: number) {
   const orgId = requireOrgId(organizationId);

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ArrowRightLeft, Building2, Clock, Globe, RefreshCw, Save, Sparkles } from "lucide-react";
-import { Country } from "country-state-city";
+import Country from "country-state-city/lib/country";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";

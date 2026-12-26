@@ -11,6 +11,13 @@ const nextConfig: NextConfig = {
     workerThreads: false,
     cpus: 1,
     staticGenerationMaxConcurrency: 1,
+    optimizePackageImports: [
+      "lucide-react",
+      "recharts",
+      "date-fns",
+      "framer-motion",
+      "react-icons",
+    ],
   },
 
   async redirects() {

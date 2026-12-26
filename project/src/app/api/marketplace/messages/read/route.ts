@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { fail, ok, withMarketplaceAuth } from "@/lib/api/handler";
-import { isInquiryOwner, parseMarketplaceBody, snapshotForContext } from "@/lib/marketplace/store";
+import { invalidateMarketplaceCache, isInquiryOwner, parseMarketplaceBody, snapshotForContext } from "@/lib/marketplace/store";
 
 const readSchema = z.object({ inquiryId: z.coerce.number().int().positive() });
 
@@ -22,6 +22,7 @@ export const POST = withMarketplaceAuth(
       data: { isRead: true, readAt: new Date() },
     });
 
+    invalidateMarketplaceCache();
     const snapshot = await snapshotForContext(ctx, {
       vendorCookieId: ctx.activeVendor?.id ?? ctx.vendorCookieId,
     });

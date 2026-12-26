@@ -1,7 +1,11 @@
+import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ok, withMarketplaceAuth } from "@/lib/api/handler";
 import { parseMarketplaceBody } from "@/lib/marketplace/store";
+
+const TAX_RULES_TTL_MS = 60 * 1000;
+let cachedRules: { rules: unknown[]; expiresAt: number } | null = null;
 
 const upsertTaxSchema = z.object({
   countryCode: z.string().trim().min(2).max(12),
@@ -17,8 +21,18 @@ const upsertTaxSchema = z.object({
 export const GET = withMarketplaceAuth(
   { loadVendor: false, errorMessage: "Unable to load tax and invoice rules." },
   async () => {
+    if (cachedRules && cachedRules.expiresAt > Date.now()) {
+      return NextResponse.json(
+        { success: true, rules: cachedRules.rules },
+        { headers: { "Cache-Control": "public, max-age=60, s-maxage=300" } }
+      );
+    }
     const rules = await prisma.marketplaceTaxRule.findMany({ orderBy: { countryCode: "asc" } });
-    return ok({ success: true, rules });
+    cachedRules = { rules, expiresAt: Date.now() + TAX_RULES_TTL_MS };
+    return NextResponse.json(
+      { success: true, rules },
+      { headers: { "Cache-Control": "public, max-age=60, s-maxage=300" } }
+    );
   }
 );
 
@@ -44,6 +58,7 @@ export const PATCH = withMarketplaceAuth(
       update: fields,
       create: { countryCode, ...fields },
     });
+    cachedRules = null;
     return ok({ success: true, rule });
   }
 );

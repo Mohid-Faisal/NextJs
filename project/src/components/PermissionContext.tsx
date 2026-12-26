@@ -1,12 +1,57 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect } from "react";
-import { getClientSession } from "@/lib/clientSession";
+import { fetchOrgCurrentCached, getClientSession } from "@/lib/clientSession";
 import { resolveRoleName, type RoleName } from "@/lib/auth/roles";
 import {
   getEffectiveExpiry,
   isTrialExpired as checkTrialExpired,
 } from "@/lib/saas/trialStatus";
+
+const PERM_SESSION_CACHE_KEY = "pss_perm_ctx_v1";
+const PERM_SESSION_CACHE_TTL_MS = 5 * 60_000;
+
+interface CachedPermissionState {
+  userId: number;
+  organizationId: number;
+  orgRole: string | null;
+  platformRole: string | null;
+  role: RoleName;
+  permissions: string[];
+  planFeatures: Record<string, any> | null;
+  isTrialExpired: boolean;
+  currency: string;
+  savedAt: number;
+}
+
+function readCachedPermissionState(): CachedPermissionState | null {
+  try {
+    const raw = window.sessionStorage.getItem(PERM_SESSION_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CachedPermissionState;
+    if (!parsed || typeof parsed.savedAt !== "number") return null;
+    if (Date.now() - parsed.savedAt > PERM_SESSION_CACHE_TTL_MS) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedPermissionState(state: CachedPermissionState) {
+  try {
+    window.sessionStorage.setItem(PERM_SESSION_CACHE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota/privacy mode errors
+  }
+}
+
+export function clearCachedPermissionState() {
+  try {
+    window.sessionStorage.removeItem(PERM_SESSION_CACHE_KEY);
+  } catch {
+    // Ignore
+  }
+}
 
 interface PermissionContextType {
   role: RoleName | null;
@@ -86,112 +131,171 @@ export const PermissionProvider = ({ children }: { children: React.ReactNode }) 
   const [currency, setCurrency] = useState("PKR");
 
   useEffect(() => {
+    let cancelled = false;
+
+    // Hydrate from sessionStorage immediately so navigation/reloads don't stall on
+    // "Checking permissions...", then always revalidate in background.
+    const cached = readCachedPermissionState();
+    if (cached) {
+      setOrgRole(cached.orgRole);
+      setPlatformRole(cached.platformRole);
+      setRole(cached.role);
+      setPermissions(cached.permissions);
+      setPlanFeatures(cached.planFeatures);
+      setIsTrialExpired(cached.isTrialExpired);
+      setCurrency(cached.currency);
+      setLoading(false);
+    }
+
     const fetchPermissionsAndPlan = async () => {
       try {
-        // SECURITY: session JWT is httpOnly now — resolve role from the
-        // server-side session endpoint instead of decoding the token.
-        const user = await getClientSession();
+        // Fire session check, role permissions mapping, and shared org/current fetch in parallel.
+        const [user, permRes, orgData] = await Promise.all([
+          getClientSession(),
+          fetch("/api/settings/custom?key=settings_role_permissions").catch((permErr) => {
+            console.error("Error fetching permissions mapping:", permErr);
+            return null;
+          }),
+          fetchOrgCurrentCached().catch((orgErr) => {
+            console.error("Error fetching organization features:", orgErr);
+            return null;
+          }),
+        ]);
+
+        if (cancelled) return;
+
         if (!user) {
+          clearCachedPermissionState();
+          setRole(null);
+          setOrgRole(null);
+          setPlatformRole(null);
+          setPermissions([]);
+          setPlanFeatures(null);
+          setIsTrialExpired(false);
           setLoading(false);
           return;
         }
 
         // 1. Resolve role from the authenticated session
-        let resolvedRole = "Employee";
         const uOrgRole = user.orgRole || null;
         const uPlatformRole = user.platformRole || null;
+        const resolvedRole = resolveRoleName(uOrgRole, uPlatformRole) as RoleName;
+
+        // If cached state belonged to a different user or org, reset before applying fresh data
+        const identityChanged =
+          cached &&
+          (cached.userId !== user.id ||
+            cached.organizationId !== user.organizationId ||
+            cached.orgRole !== uOrgRole ||
+            cached.platformRole !== uPlatformRole);
 
         setOrgRole(uOrgRole);
         setPlatformRole(uPlatformRole);
+        setRole(resolvedRole);
 
-        resolvedRole = resolveRoleName(uOrgRole, uPlatformRole);
-        setRole(resolvedRole as any);
-
-        // 2. Fetch permissions mapping
-        try {
-          const res = await fetch("/api/settings/custom?key=settings_role_permissions");
-          if (res.ok) {
-            const data = await res.json();
+        // 2. Parse permissions mapping
+        let nextPermissions: string[] = identityChanged ? [] : (cached?.permissions ?? []);
+        if (permRes && permRes.ok) {
+          try {
+            const data = await permRes.json();
             if (data.value) {
               try {
                 const mapping = JSON.parse(data.value);
-                const list = mapping[resolvedRole] || [];
-                setPermissions(list);
+                nextPermissions = mapping[resolvedRole] || [];
               } catch (parseErr) {
                 console.error("Error parsing permissions mapping:", parseErr);
               }
+            } else {
+              nextPermissions = [];
             }
+          } catch (permErr) {
+            console.error("Error parsing permissions response:", permErr);
           }
-        } catch (permErr) {
-          console.error("Error fetching permissions mapping:", permErr);
         }
+        if (cancelled) return;
+        setPermissions(nextPermissions);
 
-        // 3. Fetch current org to get plan features - with cache busting query param
-        try {
-          const orgRes = await fetch(`/api/org/current?t=${Date.now()}`, { cache: "no-store" });
-          if (orgRes.ok) {
-            const orgData = await orgRes.json();
-            if (orgData && orgData.organization) {
-              const orgId = orgData.organization.id;
-              const sub = orgData.organization.subscription;
-              setCurrency(orgData.organization.currency || "PKR");
-              const normalizedOrg = {
-                id: orgId,
-                name: orgData.organization.name,
-                slug: orgData.organization.slug,
-                status: orgData.organization.status,
-                createdAt: orgData.organization.createdAt,
-                subscriptionStatus: sub?.status ?? null,
-                trialEndsAt: sub?.trialEndsAt ?? null,
-                plan: sub?.plan ?? null,
-              };
-              const effectiveExpiry = getEffectiveExpiry(normalizedOrg);
-              const isTrialActive =
-                sub?.status === "trialing" &&
-                effectiveExpiry !== null &&
-                effectiveExpiry.getTime() >= Date.now();
-              const trialEnded =
-                user.platformRole !== "SUPER_ADMIN" &&
-                checkTrialExpired(normalizedOrg);
-              setIsTrialExpired(trialEnded);
+        // 3. Apply shared /api/org/current response for plan features & trial status
+        let nextCurrency = identityChanged ? "PKR" : (cached?.currency ?? "PKR");
+        let nextTrialExpired = identityChanged ? false : (cached?.isTrialExpired ?? false);
+        let nextPlanFeatures: Record<string, any> | null = identityChanged ? null : (cached?.planFeatures ?? null);
 
-              if (orgId === 1 || isTrialActive) {
-                setPlanFeatures({
-                  accounts: true,
-                  bulkUpload: true,
-                  map: true,
-                  analytics: true,
-                  activityLogs: true,
-                  customersPage: true,
-                  vendorsPage: true,
-                  recipientsPage: true,
-                });
-              } else {
-                let features = sub?.plan?.features || {};
-                if (typeof features === "string") {
-                  try {
-                    features = JSON.parse(features);
-                  } catch {
-                    features = {};
-                  }
-                }
-                setPlanFeatures(features);
+        if (orgData && orgData.organization) {
+          const orgId = orgData.organization.id;
+          const sub = orgData.organization.subscription;
+          nextCurrency = orgData.organization.currency || "PKR";
+          const normalizedOrg = {
+            id: orgId,
+            name: orgData.organization.name,
+            slug: orgData.organization.slug,
+            status: orgData.organization.status,
+            createdAt: orgData.organization.createdAt,
+            subscriptionStatus: sub?.status ?? null,
+            trialEndsAt: sub?.trialEndsAt ?? null,
+            plan: sub?.plan ?? null,
+          };
+          const effectiveExpiry = getEffectiveExpiry(normalizedOrg);
+          const isTrialActive =
+            sub?.status === "trialing" &&
+            effectiveExpiry !== null &&
+            effectiveExpiry.getTime() >= Date.now();
+          nextTrialExpired =
+            user.platformRole !== "SUPER_ADMIN" &&
+            checkTrialExpired(normalizedOrg);
+
+          if (orgId === 1 || isTrialActive) {
+            nextPlanFeatures = {
+              accounts: true,
+              bulkUpload: true,
+              map: true,
+              analytics: true,
+              activityLogs: true,
+              customersPage: true,
+              vendorsPage: true,
+              recipientsPage: true,
+            };
+          } else {
+            let features: any = sub?.plan?.features || {};
+            if (typeof features === "string") {
+              try {
+                features = JSON.parse(features);
+              } catch {
+                features = {};
               }
             }
-          } else {
-            console.error("Failed to fetch current organization features: status", orgRes.status);
+            nextPlanFeatures = features;
           }
-        } catch (orgErr) {
-          console.error("Error fetching organization features:", orgErr);
+
+          setCurrency(nextCurrency);
+          setIsTrialExpired(nextTrialExpired);
+          setPlanFeatures(nextPlanFeatures);
+        }
+
+        if (orgData?.organization && permRes?.ok) {
+          writeCachedPermissionState({
+            userId: user.id,
+            organizationId: user.organizationId,
+            orgRole: uOrgRole,
+            platformRole: uPlatformRole,
+            role: resolvedRole,
+            permissions: nextPermissions,
+            planFeatures: nextPlanFeatures,
+            isTrialExpired: nextTrialExpired,
+            currency: nextCurrency,
+            savedAt: Date.now(),
+          });
+        } else if (identityChanged) {
+          clearCachedPermissionState();
         }
       } catch (err) {
         console.error("Error loading permissions context:", err);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
-    fetchPermissionsAndPlan();
+    void fetchPermissionsAndPlan();
+    return () => { cancelled = true; };
   }, []);
 
   const hasPermission = (code: string): boolean => {

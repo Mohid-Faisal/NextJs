@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { fail, ok, withMarketplaceAuth } from "@/lib/api/handler";
+import { invalidateMarketplaceCache } from "@/lib/marketplace/store";
 
 export const POST = withMarketplaceAuth(
   { parseIdParam: "id", errorMessage: "Failed to record view" },
@@ -25,6 +26,7 @@ export const POST = withMarketplaceAuth(
         where: { id },
         data: { viewedVendorIds: updatedIds, viewCount },
       });
+      invalidateMarketplaceCache();
       return ok({ success: true, viewCount });
     }
 

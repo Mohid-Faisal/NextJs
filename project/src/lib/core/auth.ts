@@ -125,6 +125,121 @@ function getBearerToken(req?: Request): string | null {
   return null;
 }
 
+const SESSION_CACHE_TTL_MS = 25_000;
+const PERMISSIONS_CACHE_TTL_MS = 30_000;
+const LAST_SEEN_THROTTLE_MS = 5 * 60 * 1000;
+const MAX_CACHE_ENTRIES = 2_000;
+
+type CachedSessionEntry = {
+  cacheExpiresAt: number;
+  authSessionExpiresAtMs: number;
+  lastSeenAtMs: number;
+  userId: number;
+  payload: SessionPayload;
+};
+
+type CachedPermissionsEntry = {
+  cacheExpiresAt: number;
+  mapping: Record<string, string[]>;
+};
+
+const sessionCache = new Map<string, CachedSessionEntry>();
+const sessionInflight = new Map<string, Promise<CachedSessionEntry | null>>();
+const lastSeenWriteAt = new Map<string, number>();
+
+const permissionsCache = new Map<number, CachedPermissionsEntry>();
+const permissionsInflight = new Map<number, Promise<Record<string, string[]>>>();
+
+// Monotonic version markers prevent in-flight lookups started before a revocation
+// from repopulating caches after revokeSession() / revokeAllUserSessions().
+let revocationVersion = 0;
+let permissionsCacheVersion = 0;
+const sessionRevokedVersion = new Map<string, number>();
+const userRevokedVersion = new Map<number, number>();
+
+function boundedSet<K, V>(map: Map<K, V>, key: K, value: V, max = MAX_CACHE_ENTRIES): void {
+  if (!map.has(key) && map.size >= max) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) map.delete(oldestKey);
+  }
+  map.set(key, value);
+}
+
+/** Immediately drop cached session & lastSeen state for a single sessionId. */
+export function invalidateSessionCache(sessionId: string): void {
+  revocationVersion++;
+  boundedSet(sessionRevokedVersion, sessionId, revocationVersion);
+  sessionCache.delete(sessionId);
+  sessionInflight.delete(sessionId);
+  lastSeenWriteAt.delete(sessionId);
+}
+
+/** Immediately drop all cached sessions for a userId. */
+export function invalidateUserSessionsCache(userId: number): void {
+  revocationVersion++;
+  boundedSet(userRevokedVersion, userId, revocationVersion);
+  for (const [sid, entry] of sessionCache.entries()) {
+    if (entry.userId === userId) {
+      sessionCache.delete(sid);
+      lastSeenWriteAt.delete(sid);
+    }
+  }
+  sessionInflight.clear();
+}
+
+/** Immediately drop cached role-permissions mapping for one org (or all orgs). */
+export function invalidateOrgPermissionsCache(organizationId?: number): void {
+  permissionsCacheVersion++;
+  if (organizationId === undefined) {
+    permissionsCache.clear();
+    permissionsInflight.clear();
+    return;
+  }
+  permissionsCache.delete(organizationId);
+  permissionsInflight.delete(organizationId);
+}
+
+/** Clear all in-memory auth & permission caches (useful in tests or admin resets). */
+export function clearAuthCaches(): void {
+  revocationVersion++;
+  permissionsCacheVersion++;
+  sessionCache.clear();
+  sessionInflight.clear();
+  lastSeenWriteAt.clear();
+  sessionRevokedVersion.clear();
+  userRevokedVersion.clear();
+  permissionsCache.clear();
+  permissionsInflight.clear();
+}
+
+function touchSessionLastSeen(sessionId: string, lastSeenAtMs: number): void {
+  const now = Date.now();
+  const lastAttempt = lastSeenWriteAt.get(sessionId) ?? 0;
+  if (now - Math.max(lastSeenAtMs, lastAttempt) <= LAST_SEEN_THROTTLE_MS) {
+    return;
+  }
+  boundedSet(lastSeenWriteAt, sessionId, now);
+  void prisma.authSession
+    .updateMany({
+      where: { id: sessionId, revokedAt: null },
+      data: { lastSeenAt: new Date(now) },
+    })
+    .catch(() => {
+      // non-fatal
+    });
+}
+
+function matchesClaims(
+  entry: CachedSessionEntry,
+  userId: number,
+  claimEmail: string
+): boolean {
+  return (
+    entry.userId === userId &&
+    entry.payload.email.toLowerCase() === claimEmail.toLowerCase()
+  );
+}
+
 export async function createSession(
   payload: {
     userId: number;
@@ -150,13 +265,13 @@ export async function createSession(
     },
   });
 
-  try {
-    await prisma.authSession.deleteMany({
+  void prisma.authSession
+    .deleteMany({
       where: { userId: payload.userId, expiresAt: { lt: new Date() } },
+    })
+    .catch(() => {
+      // non-fatal
     });
-  } catch {
-    // non-fatal
-  }
 
   const token = jwt.sign(
     {
@@ -182,6 +297,7 @@ export function verifySessionToken(token: string): JwtClaims | null {
 }
 
 export async function revokeSession(sessionId: string) {
+  invalidateSessionCache(sessionId);
   try {
     await prisma.authSession.updateMany({
       where: { id: sessionId, revokedAt: null },
@@ -193,6 +309,7 @@ export async function revokeSession(sessionId: string) {
 }
 
 export async function revokeAllUserSessions(userId: number) {
+  invalidateUserSessionsCache(userId);
   try {
     await prisma.authSession.updateMany({
       where: { userId, revokedAt: null },
@@ -201,6 +318,91 @@ export async function revokeAllUserSessions(userId: number) {
   } catch {
     // non-fatal
   }
+}
+
+async function resolveSessionFromDb(
+  sessionId: string,
+  userId: number,
+  claimEmail: string,
+  claimName: string
+): Promise<CachedSessionEntry | null> {
+  const startRevVersion = revocationVersion;
+
+  const [authSession, membership, user] = await Promise.all([
+    prisma.authSession.findUnique({
+      where: { id: sessionId },
+      select: { userId: true, revokedAt: true, expiresAt: true, lastSeenAt: true },
+    }),
+    prisma.organizationMember.findFirst({
+      where: { userId },
+      orderBy: { id: "asc" },
+      select: {
+        organizationId: true,
+        role: true,
+        organization: {
+          select: {
+            status: true,
+            subscription: { select: { plan: { select: { code: true } } } },
+          },
+        },
+      },
+    }),
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true, platformRole: true, status: true, isApproved: true },
+    }),
+  ]);
+
+  const now = Date.now();
+  if (
+    !authSession ||
+    authSession.userId !== userId ||
+    authSession.revokedAt ||
+    authSession.expiresAt.getTime() < now
+  ) {
+    return null;
+  }
+
+  const lastSeenAtMs = authSession.lastSeenAt.getTime();
+  touchSessionLastSeen(sessionId, lastSeenAtMs);
+
+  if (!membership) return null;
+  if (!user || user.email.toLowerCase() !== claimEmail.toLowerCase() || !user.isApproved) {
+    return null;
+  }
+
+  const userStatus = user.status?.toUpperCase() || "";
+  const allowedPending =
+    userStatus.startsWith("PENDING_2FA_") ||
+    userStatus.startsWith("PENDING_PASSWORD_RESET_");
+  if (userStatus !== "ACTIVE" && !allowedPending) return null;
+
+  const org = membership.organization;
+  if (!org || org.status === "suspended") return null;
+
+  const entry: CachedSessionEntry = {
+    cacheExpiresAt: now + SESSION_CACHE_TTL_MS,
+    authSessionExpiresAtMs: authSession.expiresAt.getTime(),
+    lastSeenAtMs,
+    userId,
+    payload: {
+      userId,
+      email: user.email,
+      name: claimName,
+      organizationId: membership.organizationId,
+      orgRole: membership.role,
+      platformRole: user.platformRole,
+      planCode: org.subscription?.plan.code ?? null,
+    },
+  };
+
+  const sessionRevokedAfterStart = (sessionRevokedVersion.get(sessionId) ?? 0) > startRevVersion;
+  const userRevokedAfterStart = (userRevokedVersion.get(userId) ?? 0) > startRevVersion;
+  if (!sessionRevokedAfterStart && !userRevokedAfterStart) {
+    boundedSet(sessionCache, sessionId, entry);
+  }
+
+  return entry;
 }
 
 /** Resolve org-scoped session from Bearer header (with cookie fallback) or httpOnly `token` cookie. */
@@ -226,66 +428,52 @@ export async function getSession(req?: Request): Promise<SessionPayload | null> 
   if (!claims) return null;
 
   const userId = claims.userId ?? claims.id;
-  if (!userId || !claims.email || !claims.sid) return null;
+  const sessionId = claims.sid;
+  const claimEmail = claims.email;
+  if (!userId || !claimEmail || !sessionId) return null;
 
-  const authSession = await prisma.authSession.findUnique({
-    where: { id: claims.sid },
-    select: { userId: true, revokedAt: true, expiresAt: true, lastSeenAt: true },
-  });
-  if (!authSession || authSession.revokedAt || authSession.expiresAt.getTime() < Date.now()) {
-    return null;
-  }
-
-  if (Date.now() - authSession.lastSeenAt.getTime() > 5 * 60 * 1000) {
-    try {
-      await prisma.authSession.update({
-        where: { id: claims.sid },
-        data: { lastSeenAt: new Date() },
-      });
-    } catch {
-      // non-fatal
+  const now = Date.now();
+  const cached = sessionCache.get(sessionId);
+  if (cached) {
+    if (
+      now < cached.cacheExpiresAt &&
+      now < cached.authSessionExpiresAtMs &&
+      matchesClaims(cached, userId, claimEmail)
+    ) {
+      touchSessionLastSeen(sessionId, cached.lastSeenAtMs);
+      return { ...cached.payload, name: claims.name ?? cached.payload.name };
     }
+    sessionCache.delete(sessionId);
   }
 
-  const membership = await prisma.organizationMember.findFirst({
-    where: { userId },
-    orderBy: { id: "asc" },
-    select: { organizationId: true, role: true },
-  });
-  if (!membership) return null;
-
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { email: true, platformRole: true, status: true, isApproved: true },
-  });
-  if (!user || user.email.toLowerCase() !== claims.email.toLowerCase() || !user.isApproved) {
+  const existingInflight = sessionInflight.get(sessionId);
+  if (existingInflight) {
+    const resolved = await existingInflight;
+    if (
+      resolved &&
+      Date.now() < resolved.authSessionExpiresAtMs &&
+      matchesClaims(resolved, userId, claimEmail)
+    ) {
+      return { ...resolved.payload, name: claims.name ?? resolved.payload.name };
+    }
     return null;
   }
 
-  const userStatus = user.status?.toUpperCase() || "";
-  const allowedPending =
-    userStatus.startsWith("PENDING_2FA_") ||
-    userStatus.startsWith("PENDING_PASSWORD_RESET_");
-  if (userStatus !== "ACTIVE" && !allowedPending) return null;
-
-  const org = await prisma.organization.findUnique({
-    where: { id: membership.organizationId },
-    select: {
-      status: true,
-      subscription: { select: { plan: { select: { code: true } } } },
-    },
-  });
-  if (!org || org.status === "suspended") return null;
-
-  return {
+  const reqPromise = resolveSessionFromDb(
+    sessionId,
     userId,
-    email: user.email,
-    name: claims.name ?? "",
-    organizationId: membership.organizationId,
-    orgRole: membership.role,
-    platformRole: user.platformRole,
-    planCode: org.subscription?.plan.code ?? null,
-  };
+    claimEmail,
+    claims.name ?? ""
+  ).finally(() => {
+    if (sessionInflight.get(sessionId) === reqPromise) {
+      sessionInflight.delete(sessionId);
+    }
+  });
+  sessionInflight.set(sessionId, reqPromise);
+
+  const resolved = await reqPromise;
+  if (!resolved) return null;
+  return { ...resolved.payload, name: claims.name ?? resolved.payload.name };
 }
 
 export function requireSession(session: SessionPayload | null): SessionPayload {
@@ -411,6 +599,60 @@ const DEFAULT_ROLE_PERMISSIONS: Record<RoleName, string[]> = {
   ],
 };
 
+async function loadRolePermissionsMapping(
+  organizationId: number
+): Promise<Record<string, string[]>> {
+  const cached = permissionsCache.get(organizationId);
+  if (cached && Date.now() < cached.cacheExpiresAt) {
+    return cached.mapping;
+  }
+  if (cached) {
+    permissionsCache.delete(organizationId);
+  }
+
+  const existing = permissionsInflight.get(organizationId);
+  if (existing) {
+    return existing;
+  }
+
+  const startVersion = permissionsCacheVersion;
+  const reqPromise = (async (): Promise<Record<string, string[]>> => {
+    const [orgSetting, globalSetting] = await Promise.all([
+      prisma.appSetting.findUnique({
+        where: { key: `org${organizationId}:settings_role_permissions` },
+      }),
+      prisma.appSetting.findUnique({
+        where: { key: "settings_role_permissions" },
+      }),
+    ]);
+
+    let permissionsMapping: Record<string, string[]> = DEFAULT_ROLE_PERMISSIONS;
+    const setting = orgSetting ?? globalSetting;
+    if (setting) {
+      try {
+        permissionsMapping = JSON.parse(setting.value);
+      } catch (e) {
+        console.error("Error parsing settings_role_permissions:", e);
+      }
+    }
+
+    if (permissionsCacheVersion === startVersion) {
+      boundedSet(permissionsCache, organizationId, {
+        cacheExpiresAt: Date.now() + PERMISSIONS_CACHE_TTL_MS,
+        mapping: permissionsMapping,
+      });
+    }
+    return permissionsMapping;
+  })().finally(() => {
+    if (permissionsInflight.get(organizationId) === reqPromise) {
+      permissionsInflight.delete(organizationId);
+    }
+  });
+
+  permissionsInflight.set(organizationId, reqPromise);
+  return reqPromise;
+}
+
 /**
  * Evaluate plan gating + per-org role permissions against an already-resolved session.
  * Avoids repeating getSession() when called inside createHandler / withAuth.
@@ -481,24 +723,7 @@ export async function checkPermissionForSession(
   if (session.orgRole === "OWNER") return null;
 
   try {
-    const [orgSetting, globalSetting] = await Promise.all([
-      prisma.appSetting.findUnique({
-        where: { key: `org${session.organizationId}:settings_role_permissions` },
-      }),
-      prisma.appSetting.findUnique({
-        where: { key: "settings_role_permissions" },
-      }),
-    ]);
-
-    let permissionsMapping: Record<string, string[]> = DEFAULT_ROLE_PERMISSIONS;
-    const setting = orgSetting ?? globalSetting;
-    if (setting) {
-      try {
-        permissionsMapping = JSON.parse(setting.value);
-      } catch (e) {
-        console.error("Error parsing settings_role_permissions:", e);
-      }
-    }
+    const permissionsMapping = await loadRolePermissionsMapping(session.organizationId);
 
     const roleName = resolveRoleName(session.orgRole, session.platformRole);
     const userPermissions = permissionsMapping[roleName] || [];

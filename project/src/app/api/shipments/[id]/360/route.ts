@@ -5,9 +5,42 @@ import { generateVendorInvoiceNumber } from "@/lib/core/format";
 import { findInvoiceByProfile } from "@/lib/analytics/shared360";
 import { buildShipment360Analytics, type NoteInput360 } from "@/lib/shipments/shipment360";
 
-const INVOICE_INCLUDE = {
-  customer: true,
-  vendor: true,
+const BASE_PARTY_SELECT = {
+  id: true,
+  CompanyName: true,
+  PersonName: true,
+  Email: true,
+  Phone: true,
+  City: true,
+  Country: true,
+  Address: true,
+} as const;
+
+const CUSTOMER_PARTY_SELECT = {
+  ...BASE_PARTY_SELECT,
+  ActiveStatus: true,
+  currentBalance: true,
+} as const;
+
+const RECIPIENT_PARTY_SELECT = {
+  ...BASE_PARTY_SELECT,
+  State: true,
+  Zip: true,
+  isRemoteArea: true,
+} as const;
+
+const INVOICE_SELECT = {
+  id: true,
+  invoiceNumber: true,
+  invoiceDate: true,
+  profile: true,
+  status: true,
+  totalAmount: true,
+  currency: true,
+  customerId: true,
+  vendorId: true,
+  customer: { select: CUSTOMER_PARTY_SELECT },
+  vendor: { select: BASE_PARTY_SELECT },
   allocations: { select: { amount: true, paymentId: true } },
 } as const;
 
@@ -65,7 +98,7 @@ export const GET = createHandler(
     const [shipment, organization] = await Promise.all([
       prisma.shipment.findFirst({
         where: orgWhere(session, { id: shipmentId }),
-        include: { invoices: { include: INVOICE_INCLUDE, orderBy: { id: "asc" } } },
+        include: { invoices: { select: INVOICE_SELECT, orderBy: { id: "asc" } } },
       }),
       prisma.organization.findUnique({
         where: { id: session.organizationId },
@@ -79,6 +112,9 @@ export const GET = createHandler(
 
     // Resolve companion vendor (+2) / customer invoices by invoiceNumber if not linked by shipmentId
     const linkedInvoices = shipment.invoices ?? [];
+    const hasLinkedCustomer = Boolean(findInvoiceByProfile(linkedInvoices, "Customer"));
+    const hasLinkedVendor = Boolean(findInvoiceByProfile(linkedInvoices, "Vendor"));
+
     const candidateInvNumbers = new Set<string>(linkedInvoices.map((i) => i.invoiceNumber));
     if (shipment.invoiceNumber) {
       candidateInvNumbers.add(shipment.invoiceNumber);
@@ -88,13 +124,13 @@ export const GET = createHandler(
     }
 
     const extraInvoices =
-      candidateInvNumbers.size > 0
+      (!hasLinkedCustomer || !hasLinkedVendor) && candidateInvNumbers.size > 0
         ? await prisma.invoice.findMany({
             where: orgWhere(session, {
               invoiceNumber: { in: Array.from(candidateInvNumbers) },
               id: { notIn: linkedInvoices.map((i) => i.id) },
             }),
-            include: INVOICE_INCLUDE,
+            select: INVOICE_SELECT,
           })
         : [];
 
@@ -170,13 +206,15 @@ export const GET = createHandler(
       customerInv?.customer
         ? Promise.resolve(customerInv.customer)
         : senderName
-          ? prisma.customers.findFirst({ where: nameFilter(senderName) })
+          ? prisma.customers.findFirst({ where: nameFilter(senderName), select: CUSTOMER_PARTY_SELECT })
           : Promise.resolve(null),
-      recipientName ? prisma.recipients.findFirst({ where: nameFilter(recipientName) }) : Promise.resolve(null),
+      recipientName
+        ? prisma.recipients.findFirst({ where: nameFilter(recipientName), select: RECIPIENT_PARTY_SELECT })
+        : Promise.resolve(null),
       vendorInv?.vendor
         ? Promise.resolve(vendorInv.vendor)
         : vendorName
-          ? prisma.vendors.findFirst({ where: nameFilter(vendorName) })
+          ? prisma.vendors.findFirst({ where: nameFilter(vendorName), select: BASE_PARTY_SELECT })
           : Promise.resolve(null),
       destination ? fetchPeers({ destination }) : Promise.resolve([]),
       senderName ? fetchPeers({ senderName }) : Promise.resolve([]),

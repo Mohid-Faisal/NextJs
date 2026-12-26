@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { fail, ok, withMarketplaceAuth } from "@/lib/api/handler";
 import {
   escapeHtml,
+  invalidateMarketplaceCache,
   isInquiryOwner,
   parseMarketplaceBody,
   renderMarketplaceEmail,
@@ -102,6 +103,7 @@ export const POST = withMarketplaceAuth(
       });
     }
 
+    invalidateMarketplaceCache();
     return ok({ success: true, snapshot: await snapshotForContext(ctx) });
   }
 );

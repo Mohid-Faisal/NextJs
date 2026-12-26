@@ -3,6 +3,38 @@ import { getEffectiveExpiry, parsePlanFeatures } from "@/lib/planPricing";
 
 export const DEFAULT_ORG_ID = 1;
 
+const ORG_PLAN_CACHE_TTL_MS = 30_000;
+const MAX_ORG_PLAN_CACHE_ENTRIES = 500;
+
+const orgPlanCache = new Map<number, { expiresAt: number; value: OrgPlan | null }>();
+const orgPlanInflight = new Map<number, Promise<OrgPlan | null>>();
+let orgPlanCacheVersion = 0;
+
+function cloneOrgPlan(plan: OrgPlan | null): OrgPlan | null {
+  if (!plan) return null;
+  return {
+    ...plan,
+    features: { ...plan.features },
+    trialEndsAt: plan.trialEndsAt ? new Date(plan.trialEndsAt.getTime()) : null,
+  };
+}
+
+/** Invalidate cached plan data for one organization (or all when omitted). */
+export function invalidateOrgPlanCache(organizationId?: number): void {
+  orgPlanCacheVersion++;
+  if (organizationId === undefined) {
+    orgPlanCache.clear();
+    orgPlanInflight.clear();
+    return;
+  }
+  orgPlanCache.delete(organizationId);
+  orgPlanInflight.delete(organizationId);
+}
+
+export function clearOrgPlanCache(): void {
+  invalidateOrgPlanCache();
+}
+
 export type PlanFeatures = {
   accounts?: boolean;
   bulkUpload?: boolean;
@@ -58,34 +90,71 @@ export function resolveMaxBranches(plan: OrgPlan | null): number {
 }
 
 export async function getOrgPlan(organizationId: number): Promise<OrgPlan | null> {
-  const org = await prisma.organization.findUnique({
-    where: { id: organizationId },
-    select: {
-      id: true, name: true, slug: true, status: true, createdAt: true,
-      subscription: {
-        select: {
-          status: true, trialEndsAt: true, currentPeriodEnd: true,
-          plan: { select: { code: true, name: true, maxUsers: true, maxShipmentsPerMonth: true, features: true } },
+  const cached = orgPlanCache.get(organizationId);
+  if (cached && Date.now() < cached.expiresAt) {
+    return cloneOrgPlan(cached.value);
+  }
+  if (cached) {
+    orgPlanCache.delete(organizationId);
+  }
+
+  const existing = orgPlanInflight.get(organizationId);
+  if (existing) {
+    return cloneOrgPlan(await existing);
+  }
+
+  const startVersion = orgPlanCacheVersion;
+  const reqPromise = (async (): Promise<OrgPlan | null> => {
+    const org = await prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: {
+        id: true, name: true, slug: true, status: true, createdAt: true,
+        subscription: {
+          select: {
+            status: true, trialEndsAt: true, currentPeriodEnd: true,
+            plan: { select: { code: true, name: true, maxUsers: true, maxShipmentsPerMonth: true, features: true } },
+          },
         },
       },
-    },
+    });
+    let result: OrgPlan | null = null;
+    if (org?.subscription?.plan) {
+      const sub = org.subscription;
+      const effectiveExpiry = getEffectiveExpiry({
+        id: org.id, name: org.name, slug: org.slug, status: org.status, createdAt: org.createdAt,
+        subscriptionStatus: sub.status, trialEndsAt: sub.trialEndsAt, currentPeriodEnd: sub.currentPeriodEnd,
+        plan: { code: sub.plan.code, name: sub.plan.name, features: sub.plan.features },
+      });
+      result = {
+        code: sub.plan.code,
+        name: sub.plan.name,
+        maxUsers: sub.plan.maxUsers,
+        maxShipmentsPerMonth: sub.plan.maxShipmentsPerMonth,
+        features: parsePlanFeatures(sub.plan.features) as PlanFeatures,
+        subscriptionStatus: sub.status,
+        trialEndsAt: sub.status === "trialing" ? (effectiveExpiry ?? sub.trialEndsAt) : sub.trialEndsAt,
+      };
+    }
+
+    if (orgPlanCacheVersion === startVersion) {
+      if (orgPlanCache.size >= MAX_ORG_PLAN_CACHE_ENTRIES) {
+        const oldestKey = orgPlanCache.keys().next().value;
+        if (oldestKey !== undefined) orgPlanCache.delete(oldestKey);
+      }
+      orgPlanCache.set(organizationId, {
+        expiresAt: Date.now() + ORG_PLAN_CACHE_TTL_MS,
+        value: result,
+      });
+    }
+    return result;
+  })().finally(() => {
+    if (orgPlanInflight.get(organizationId) === reqPromise) {
+      orgPlanInflight.delete(organizationId);
+    }
   });
-  if (!org?.subscription?.plan) return null;
-  const sub = org.subscription;
-  const effectiveExpiry = getEffectiveExpiry({
-    id: org.id, name: org.name, slug: org.slug, status: org.status, createdAt: org.createdAt,
-    subscriptionStatus: sub.status, trialEndsAt: sub.trialEndsAt, currentPeriodEnd: sub.currentPeriodEnd,
-    plan: { code: sub.plan.code, name: sub.plan.name, features: sub.plan.features },
-  });
-  return {
-    code: sub.plan.code,
-    name: sub.plan.name,
-    maxUsers: sub.plan.maxUsers,
-    maxShipmentsPerMonth: sub.plan.maxShipmentsPerMonth,
-    features: parsePlanFeatures(sub.plan.features) as PlanFeatures,
-    subscriptionStatus: sub.status,
-    trialEndsAt: sub.status === "trialing" ? (effectiveExpiry ?? sub.trialEndsAt) : sub.trialEndsAt,
-  };
+
+  orgPlanInflight.set(organizationId, reqPromise);
+  return cloneOrgPlan(await reqPromise);
 }
 
 export async function getOrgUsage(organizationId: number): Promise<OrgUsage> {

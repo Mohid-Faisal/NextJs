@@ -251,8 +251,11 @@ export function createHandler<
           if (denied) return denied;
         }
       } else if (authMode === "marketplace") {
-        await ensureMarketplaceReady();
-        session = await getSession(req);
+        const [, resolvedSession] = await Promise.all([
+          ensureMarketplaceReady(),
+          getSession(req),
+        ]);
+        session = resolvedSession;
       }
 
       // 2. Query validation
@@ -369,10 +372,9 @@ export function withMarketplaceAuth<
       errorMessage: options.errorMessage,
     },
     async (ctx) => {
-      if (!options.skipBootstrap) {
-        await ensureMarketplaceReady();
-      }
-      const session = await getSession(ctx.req);
+      const session = options.skipBootstrap
+        ? await getSession(ctx.req)
+        : (await Promise.all([ensureMarketplaceReady(), getSession(ctx.req)]))[1];
 
       if (options.requireSuperAdmin) {
         if (!session) return fail("Unauthorized", 401);

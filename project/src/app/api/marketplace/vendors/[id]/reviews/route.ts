@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { fail, ok, withMarketplaceAuth } from "@/lib/api/handler";
-import { parseMarketplaceBody, snapshotForContext } from "@/lib/marketplace/store";
+import { invalidateMarketplaceCache, parseMarketplaceBody, snapshotForContext } from "@/lib/marketplace/store";
 import type { VendorReview } from "@/lib/marketplace/types";
 
 const reviewSchema = z.object({
@@ -42,6 +42,7 @@ export const POST = withMarketplaceAuth(
     );
 
     await prisma.marketplaceVendor.update({ where: { id: ctx.id }, data: { reviews: nextReviews, rating } });
+    invalidateMarketplaceCache();
     return ok({ success: true, snapshot: await snapshotForContext(ctx) });
   }
 );

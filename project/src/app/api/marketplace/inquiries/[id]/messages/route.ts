@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { fail, ok, withMarketplaceAuth } from "@/lib/api/handler";
 import {
   escapeHtml,
+  invalidateMarketplaceCache,
   isInquiryOwner,
   mktAttachmentArray,
   parseMarketplaceBody,
@@ -78,29 +79,35 @@ export const POST = withMarketplaceAuth(
       });
     } else {
       const notifiedEmails = new Set<string>();
-      for (const q of inquiry.quotes) {
-        if (!q.vendor?.contactEmail || notifiedEmails.has(q.vendor.contactEmail)) continue;
+      const uniqueQuotes = inquiry.quotes.filter((q) => {
+        if (!q.vendor?.contactEmail || notifiedEmails.has(q.vendor.contactEmail)) return false;
         notifiedEmails.add(q.vendor.contactEmail);
-        await dispatchMarketplaceNotification({
-          recipientEmail: q.vendor.contactEmail,
-          recipientPhone: q.vendor.contactPhone,
-          inquiryId: inquiry.id,
-          vendorId: q.vendorId,
-          quoteId: parsed.data.quoteId ?? q.id,
-          category: "MESSAGE",
-          title: `Customer reply on ${inquiry.referenceCode}`,
-          body: `${senderName}: ${parsed.data.message}`,
-          emailSubject: `Customer reply on ${inquiry.referenceCode}`,
-          emailHtml: renderMarketplaceEmail({
-            heading: `Customer Reply on ${escapeHtml(inquiry.referenceCode)}`,
-            introHtml: `<p><strong>${escapeHtml(senderName)}</strong> replied:</p>${quoteBox}`,
-            ctas: [{ label: "View Discussion on PSS Marketplace", url: marketplaceUrl }],
-          }),
-          actionUrl: marketplaceUrl,
-        });
-      }
+        return true;
+      });
+      await Promise.all(
+        uniqueQuotes.map((q) =>
+          dispatchMarketplaceNotification({
+            recipientEmail: q.vendor.contactEmail,
+            recipientPhone: q.vendor.contactPhone,
+            inquiryId: inquiry.id,
+            vendorId: q.vendorId,
+            quoteId: parsed.data.quoteId ?? q.id,
+            category: "MESSAGE",
+            title: `Customer reply on ${inquiry.referenceCode}`,
+            body: `${senderName}: ${parsed.data.message}`,
+            emailSubject: `Customer reply on ${inquiry.referenceCode}`,
+            emailHtml: renderMarketplaceEmail({
+              heading: `Customer Reply on ${escapeHtml(inquiry.referenceCode)}`,
+              introHtml: `<p><strong>${escapeHtml(senderName)}</strong> replied:</p>${quoteBox}`,
+              ctas: [{ label: "View Discussion on PSS Marketplace", url: marketplaceUrl }],
+            }),
+            actionUrl: marketplaceUrl,
+          })
+        )
+      );
     }
 
+    invalidateMarketplaceCache();
     const snapshot = await snapshotForContext(ctx, { vendorCookieId: ctx.activeVendor?.id ?? null });
     return ok({ success: true, snapshot });
   }

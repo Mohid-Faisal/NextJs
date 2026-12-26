@@ -11,8 +11,12 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import BulkUploadModal from "@/components/BulkUploadModal";
+import dynamic from "next/dynamic";
 import { DashboardLoading } from "@/components/dashboard";
+
+const BulkUploadModal = dynamic(() => import("@/components/BulkUploadModal"), {
+  ssr: false,
+});
 import { PartyAddressCard } from "@/components/dashboard/shipments/PartyAddressCard";
 import {
   computeBoxMetrics, computePackageTotals, createDefaultForm, createEmptyPackage, DECLARED_CURRENCIES,

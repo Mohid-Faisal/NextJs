@@ -11,6 +11,42 @@ const SEARCH_FIELDS = [
   "shippingMode", "packaging", "vendor", "serviceMode", "packageDescription",
 ] as const;
 
+const COUNTRIES_INDEX = Country.getAllCountries().map((c) => ({
+  nameLower: c.name.toLowerCase(),
+  isoLower: c.isoCode.toLowerCase(),
+  isoCode: c.isoCode,
+}));
+
+const SHIPMENT_LIST_SELECT = {
+  id: true,
+  organizationId: true,
+  trackingId: true,
+  invoiceNumber: true,
+  senderName: true,
+  recipientName: true,
+  destination: true,
+  deliveryTime: true,
+  invoiceStatus: true,
+  deliveryStatus: true,
+  shippingMode: true,
+  packaging: true,
+  vendor: true,
+  serviceMode: true,
+  amount: true,
+  weight: true,
+  length: true,
+  width: true,
+  height: true,
+  totalWeight: true,
+  totalCost: true,
+  cosPending: true,
+  packages: true,
+  calculatedValues: true,
+  shipmentDate: true,
+  createdAt: true,
+  invoices: { where: { profile: "Customer" }, select: { id: true, status: true } },
+} as const;
+
 type PartyGeo = { city: string; country: string };
 
 function buildPartyGeoMap(
@@ -55,8 +91,8 @@ export const GET = createHandler(
     const andConditions: any[] = [];
     if (search) {
       const q = search.toLowerCase();
-      const countryCodes = Country.getAllCountries()
-        .filter((c) => c.name.toLowerCase().includes(q) || c.isoCode.toLowerCase().includes(q))
+      const countryCodes = COUNTRIES_INDEX
+        .filter((c) => c.nameLower.includes(q) || c.isoLower.includes(q))
         .map((c) => c.isoCode);
       const searchOr: any[] = SEARCH_FIELDS.map((field) => ({ [field]: { contains: search } }));
       if (countryCodes.length > 0) searchOr.push({ destination: { in: countryCodes } });
@@ -76,17 +112,14 @@ export const GET = createHandler(
     const { deliveryStatus: _ds, ...baseWhereNoStatus } = where;
     void _ds;
 
-    const [shipments, total, statusGroups, sumResult, pendingCosCount] = await Promise.all([
+    const [shipments, statusGroups, sumResult, pendingCosCount] = await Promise.all([
       prisma.shipment.findMany({
         skip,
         take,
         where,
         orderBy,
-        include: {
-          invoices: { where: { profile: "Customer" }, select: { id: true, status: true } },
-        },
+        select: SHIPMENT_LIST_SELECT,
       }),
-      prisma.shipment.count({ where }),
       prisma.shipment.groupBy({
         by: ["deliveryStatus"],
         where: baseWhereNoStatus,
@@ -98,6 +131,7 @@ export const GET = createHandler(
 
     const statusCountMap = new Map(statusGroups.map((g) => [g.deliveryStatus ?? "", g._count._all]));
     const grandTotal = statusGroups.reduce((s, g) => s + g._count._all, 0);
+    const total = status ? (statusCountMap.get(status) ?? 0) : grandTotal;
 
     const senderNames = Array.from(new Set(shipments.map((s) => s.senderName).filter(Boolean)));
     const recipientNames = Array.from(new Set(shipments.map((s) => s.recipientName).filter(Boolean)));

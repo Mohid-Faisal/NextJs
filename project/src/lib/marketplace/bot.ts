@@ -208,11 +208,18 @@ export async function setMarketplaceBotEnabled(enabled: boolean) {
   return getMarketplaceBotStatus();
 }
 
+let lastBotCheckAt = 0;
+const BOT_CHECK_INTERVAL_MS = 10 * 60 * 1000;
+
 export async function runMarketplaceInquiryBot(options?: { force?: boolean; count?: 2 | 3 }) {
-  const status = await getMarketplaceBotStatus();
   const skip = (reason: string) => ({
     ran: false, reason, createdCount: 0, pakistanCount: 0, globalCount: 0, referenceCodes: [] as string[],
   });
+  if (!options?.force && Date.now() - lastBotCheckAt < BOT_CHECK_INTERVAL_MS) {
+    return skip("Check throttled");
+  }
+  lastBotCheckAt = Date.now();
+  const status = await getMarketplaceBotStatus();
   if (!status.enabled && !options?.force) return skip("Bot is paused");
   if (!options?.force && status.lastRun && Date.now() - new Date(status.lastRun).getTime() < 72_000_000) {
     return skip("Already ran recently");

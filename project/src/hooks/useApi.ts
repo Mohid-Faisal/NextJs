@@ -23,6 +23,8 @@ export interface UseApiQueryOptions<T, R = T> {
   select?: (raw: R) => T;
   toastError?: boolean | string;
   cache?: RequestCache;
+  /** Optional opt-in in-memory TTL cache duration in ms (default 0: always fresh on mount, concurrent GETs still deduplicated). */
+  staleTimeMs?: number;
   deps?: readonly unknown[];
 }
 
@@ -36,10 +38,95 @@ export interface UseApiQueryResult<T> {
   refetch: (opts?: { silent?: boolean }) => Promise<T | undefined>;
 }
 
+type SharedGetResult = {
+  ok: boolean;
+  status: number;
+  raw: Record<string, unknown>;
+};
+
+const MAX_QUERY_CACHE_ENTRIES = 200;
+const getResponseCache = new Map<string, { expiresAt: number; result: SharedGetResult }>();
+const inflightGets = new Map<string, Promise<SharedGetResult>>();
+let queryCacheVersion = 0;
+
+/** Clear cached GET responses for one URL prefix, or all entries when omitted. */
+export function invalidateApiQueryCache(urlPrefix?: string): void {
+  queryCacheVersion++;
+  if (!urlPrefix) {
+    getResponseCache.clear();
+    return;
+  }
+  for (const key of getResponseCache.keys()) {
+    if (key.startsWith(urlPrefix)) {
+      getResponseCache.delete(key);
+    }
+  }
+}
+
+export function clearApiQueryCache(): void {
+  invalidateApiQueryCache();
+}
+
+async function fetchGetShared(
+  fullUrl: string,
+  cache: RequestCache | undefined,
+  staleTimeMs: number,
+  bypassCache: boolean
+): Promise<SharedGetResult> {
+  const canUseCache = cache !== "no-store" && cache !== "reload";
+
+  if (!bypassCache && canUseCache && staleTimeMs > 0) {
+    const cached = getResponseCache.get(fullUrl);
+    if (cached && Date.now() < cached.expiresAt) {
+      return cached.result;
+    }
+    if (cached) getResponseCache.delete(fullUrl);
+  }
+
+  if (!bypassCache) {
+    const existing = inflightGets.get(fullUrl);
+    if (existing) return existing;
+  }
+
+  const startVersion = queryCacheVersion;
+  const reqPromise = (async (): Promise<SharedGetResult> => {
+    const res = await fetch(fullUrl, {
+      ...(cache ? { cache } : {}),
+    });
+    const raw = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const result: SharedGetResult = {
+      ok: res.ok,
+      status: res.status,
+      raw,
+    };
+
+    if (res.ok && canUseCache && staleTimeMs > 0 && queryCacheVersion === startVersion) {
+      if (getResponseCache.size >= MAX_QUERY_CACHE_ENTRIES) {
+        const oldestKey = getResponseCache.keys().next().value;
+        if (oldestKey !== undefined) getResponseCache.delete(oldestKey);
+      }
+      getResponseCache.set(fullUrl, {
+        expiresAt: Date.now() + staleTimeMs,
+        result,
+      });
+    }
+    return result;
+  })().finally(() => {
+    if (inflightGets.get(fullUrl) === reqPromise) {
+      inflightGets.delete(fullUrl);
+    }
+  });
+
+  if (!bypassCache) {
+    inflightGets.set(fullUrl, reqPromise);
+  }
+  return reqPromise;
+}
+
 /**
- * Unified GET query hook with AbortController cancellation, monotonic generation
- * guard (prevents stale out-of-order responses), loading/refreshing states, and
- * optional Sonner error toasts.
+ * Unified GET query hook with in-flight deduplication, optional short TTL cache,
+ * monotonic generation guard (prevents stale out-of-order responses),
+ * loading/refreshing states, and optional Sonner error toasts.
  */
 export function useApiQuery<T, R = T>(
   url: string | null,
@@ -52,6 +139,7 @@ export function useApiQuery<T, R = T>(
     select,
     toastError = false,
     cache,
+    staleTimeMs = 0,
     deps = [],
   } = options;
 
@@ -61,13 +149,20 @@ export function useApiQuery<T, R = T>(
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<number | null>(null);
 
-  const abortRef = useRef<AbortController | null>(null);
   const genRef = useRef(0);
+  const mountedRef = useRef(true);
   const selectRef = useRef(select);
   selectRef.current = select;
   const toastErrorRef = useRef(toastError);
   toastErrorRef.current = toastError;
   const hasLoadedRef = useRef(initialData !== undefined);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const queryString = useMemo(() => buildQueryString(params), [params]);
   const fullUrl = useMemo(() => {
@@ -77,12 +172,9 @@ export function useApiQuery<T, R = T>(
   }, [url, queryString]);
 
   const execute = useCallback(
-    async (opts?: { silent?: boolean }): Promise<T | undefined> => {
+    async (opts?: { silent?: boolean; force?: boolean }): Promise<T | undefined> => {
       if (!fullUrl) return undefined;
 
-      abortRef.current?.abort();
-      const controller = new AbortController();
-      abortRef.current = controller;
       const gen = ++genRef.current;
 
       if (opts?.silent || hasLoadedRef.current) {
@@ -93,24 +185,25 @@ export function useApiQuery<T, R = T>(
       setError(null);
 
       try {
-        const res = await fetch(fullUrl, {
-          signal: controller.signal,
-          ...(cache ? { cache } : {}),
-        });
-        if (gen !== genRef.current) return undefined;
-        setStatus(res.status);
+        const result = await fetchGetShared(
+          fullUrl,
+          cache,
+          staleTimeMs,
+          Boolean(opts?.force)
+        );
+        if (!mountedRef.current || gen !== genRef.current) return undefined;
+        setStatus(result.status);
 
-        const raw = await res.json().catch(() => ({}));
-        if (gen !== genRef.current) return undefined;
-
-        if (!res.ok) {
+        if (!result.ok) {
           const msg =
-            (raw && (raw.error || raw.message)) ||
-            `Request failed (${res.status})`;
+            (result.raw && (result.raw.error || result.raw.message)) ||
+            `Request failed (${result.status})`;
           throw new Error(String(msg));
         }
 
-        const next = selectRef.current ? selectRef.current(raw as R) : (raw as T);
+        const next = selectRef.current
+          ? selectRef.current(result.raw as R)
+          : (result.raw as T);
         hasLoadedRef.current = true;
         setData(next);
         return next;
@@ -118,7 +211,7 @@ export function useApiQuery<T, R = T>(
         if (err instanceof Error && err.name === "AbortError") {
           return undefined;
         }
-        if (gen !== genRef.current) return undefined;
+        if (!mountedRef.current || gen !== genRef.current) return undefined;
         const msg =
           err instanceof Error ? err.message : "Failed to load data";
         setError(msg);
@@ -131,13 +224,13 @@ export function useApiQuery<T, R = T>(
         }
         return undefined;
       } finally {
-        if (gen === genRef.current) {
+        if (mountedRef.current && gen === genRef.current) {
           setLoading(false);
           setRefreshing(false);
         }
       }
     },
-    [fullUrl, cache]
+    [fullUrl, cache, staleTimeMs]
   );
 
   const depsKey = useMemo(() => JSON.stringify(deps), [deps]);
@@ -147,14 +240,16 @@ export function useApiQuery<T, R = T>(
       setLoading(false);
       return;
     }
+    const gRef = genRef;
     void execute();
     return () => {
-      abortRef.current?.abort();
+      gRef.current++;
     };
   }, [enabled, fullUrl, execute, depsKey]);
 
   const refetch = useCallback(
-    (opts?: { silent?: boolean }) => execute({ silent: opts?.silent ?? true }),
+    (opts?: { silent?: boolean }) =>
+      execute({ silent: opts?.silent ?? true, force: true }),
     [execute]
   );
 
@@ -242,6 +337,7 @@ export function useApiMutation<TBody = unknown, TRes = Record<string, unknown>>(
         }
 
         const typed = json as TRes;
+        clearApiQueryCache();
         if (successMessage) {
           const msg =
             typeof successMessage === "function"

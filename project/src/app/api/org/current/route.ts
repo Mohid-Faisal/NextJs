@@ -8,28 +8,56 @@ type RegionalSettings = { countryCode: string; timeZone: string; autoExchangeRat
 const CURRENCY_COUNTRY: Record<string, string> = { PKR: "PK", USD: "US", GBP: "GB", EUR: "DE", AED: "AE", SAR: "SA", INR: "IN", CAD: "CA", AUD: "AU", SGD: "SG", CNY: "CN", JPY: "JP" };
 const regionalKey = (orgId: number) => `org${orgId}:settings_regional`;
 
-async function loadRegional(orgId: number, currency?: string | null): Promise<RegionalSettings> {
+const ORG_CACHE_TTL_MS = 60 * 1000;
+type CachedOrgPayload = {
+  expiresAt: number;
+  organization: Record<string, unknown>;
+  regional: RegionalSettings;
+};
+const orgCurrentCache = new Map<number, CachedOrgPayload>();
+
+function resolveRegionalFromRow(rowValue: string | null | undefined, currency?: string | null): RegionalSettings {
   const countryCode = CURRENCY_COUNTRY[(currency || "PKR").toUpperCase()] || "US";
   const base: RegionalSettings = { countryCode, timeZone: getTimezoneForCountry(countryCode), autoExchangeRates: true };
-  const row = await prisma.appSetting.findUnique({ where: { key: regionalKey(orgId) } });
-  if (row?.value) { try { return { ...base, ...JSON.parse(row.value) }; } catch { /* ignore */ } }
+  if (rowValue) { try { return { ...base, ...JSON.parse(rowValue) }; } catch { /* ignore */ } }
   return base;
+}
+
+async function loadRegional(orgId: number, currency?: string | null): Promise<RegionalSettings> {
+  const row = await prisma.appSetting.findUnique({ where: { key: regionalKey(orgId) }, select: { value: true } });
+  return resolveRegionalFromRow(row?.value, currency);
 }
 
 export const GET = createHandler(
   { auth: "session", errorMessage: "Failed to fetch organization" },
   async ({ session, orgId }) => {
-    const org = await prisma.organization.findUnique({
-      where: { id: orgId },
-      select: {
-        id: true, name: true, slug: true, status: true, currency: true, logoUrl: true, website: true, createdAt: true,
-        subscription: { select: { status: true, trialEndsAt: true, plan: { select: { code: true, name: true, maxUsers: true, maxShipmentsPerMonth: true, features: true } } } },
-      },
-    });
+    const cached = orgCurrentCache.get(orgId);
+    if (cached && cached.expiresAt > Date.now()) {
+      return NextResponse.json(
+        { success: true, organization: cached.organization, regional: cached.regional, role: session.orgRole },
+        { headers: { "Cache-Control": "private, max-age=30, stale-while-revalidate=60" } }
+      );
+    }
+
+    const [org, regionalRow] = await Promise.all([
+      prisma.organization.findUnique({
+        where: { id: orgId },
+        select: {
+          id: true, name: true, slug: true, status: true, currency: true, logoUrl: true, website: true, createdAt: true,
+          subscription: { select: { status: true, trialEndsAt: true, plan: { select: { code: true, name: true, maxUsers: true, maxShipmentsPerMonth: true, features: true } } } },
+        },
+      }),
+      prisma.appSetting.findUnique({ where: { key: regionalKey(orgId) }, select: { value: true } }),
+    ]);
     if (!org) return fail("Organization not found", 404);
+    const regional = resolveRegionalFromRow(regionalRow?.value, org.currency);
+
+    if (orgCurrentCache.size > 500) orgCurrentCache.clear();
+    orgCurrentCache.set(orgId, { expiresAt: Date.now() + ORG_CACHE_TTL_MS, organization: org, regional });
+
     return NextResponse.json(
-      { success: true, organization: org, regional: await loadRegional(orgId, org.currency), role: session.orgRole },
-      { headers: { "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate" } }
+      { success: true, organization: org, regional, role: session.orgRole },
+      { headers: { "Cache-Control": "private, max-age=30, stale-while-revalidate=60" } }
     );
   }
 );
@@ -70,6 +98,7 @@ export const PATCH = createHandler(
       if (typeof body.autoExchangeRates === "boolean") regional.autoExchangeRates = body.autoExchangeRates;
       await prisma.appSetting.upsert({ where: { key: regionalKey(orgId) }, update: { value: JSON.stringify(regional) }, create: { key: regionalKey(orgId), value: JSON.stringify(regional) } });
     }
+    orgCurrentCache.delete(orgId);
     return ok({ success: true, organization: updated, regional });
   }
 );

@@ -5,6 +5,7 @@ import { isSuperAdmin } from "@/lib/core/auth";
 import { fail, ok, withMarketplaceAuth } from "@/lib/api/handler";
 import {
   escapeHtml,
+  invalidateMarketplaceCache,
   isInquiryOwner,
   parseMarketplaceBody,
   renderMarketplaceEmail,
@@ -42,6 +43,7 @@ export const POST = withMarketplaceAuth(
     );
 
     await prisma.marketplaceInquiry.update({ where: { id: inquiry.id }, data: { invitedVendorEmails: mergedInvited } });
+    invalidateMarketplaceCache();
 
     const marketplaceUrl = absoluteUrl(`/marketplace?rfqId=${inquiry.id}`);
     await Promise.all([

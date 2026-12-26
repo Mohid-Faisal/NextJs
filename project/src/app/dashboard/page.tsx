@@ -5,10 +5,20 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowUpRight, BarChart3, Calendar, DollarSign, PieChart as PieChartIcon, Truck, Users } from "lucide-react";
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import dynamic from "next/dynamic";
 import { usePermissions } from "@/components/PermissionContext";
 import { useRegional } from "@/components/RegionalContext";
 import TopCustomersCard from "@/components/TopCustomersCard";
-import CountryRevenueMap from "@/components/CountryRevenueMap";
+
+const CountryRevenueMap = dynamic(
+  () => import("@/components/CountryRevenueMap"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex-1 min-h-[250px] sm:min-h-[280px] rounded-xl bg-slate-100/60 dark:bg-slate-900/40 animate-pulse" />
+    ),
+  }
+);
 import {
   AccessOverlay, BreakdownDonutCard, FinancialTrendChart, FormDialog, KpiGrid,
   type FinancialTrendMode, type FinancialTrendTabOption, type KpiItem,

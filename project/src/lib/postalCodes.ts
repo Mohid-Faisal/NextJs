@@ -1,4 +1,23 @@
-import { Country, State } from "country-state-city";
+import Country from "country-state-city/lib/country";
+import type StateModule from "country-state-city/lib/state";
+
+let cachedStateModule: typeof StateModule | null = null;
+let stateModulePromise: Promise<typeof StateModule> | null = null;
+
+export function getCachedStateModule(): typeof StateModule | null {
+  return cachedStateModule;
+}
+
+export async function loadStateModule(): Promise<typeof StateModule> {
+  if (cachedStateModule) return cachedStateModule;
+  if (!stateModulePromise) {
+    stateModulePromise = import("country-state-city/lib/state").then((m) => {
+      cachedStateModule = m.default;
+      return m.default;
+    });
+  }
+  return stateModulePromise;
+}
 
 export type CityPostalEntry = {
   city: string;
@@ -105,12 +124,17 @@ export function resolveIsoFromCountryInput(countryInput: string): string {
 
 /**
  * Match a state/province name or abbreviation to the exact `isoCode` in `country-state-city`.
+ * Uses the dynamically loaded state dataset if available in memory.
  */
-export function resolveStateCode(countryInput: string, stateNameOrCode?: string): string {
+export function resolveStateCode(
+  countryInput: string,
+  stateNameOrCode?: string,
+  stateMod: typeof StateModule | null = cachedStateModule
+): string {
   const iso = resolveIsoFromCountryInput(countryInput);
   const q = (stateNameOrCode || "").trim().toLowerCase();
-  if (!iso || !q) return "";
-  const states = State.getStatesOfCountry(iso);
+  if (!iso || !q || !stateMod) return "";
+  const states = stateMod.getStatesOfCountry(iso);
   const exact = states.find(
     (s) => s.isoCode.toLowerCase() === q || s.name.toLowerCase() === q
   );
@@ -137,10 +161,11 @@ export async function lookupLocationByPostal(
     (c) => c.postalCode.toLowerCase() === trimmed.toLowerCase()
   );
   if (exact) {
+    const stateMod = exact.state ? await loadStateModule() : null;
     return {
       city: exact.city,
       stateName: exact.state,
-      stateCode: resolveStateCode(iso, exact.state),
+      stateCode: resolveStateCode(iso, exact.state, stateMod),
     };
   }
 
@@ -152,10 +177,11 @@ export async function lookupLocationByPostal(
     const data = await res.json();
     const first: CityPostalEntry | undefined = data?.results?.[0];
     if (!first?.city) return null;
+    const stateMod = first.state ? await loadStateModule() : null;
     return {
       city: first.city,
       stateName: first.state,
-      stateCode: resolveStateCode(iso, first.state),
+      stateCode: resolveStateCode(iso, first.state, stateMod),
     };
   } catch {
     return null;

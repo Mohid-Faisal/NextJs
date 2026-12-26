@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { fail, ok, withMarketplaceAuth } from "@/lib/api/handler";
 import {
   escapeHtml,
+  invalidateMarketplaceCache,
   MKT_CURRENCY_ENUM,
   parseMarketplaceBody,
   renderMarketplaceEmail,
@@ -68,6 +69,7 @@ export const POST = withMarketplaceAuth(
       ...(inquiry.status === "OPEN" ? [prisma.marketplaceInquiry.update({ where: { id: inquiry.id }, data: { status: "QUOTED" } })] : []),
     ]);
 
+    invalidateMarketplaceCache();
     const snapshot = await snapshotForContext(ctx, { vendorCookieId: vendor.id });
     const manageUrl = `${absoluteUrl("/marketplace")}?rfqId=${inquiry.id}&rfqToken=${encodeURIComponent(inquiry.accessToken)}`;
     const acceptUrl = `${manageUrl}&acceptQuoteId=${savedQuote.id}`;

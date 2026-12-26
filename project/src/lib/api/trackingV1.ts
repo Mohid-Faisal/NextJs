@@ -1,3 +1,5 @@
+import { maybeAutoSyncShipmentOnRead } from "@/lib/carriers/carrierRegistry";
+
 export const MAX_BATCH_TRACKING_NUMBERS = 100;
 
 /** Strict allowlist — never exposes accounting, cost, profit, vendor rate, or address fields. */
@@ -168,23 +170,40 @@ export async function lookupSingleTracking(
         { referenceNumber: { equals: q } },
       ],
     },
-    select: SHIPMENT_PUBLIC_SELECT,
+    select: {
+      ...SHIPMENT_PUBLIC_SELECT,
+      // Internal-only fields for carrier auto-sync (never returned by formatPublicTrackingShipment).
+      id: true,
+      organizationId: true,
+      vendor: true,
+    },
   });
   if (!shipment) return null;
 
   const rName = shipment.recipientName ? String(shipment.recipientName).trim() : "";
-  let recipient: RecipientSummary = null;
-  if (rName) {
-    recipient = await db.recipients.findFirst({
-      where: {
-        organizationId,
-        OR: [{ CompanyName: { equals: rName } }, { PersonName: { equals: rName } }],
-      },
-      select: { CompanyName: true, PersonName: true, City: true, Country: true },
-    });
-  }
+  const [recipient, carrierUpdate] = await Promise.all([
+    rName
+      ? db.recipients.findFirst({
+          where: {
+            organizationId,
+            OR: [{ CompanyName: { equals: rName } }, { PersonName: { equals: rName } }],
+          },
+          select: { CompanyName: true, PersonName: true, City: true, Country: true },
+        })
+      : Promise.resolve(null),
+    shipment.trackingId ? maybeAutoSyncShipmentOnRead(db, shipment) : Promise.resolve(null),
+  ]);
 
-  return formatPublicTrackingShipment(shipment, recipient);
+  const effectiveShipment = carrierUpdate
+    ? {
+        ...shipment,
+        trackingStatus: carrierUpdate.trackingStatus,
+        ...(carrierUpdate.deliveryStatus ? { deliveryStatus: carrierUpdate.deliveryStatus } : {}),
+        trackingStatusHistory: carrierUpdate.trackingStatusHistory,
+      }
+    : shipment;
+
+  return formatPublicTrackingShipment(effectiveShipment, recipient);
 }
 
 export async function lookupBatchTracking(

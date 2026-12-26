@@ -2,6 +2,8 @@ export {
   useApiQuery,
   useApiMutation,
   buildQueryString,
+  invalidateApiQueryCache,
+  clearApiQueryCache,
   type QueryParamValue,
   type QueryParams,
   type UseApiQueryOptions,

@@ -139,7 +139,11 @@ export async function computeMonthlyPartyNetsUsingVoucherDates(
     allInvoiceNums.length > 0
       ? prisma.invoice.findMany({
           where: { organizationId, invoiceNumber: { in: allInvoiceNums } },
-          include: { shipment: { select: { shipmentDate: true } } },
+          select: {
+            invoiceNumber: true,
+            invoiceDate: true,
+            shipment: { select: { shipmentDate: true } },
+          },
         })
       : Promise.resolve([]),
     creditNoteRefs.length > 0

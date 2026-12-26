@@ -12,6 +12,7 @@ import { money, parseAmount, parseFlexibleDate, parseListPaging } from "@/lib/co
 import { findCashOrBankAccount, type ChartAccountLike } from "@/lib/accounts/defaultAccounts";
 import {
   calculateInvoicePaymentStatus,
+  calculateInvoicesPaymentStatuses,
   processPaymentWithAllocation,
   reallocatePaymentAcrossInvoices,
   syncPartyInvoiceStatuses,
@@ -19,7 +20,7 @@ import {
 import { createJournalEntryForPaymentProcess } from "@/lib/accounts/createJournalEntryForPaymentProcess";
 import { assertNoDuplicatePayment, assertPeriodOpen, getAccountingLockDate, isDateLocked } from "@/lib/accounts/accountingGuards";
 import { cleanupOrphanPaymentJournalEntriesAfterDelete, findJournalEntriesForPayment } from "@/lib/accounts/cleanupOrphanPaymentJournalEntries";
-import { findLatestVendorInvoiceBeforePaymentDate, normalizePaymentMethod, resolveVendorPaymentAccountIds, type ChartAccountRow } from "@/lib/accounts/vendorPaymentAccounts";
+import { normalizePaymentMethod, resolveVendorPaymentAccountIds, type ChartAccountRow } from "@/lib/accounts/vendorPaymentAccounts";
 import type { VendorBulkAutoPayOptions, VendorBulkAutoPayResult } from "@/lib/accounts/skynetVendorAutoPay";
 
 const TYPE_MAP: Record<string, string> = { Income: "INCOME", Expense: "EXPENSE", Transfer: "TRANSFER", Adjustment: "ADJUSTMENT", Equity: "EQUITY", Return: "ADJUSTMENT" };
@@ -171,16 +172,49 @@ export async function listPayments(session: SessionPayload, searchParams: URLSea
   const countWhere = { ...where };
   delete countWhere.transactionType;
 
-  const [total, rawPayments, sumResult, income, expense, transfer, adj, totalCount] = await Promise.all([
-    prisma.payment.count({ where }),
-    prisma.payment.findMany({ where, orderBy: { [sortField]: sortOrder }, skip, take: limit }),
+  const hasTypeFilter = type !== "All";
+  const [rawPayments, sumResult, typeCountGroups, filteredTotal] = await Promise.all([
+    prisma.payment.findMany({
+      where,
+      orderBy: { [sortField]: sortOrder },
+      skip,
+      take: limit,
+      select: {
+        id: true,
+        transactionType: true,
+        category: true,
+        date: true,
+        amount: true,
+        fromPartyType: true,
+        fromCustomer: true,
+        toPartyType: true,
+        toVendorId: true,
+        toVendor: true,
+        mode: true,
+        reference: true,
+        invoice: true,
+        description: true,
+      },
+    }),
     prisma.payment.aggregate({ where, _sum: { amount: true } }),
-    prisma.payment.count({ where: { ...countWhere, transactionType: "INCOME" } }),
-    prisma.payment.count({ where: { ...countWhere, transactionType: "EXPENSE" } }),
-    prisma.payment.count({ where: { ...countWhere, transactionType: "TRANSFER" } }),
-    prisma.payment.count({ where: { ...countWhere, transactionType: "ADJUSTMENT" } }),
-    prisma.payment.count({ where: countWhere }),
+    prisma.payment.groupBy({ by: ["transactionType"], where: countWhere, _count: { _all: true } }),
+    hasTypeFilter ? prisma.payment.count({ where }) : Promise.resolve(null),
   ]);
+
+  let income = 0;
+  let expense = 0;
+  let transfer = 0;
+  let adj = 0;
+  let totalCount = 0;
+  for (const g of typeCountGroups) {
+    const c = g._count._all;
+    totalCount += c;
+    if (g.transactionType === "INCOME") income = c;
+    else if (g.transactionType === "EXPENSE") expense = c;
+    else if (g.transactionType === "TRANSFER") transfer = c;
+    else if (g.transactionType === "ADJUSTMENT") adj = c;
+  }
+  const total = filteredTotal ?? totalCount;
 
   const payments = await attachJournalEntriesToPayments(session, rawPayments);
   return {
@@ -295,8 +329,10 @@ export async function updatePayment(session: SessionPayload, paymentId: number, 
   const newDate = body.date ? parseDateInputAsLocalDate(body.date) : existing.date;
   const newAmountNum = Number(body.amount) || 0;
 
-  await assertPeriodOpen(session.organizationId, existing.date, "update payment");
-  await assertPeriodOpen(session.organizationId, newDate, "move payment to date");
+  await Promise.all([
+    assertPeriodOpen(session.organizationId, existing.date, "update payment"),
+    assertPeriodOpen(session.organizationId, newDate, "move payment to date"),
+  ]);
   const partyIdForDup =
     body.transactionType === "INCOME"
       ? (body.fromCustomerId ?? existing.fromCustomerId)
@@ -381,10 +417,13 @@ export async function patchPaymentAmount(session: SessionPayload, paymentId: num
       });
       if (je) {
         await prisma.journalEntry.update({ where: { id: je.id }, data: { totalDebit: newAmountNum, totalCredit: newAmountNum } });
-        for (const line of je.lines) {
-          if (money(line.debitAmount) > 0) await prisma.journalEntryLine.update({ where: { id: line.id }, data: { debitAmount: newAmountNum } });
-          else if (money(line.creditAmount) > 0) await prisma.journalEntryLine.update({ where: { id: line.id }, data: { creditAmount: newAmountNum } });
-        }
+        await Promise.all(
+          je.lines.flatMap((line) => {
+            if (money(line.debitAmount) > 0) return [prisma.journalEntryLine.update({ where: { id: line.id }, data: { debitAmount: newAmountNum } })];
+            if (money(line.creditAmount) > 0) return [prisma.journalEntryLine.update({ where: { id: line.id }, data: { creditAmount: newAmountNum } })];
+            return [];
+          })
+        );
       }
     } catch (err) {
       console.error("Journal entry update error:", err);
@@ -397,9 +436,10 @@ export async function patchPaymentAmount(session: SessionPayload, paymentId: num
 export async function deletePayment(session: SessionPayload, paymentId: number) {
   const payment = await findOrgPayment(session, paymentId);
   if (!payment) throw new HttpError(404, "Payment not found");
-  await assertPeriodOpen(session.organizationId, payment.date, "delete payment");
-
-  const existingAllocations = await prisma.paymentAllocation.findMany({ where: { paymentId: payment.id }, select: { invoiceId: true } });
+  const [, existingAllocations] = await Promise.all([
+    assertPeriodOpen(session.organizationId, payment.date, "delete payment"),
+    prisma.paymentAllocation.findMany({ where: { paymentId: payment.id }, select: { invoiceId: true } }),
+  ]);
   const allocatedInvoiceIds = Array.from(new Set(existingAllocations.map((a) => a.invoiceId)));
 
   const removePartyTxns = async (isCustomer: boolean, rows: any[], partyId: number) => {
@@ -483,18 +523,28 @@ export async function deletePayment(session: SessionPayload, paymentId: number) 
     } else if (payment.toVendorId && payment.transactionType === "EXPENSE") {
       await syncPartyInvoiceStatuses(prisma, session.organizationId, "vendor", payment.toVendorId);
     } else {
-      const toRefresh = new Map<number, { id: number; invoiceNumber: string; totalAmount: unknown }>();
-      if (payment.invoice) {
-        const inv = await findOrgInvoiceByNumber(session, payment.invoice);
-        if (inv) toRefresh.set(inv.id, inv);
-      }
-      if (allocatedInvoiceIds.length > 0) {
-        const allocInvs = await prisma.invoice.findMany({ where: orgWhere(session, { id: { in: allocatedInvoiceIds } }), select: { id: true, invoiceNumber: true, totalAmount: true } });
-        for (const inv of allocInvs) toRefresh.set(inv.id, inv);
-      }
-      for (const inv of toRefresh.values()) {
-        const st = await calculateInvoicePaymentStatus(prisma, inv.invoiceNumber, money(inv.totalAmount), session.organizationId, inv.id);
-        await prisma.invoice.update({ where: { id: inv.id }, data: { status: st.status } });
+      const toRefresh = new Map<number, { id: number; invoiceNumber: string; totalAmount: unknown; profile?: string | null }>();
+      const [primaryInv, allocInvs] = await Promise.all([
+        payment.invoice ? findOrgInvoiceByNumber(session, payment.invoice) : Promise.resolve(null),
+        allocatedInvoiceIds.length > 0
+          ? prisma.invoice.findMany({ where: orgWhere(session, { id: { in: allocatedInvoiceIds } }), select: { id: true, invoiceNumber: true, totalAmount: true, profile: true } })
+          : Promise.resolve([]),
+      ]);
+      if (primaryInv) toRefresh.set(primaryInv.id, primaryInv);
+      for (const inv of allocInvs) toRefresh.set(inv.id, inv);
+      if (toRefresh.size > 0) {
+        const statuses = await calculateInvoicesPaymentStatuses(prisma, [...toRefresh.values()], session.organizationId);
+        const idsByStatus = new Map<string, number[]>();
+        for (const [invId, st] of statuses) {
+          const list = idsByStatus.get(st.status) ?? [];
+          list.push(invId);
+          idsByStatus.set(st.status, list);
+        }
+        await Promise.all(
+          [...idsByStatus.entries()].map(([status, ids]) =>
+            prisma.invoice.updateMany({ where: orgWhere(session, { id: { in: ids } }), data: { status } })
+          )
+        );
       }
     }
   } catch (err) {
@@ -524,24 +574,25 @@ export async function processInvoicePayment(session: SessionPayload, req: NextRe
   await ensureUniquePaymentReference(session, reference);
 
   const effectivePaymentDate = paymentDate ? parseDateInputAsLocalDate(paymentDate) : new Date();
-  await assertPeriodOpen(session.organizationId, effectivePaymentDate, "record payment");
   const isCustomerPay = paymentType === "CUSTOMER_PAYMENT";
   const partyIdForGuard = isCustomerPay ? invoice.customerId : invoice.vendorId;
-  if (isCustomerPay || paymentType === "VENDOR_PAYMENT") {
-    await assertNoDuplicatePayment(prisma, {
-      organizationId: session.organizationId,
-      transactionType: isCustomerPay ? "INCOME" : "EXPENSE",
-      partyId: partyIdForGuard,
-      amount: paymentAmountNum,
-      date: effectivePaymentDate,
-      reference,
-      allowDuplicate: Boolean(body.allowDuplicate),
-    });
-  }
-
-  const dup = await prisma.payment.findFirst({
-    where: orgWhere(session, { amount: paymentAmountNum, reference: reference || null, invoice: invoiceNumber, createdAt: { gte: new Date(Date.now() - 10_000) } }),
-  });
+  const [, , dup] = await Promise.all([
+    assertPeriodOpen(session.organizationId, effectivePaymentDate, "record payment"),
+    isCustomerPay || paymentType === "VENDOR_PAYMENT"
+      ? assertNoDuplicatePayment(prisma, {
+          organizationId: session.organizationId,
+          transactionType: isCustomerPay ? "INCOME" : "EXPENSE",
+          partyId: partyIdForGuard,
+          amount: paymentAmountNum,
+          date: effectivePaymentDate,
+          reference,
+          allowDuplicate: Boolean(body.allowDuplicate),
+        })
+      : Promise.resolve(),
+    prisma.payment.findFirst({
+      where: orgWhere(session, { amount: paymentAmountNum, reference: reference || null, invoice: invoiceNumber, createdAt: { gte: new Date(Date.now() - 10_000) } }),
+    }),
+  ]);
   if (dup) return { success: true, message: "Payment processed successfully", payment: dup };
 
   if (enableAllocation) {
@@ -605,11 +656,29 @@ export async function processInvoicePayment(session: SessionPayload, req: NextRe
 // ─── Excel Imports (Bulk Payments & Vendor Excel) ────────────────────────────
 
 export async function importBulkPaymentsExcel(session: SessionPayload, rows: Record<string, unknown>[]) {
-  const [accounts, lockDate] = await Promise.all([
+  const candidateRefs = Array.from(
+    new Set(
+      rows
+        .map((row) => {
+          const refRaw = getExcelField(row, ["reference", "ref", "ref."]);
+          return refRaw !== undefined ? String(refRaw).trim() : "";
+        })
+        .filter(Boolean)
+    )
+  );
+  const [accounts, lockDate, nextJeStr, existingRefRows] = await Promise.all([
     prisma.chartOfAccount.findMany({ where: orgWhere(session, { isActive: true }), select: { id: true, accountName: true, category: true } }),
     getAccountingLockDate(session.organizationId),
+    nextJournalEntryNumber(prisma, session.organizationId),
+    candidateRefs.length > 0
+      ? prisma.payment.findMany({ where: orgWhere(session, { reference: { in: candidateRefs } }), select: { id: true, reference: true } })
+      : Promise.resolve([]),
   ]);
-  let nextSeq = Number((await nextJournalEntryNumber(prisma, session.organizationId)).split("-")[1]);
+  const existingRefMap = new Map<string, number>();
+  for (const r of existingRefRows) {
+    if (r.reference) existingRefMap.set(r.reference, r.id);
+  }
+  let nextSeq = Number(nextJeStr.split("-")[1]);
   const results: Array<{ row: number; success: boolean; message?: string; amount?: number; category?: string; type?: string; journalEntry?: string }> = [];
 
   for (let i = 0; i < rows.length; i++) {
@@ -656,9 +725,9 @@ export async function importBulkPaymentsExcel(session: SessionPayload, rows: Rec
     }
 
     if (reference) {
-      const dup = await prisma.payment.findFirst({ where: orgWhere(session, { reference }), select: { id: true } });
-      if (dup) {
-        results.push({ row: excelRow, success: false, message: `Reference "${reference}" already exists on Transaction #${dup.id}. References must be unique.` });
+      const dupId = existingRefMap.get(reference);
+      if (dupId !== undefined) {
+        results.push({ row: excelRow, success: false, message: `Reference "${reference}" already exists on Transaction #${dupId}. References must be unique.` });
         continue;
       }
     }
@@ -685,9 +754,12 @@ export async function importBulkPaymentsExcel(session: SessionPayload, rows: Rec
               debitAccountId: txType === "EXPENSE" ? catAcc.id : cashAcc.id,
               creditAccountId: txType === "EXPENSE" ? cashAcc.id : catAcc.id,
             });
+            return payment.id;
           },
           { timeout: 30_000, maxWait: 15_000 }
-        );
+        ).then((paymentId) => {
+          if (reference) existingRefMap.set(reference, paymentId);
+        });
         inserted = true;
         nextSeq = seq + 1;
         results.push({ row: excelRow, success: true, amount: amount!, category, type: txType, journalEntry: entryNumber });
@@ -707,10 +779,15 @@ export async function importVendorPaymentsExcel(session: SessionPayload, vendorI
   const vendor = await prisma.vendors.findFirst({ where: orgWhere(session, { id: vendorId }) });
   if (!vendor) throw new HttpError(404, "Vendor not found");
 
-  const [accounts, existingPayments, lockDate] = await Promise.all([
+  const [accounts, existingPayments, lockDate, vendorInvoices] = await Promise.all([
     prisma.chartOfAccount.findMany({ where: orgWhere(session, { isActive: true }), select: { id: true, accountName: true, category: true } }),
     prisma.payment.findMany({ where: orgWhere(session, { toVendorId: vendorId, transactionType: "EXPENSE" }), select: { date: true, amount: true } }),
     getAccountingLockDate(session.organizationId),
+    prisma.invoice.findMany({
+      where: orgWhere(session, { vendorId, profile: "Vendor" }),
+      orderBy: [{ invoiceDate: "desc" }, { id: "desc" }],
+      select: { id: true, invoiceNumber: true, vendorId: true, organizationId: true, invoiceDate: true },
+    }),
   ]);
   const fpKey = (d: Date, amt: number) => `${format(d, "yyyy-MM-dd")}|${Math.round(amt * 100)}`;
   const recorded = new Set(existingPayments.map((p) => fpKey(p.date, money(p.amount))));
@@ -748,7 +825,9 @@ export async function importVendorPaymentsExcel(session: SessionPayload, vendorI
       continue;
     }
 
-    const invoice = await findLatestVendorInvoiceBeforePaymentDate(prisma, vendorId, paymentDate, session.organizationId);
+    const dayStart = new Date(paymentDate);
+    dayStart.setHours(0, 0, 0, 0);
+    const invoice = vendorInvoices.find((inv) => inv.invoiceDate < dayStart) ?? null;
     if (!invoice || invoice.vendorId !== vendorId || invoice.organizationId !== session.organizationId) {
       results.push({ row: excelRow, success: false, message: "No vendor invoice found with invoice date before this payment date" });
       continue;
