@@ -58,7 +58,7 @@ export interface ShipmentCardsViewProps<T extends ShipmentRowLike> {
 export function ShipmentCardsView<T extends ShipmentRowLike>({
   data,
   loading = false,
-  skeletonCards = 10,
+  skeletonCards = 8,
   showDeliveryStatus = true,
   onOpenShipment,
   rowActions,
@@ -82,7 +82,7 @@ export function ShipmentCardsView<T extends ShipmentRowLike>({
   return (
     <div className="w-full space-y-3">
       {loading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
           {Array.from({ length: skeletonCards }).map((_, idx) => (
             <div
               key={`sk-card-${idx}`}
@@ -139,7 +139,7 @@ export function ShipmentCardsView<T extends ShipmentRowLike>({
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
             {data.map((s) => {
               const isSelected = selectable && selectedIds.includes(s.id);
               const { date, time } = formatShipmentDateParts(
