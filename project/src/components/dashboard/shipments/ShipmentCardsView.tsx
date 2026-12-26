@@ -58,7 +58,7 @@ export interface ShipmentCardsViewProps<T extends ShipmentRowLike> {
 export function ShipmentCardsView<T extends ShipmentRowLike>({
   data,
   loading = false,
-  skeletonCards = 6,
+  skeletonCards = 10,
   showDeliveryStatus = true,
   onOpenShipment,
   rowActions,
@@ -82,29 +82,29 @@ export function ShipmentCardsView<T extends ShipmentRowLike>({
   return (
     <div className="w-full space-y-3">
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
           {Array.from({ length: skeletonCards }).map((_, idx) => (
             <div
               key={`sk-card-${idx}`}
-              className="rounded-2xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-3 animate-pulse"
+              className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-2.5 space-y-2 animate-pulse"
             >
-              <div className="flex items-center justify-between">
-                <div className="h-4 w-28 rounded bg-slate-200/80 dark:bg-zinc-800" />
-                <div className="h-5 w-16 rounded bg-slate-200/80 dark:bg-zinc-800" />
+              <div className="flex items-center justify-between gap-1">
+                <div className="h-3.5 w-20 rounded bg-slate-200/80 dark:bg-zinc-800" />
+                <div className="h-4 w-12 rounded bg-slate-200/80 dark:bg-zinc-800" />
               </div>
-              <div className="flex items-center gap-2.5">
-                <div className="h-8 w-8 rounded-full bg-slate-200/80 dark:bg-zinc-800 shrink-0" />
-                <div className="space-y-1.5 flex-1">
-                  <div className="h-3.5 w-3/4 rounded bg-slate-200/80 dark:bg-zinc-800" />
-                  <div className="h-3 w-1/2 rounded bg-slate-200/80 dark:bg-zinc-800" />
+              <div className="flex items-center gap-2">
+                <div className="h-6 w-6 rounded-full bg-slate-200/80 dark:bg-zinc-800 shrink-0" />
+                <div className="space-y-1 flex-1 min-w-0">
+                  <div className="h-3 w-3/4 rounded bg-slate-200/80 dark:bg-zinc-800" />
+                  <div className="h-2.5 w-1/2 rounded bg-slate-200/80 dark:bg-zinc-800" />
                 </div>
               </div>
-              <div className="h-12 w-full rounded-xl bg-slate-100 dark:bg-zinc-800/60" />
-              <div className="grid grid-cols-2 gap-2">
-                <div className="h-8 rounded bg-slate-100 dark:bg-zinc-800/60" />
-                <div className="h-8 rounded bg-slate-100 dark:bg-zinc-800/60" />
+              <div className="h-9 w-full rounded-lg bg-slate-100 dark:bg-zinc-800/60" />
+              <div className="grid grid-cols-2 gap-1.5">
+                <div className="h-7 rounded bg-slate-100 dark:bg-zinc-800/60" />
+                <div className="h-7 rounded bg-slate-100 dark:bg-zinc-800/60" />
               </div>
-              <div className="h-7 w-full rounded bg-slate-100 dark:bg-zinc-800/60" />
+              <div className="h-6 w-full rounded bg-slate-100 dark:bg-zinc-800/60" />
             </div>
           ))}
         </div>
@@ -139,7 +139,7 @@ export function ShipmentCardsView<T extends ShipmentRowLike>({
             </div>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
             {data.map((s) => {
               const isSelected = selectable && selectedIds.includes(s.id);
               const { date, time } = formatShipmentDateParts(
@@ -182,43 +182,43 @@ export function ShipmentCardsView<T extends ShipmentRowLike>({
                   key={s.id}
                   data-state={isSelected ? "selected" : undefined}
                   className={cn(
-                    "rounded-2xl border bg-white dark:bg-zinc-900 shadow-xs hover:shadow-md transition-all p-3.5 flex flex-col gap-3 min-w-0",
+                    "rounded-xl border bg-white dark:bg-zinc-900 shadow-xs hover:shadow-md transition-all p-2.5 flex flex-col gap-2 min-w-0",
                     isSelected
                       ? "border-[#0057FF] dark:border-sky-500 ring-2 ring-[#0057FF]/20 dark:ring-sky-500/20"
                       : "border-blue-200/80 dark:border-zinc-800 hover:border-blue-300 dark:hover:border-zinc-700"
                   )}
                 >
                   {/* Header: Checkbox + Booking & Date + Status + Actions */}
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-start gap-2.5 min-w-0">
+                  <div className="flex items-start justify-between gap-1">
+                    <div className="flex items-start gap-1.5 min-w-0">
                       {selectable && (
                         <input
                           type="checkbox"
                           aria-label={`Select shipment ${s.invoiceNumber || s.id}`}
                           checked={isSelected}
                           onChange={() => onToggleSelect?.(s.id)}
-                          className="mt-0.5 h-4 w-4 rounded border-slate-300 dark:border-zinc-600 cursor-pointer accent-blue-600 shrink-0"
+                          className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 dark:border-zinc-600 cursor-pointer accent-blue-600 shrink-0"
                         />
                       )}
                       <div className="min-w-0">
                         <button
                           type="button"
                           onClick={() => onOpenShipment(s.id)}
-                          className="font-bold text-sm text-[#0057FF] dark:text-sky-400 hover:underline cursor-pointer truncate block"
+                          className="font-bold text-xs text-[#0057FF] dark:text-sky-400 hover:underline cursor-pointer truncate block max-w-full"
                         >
                           {s.invoiceNumber || `#${s.id}`}
                         </button>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums leading-tight">
                           {date}
                           {time ? ` · ${time}` : ""}
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex items-center gap-0.5 shrink-0">
                       {showDeliveryStatus && delivStatus && (
                         <span
-                          className={`rounded border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${getStatusBadgeClass(
+                          className={`rounded border px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap leading-none ${getStatusBadgeClass(
                             delivStatus
                           )}`}
                         >
@@ -232,9 +232,9 @@ export function ShipmentCardsView<T extends ShipmentRowLike>({
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="h-8 w-8 shrink-0"
+                              className="h-6 w-6 shrink-0"
                             >
-                              <EllipsisVertical className="h-4 w-4" />
+                              <EllipsisVertical className="h-3.5 w-3.5" />
                               <span className="sr-only">Open row actions</span>
                             </Button>
                           </DropdownMenuTrigger>
@@ -261,16 +261,16 @@ export function ShipmentCardsView<T extends ShipmentRowLike>({
                   </div>
 
                   {/* Sender -> Recipient */}
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-full bg-blue-50 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900/60 flex items-center justify-center text-xs font-bold text-blue-600 dark:text-blue-300 shrink-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-6 h-6 rounded-full bg-blue-50 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900/60 flex items-center justify-center text-[10px] font-bold text-blue-600 dark:text-blue-300 shrink-0">
                       {getInitials(s.senderName || "")}
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs font-semibold text-gray-900 dark:text-gray-100 truncate">
+                    <div className="min-w-0 flex-1 leading-tight">
+                      <div className="text-[11px] font-semibold text-gray-900 dark:text-gray-100 truncate">
                         {s.senderName || "N/A"}
                       </div>
-                      <div className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground min-w-0">
-                        <ArrowRight className="h-3 w-3 shrink-0 text-slate-400" />
+                      <div className="mt-0.5 flex items-center gap-1 text-[10px] text-muted-foreground min-w-0">
+                        <ArrowRight className="h-2.5 w-2.5 shrink-0 text-slate-400" />
                         <span className="truncate">
                           {s.recipientName || "N/A"}
                         </span>
@@ -279,19 +279,19 @@ export function ShipmentCardsView<T extends ShipmentRowLike>({
                   </div>
 
                   {/* Route & Mode Box */}
-                  <div className="rounded-xl bg-[#F5F9FF]/80 dark:bg-zinc-950/60 border border-blue-100/80 dark:border-zinc-800 px-3 py-2 space-y-1.5">
+                  <div className="rounded-lg bg-[#F5F9FF]/80 dark:bg-zinc-950/60 border border-blue-100/80 dark:border-zinc-800 px-2 py-1.5 space-y-1">
                     {orig ? (
-                      <div className="flex items-center gap-1.5 min-w-0 text-xs font-semibold text-[#0B1F3A] dark:text-slate-100">
+                      <div className="flex items-center gap-1 min-w-0 text-[11px] font-semibold text-[#0B1F3A] dark:text-slate-100 leading-tight">
                         <span className="truncate">{orig}</span>
-                        <ArrowRight className="h-3 w-3 shrink-0 text-slate-400" />
+                        <ArrowRight className="h-2.5 w-2.5 shrink-0 text-slate-400" />
                         <span className="truncate">{dest}</span>
                       </div>
                     ) : (
-                      <div className="text-xs font-semibold text-[#0B1F3A] dark:text-slate-100 truncate">
+                      <div className="text-[11px] font-semibold text-[#0B1F3A] dark:text-slate-100 truncate leading-tight">
                         {dest}
                       </div>
                     )}
-                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
+                    <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground leading-tight">
                       <span className="font-medium text-slate-700 dark:text-slate-300 truncate">
                         {s.shippingMode || s.serviceMode || "N/A"}
                       </span>
@@ -300,20 +300,20 @@ export function ShipmentCardsView<T extends ShipmentRowLike>({
                   </div>
 
                   {/* Weight / Tracking */}
-                  <div className="grid grid-cols-2 gap-2.5 text-xs">
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px] leading-tight">
                     <div className="min-w-0">
-                      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                      <div className="text-[9px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
                         Weight / CBM
                       </div>
                       <div className="font-semibold tabular-nums mt-0.5 truncate">
                         {weight} kg · {pcs} pcs
                       </div>
-                      <div className="text-[11px] text-muted-foreground tabular-nums">
+                      <div className="text-[10px] text-muted-foreground tabular-nums">
                         {cbm.toFixed(2)} CBM
                       </div>
                     </div>
                     <div className="min-w-0">
-                      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                      <div className="text-[9px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
                         Tracking
                       </div>
                       <div className="mt-0.5">
@@ -340,13 +340,13 @@ export function ShipmentCardsView<T extends ShipmentRowLike>({
                   </div>
 
                   {/* Footer: Total Value + Invoice Status + View Button */}
-                  <div className="mt-auto pt-2.5 border-t border-blue-100/70 dark:border-zinc-800 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-sm font-bold text-gray-900 dark:text-white tabular-nums">
+                  <div className="mt-auto pt-2 border-t border-blue-100/70 dark:border-zinc-800 flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-xs font-bold text-gray-900 dark:text-white tabular-nums truncate">
                         {Number(s.totalCost || 0).toLocaleString()}
                       </span>
                       <span
-                        className={`rounded border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${getStatusBadgeClass(
+                        className={`rounded border px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap leading-none ${getStatusBadgeClass(
                           invStatus
                         )}`}
                       >
@@ -358,9 +358,9 @@ export function ShipmentCardsView<T extends ShipmentRowLike>({
                       variant="outline"
                       size="sm"
                       onClick={() => onOpenShipment(s.id)}
-                      className="h-7 px-2.5 text-[11px] font-medium border-gray-200 dark:border-zinc-700 hover:bg-blue-50 dark:hover:bg-zinc-800 rounded-lg shrink-0 cursor-pointer"
+                      className="h-6 px-2 text-[10px] font-medium border-gray-200 dark:border-zinc-700 hover:bg-blue-50 dark:hover:bg-zinc-800 rounded-md shrink-0 cursor-pointer"
                     >
-                      <Eye className="w-3 h-3 mr-1" />
+                      <Eye className="w-2.5 h-2.5 mr-1" />
                       View
                     </Button>
                   </div>
