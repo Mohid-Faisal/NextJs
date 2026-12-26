@@ -2,9 +2,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
+  AppWindow,
   Check,
   Code2,
   Copy,
+  ExternalLink,
   KeyRound,
   Play,
   Plus,
@@ -27,7 +29,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { DashboardLoading, FormDialog, PageHeader } from "@/components/dashboard";
 import { useApiQuery } from "@/hooks";
 
-type PageTab = "keys" | "playground" | "docs";
+type PageTab = "keys" | "playground" | "embed" | "docs";
 type CodeLang = "curl" | "javascript" | "python" | "php";
 
 interface ApiKeyRow {
@@ -118,6 +120,12 @@ export default function ApiKeysSettingsPage() {
 
   // Docs state
   const [docLang, setDocLang] = useState<CodeLang>("curl");
+
+  // Embed iframe state
+  const [embedTheme, setEmbedTheme] = useState<"light" | "dark">("light");
+  const [embedHideHeader, setEmbedHideHeader] = useState(false);
+  const [embedHeight, setEmbedHeight] = useState<"650" | "750" | "900">("750");
+  const [embedDefaultTracking, setEmbedDefaultTracking] = useState("");
 
   useEffect(() => {
     if (typeof window !== "undefined" && window.location.origin) {
@@ -257,6 +265,22 @@ export default function ApiKeysSettingsPage() {
 
   const snippets = useMemo(() => buildSnippets(baseUrl, docLang), [baseUrl, docLang]);
 
+  const embedUrl = useMemo(() => {
+    const qs = new URLSearchParams();
+    if (data?.organization?.slug) qs.set("org", data.organization.slug);
+    if (embedTheme === "dark") qs.set("theme", "dark");
+    if (embedHideHeader) qs.set("hideHeader", "true");
+    if (embedDefaultTracking.trim()) qs.set("bookingId", embedDefaultTracking.trim());
+    const qStr = qs.toString();
+    return `${baseUrl}/embed/track${qStr ? `?${qStr}` : ""}`;
+  }, [baseUrl, data?.organization?.slug, embedTheme, embedHideHeader, embedDefaultTracking]);
+
+  const iframeCode = useMemo(
+    () =>
+      `<iframe\n  src="${embedUrl}"\n  width="100%"\n  height="${embedHeight}"\n  style="border: 0; border-radius: 12px; overflow: hidden;"\n  loading="lazy"\n  title="Shipment Tracking"\n></iframe>`,
+    [embedUrl, embedHeight]
+  );
+
   return (
     <div className="p-4 sm:p-6 space-y-4 bg-white dark:bg-zinc-900 min-h-[calc(100vh-64px)]">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -325,6 +349,7 @@ export default function ApiKeysSettingsPage() {
         {([
           { id: "keys", label: "API Keys", icon: KeyRound },
           { id: "playground", label: "Live Playground", icon: Play },
+          { id: "embed", label: "Embed Widget (iframe)", icon: AppWindow },
           { id: "docs", label: "Developer Docs", icon: Code2 },
         ] as const).map((t) => {
           const Icon = t.icon;
@@ -516,7 +541,116 @@ export default function ApiKeysSettingsPage() {
             </Card>
           )}
 
-          {/* TAB 3: DEVELOPER DOCS */}
+          {/* TAB 3: EMBED WIDGET (IFRAME) */}
+          {tab === "embed" && (
+            <div className="space-y-4">
+              <Card className="rounded-2xl border border-slate-200 dark:border-zinc-800 shadow-xs">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <AppWindow className="w-5 h-5 text-indigo-600" />
+                    Embeddable Tracking Widget (iframe)
+                  </CardTitle>
+                  <CardDescription>
+                    Paste this snippet onto any customer website, Shopify page, or WordPress site. It renders the exact same tracking UI scoped to{" "}
+                    <strong>{data?.organization?.name || "your organization"}</strong> — no API key required on the frontend.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+                    <div>
+                      <Label className="text-xs mb-1 block">Theme</Label>
+                      <Select value={embedTheme} onValueChange={(v) => setEmbedTheme(v as "light" | "dark")}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="light">Light</SelectItem>
+                          <SelectItem value="dark">Dark</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div>
+                      <Label className="text-xs mb-1 block">Height (px)</Label>
+                      <Select value={embedHeight} onValueChange={(v) => setEmbedHeight(v as "650" | "750" | "900")}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="650">650 px</SelectItem>
+                          <SelectItem value="750">750 px</SelectItem>
+                          <SelectItem value="900">900 px</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div>
+                      <Label className="text-xs mb-1 block">Pre-fill Tracking ID (optional)</Label>
+                      <Input
+                        placeholder="Leave blank for search box"
+                        value={embedDefaultTracking}
+                        onChange={(e) => setEmbedDefaultTracking(e.target.value)}
+                        className="font-mono text-xs"
+                      />
+                    </div>
+                    <label className="flex items-center gap-2 h-9 px-3 rounded-md border border-input bg-background text-xs font-medium cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={embedHideHeader}
+                        onChange={(e) => setEmbedHideHeader(e.target.checked)}
+                        className="rounded border-gray-300"
+                      />
+                      Hide brand logo header
+                    </label>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold">HTML Embed Snippet</span>
+                      <div className="flex items-center gap-1.5">
+                        <a
+                          href={embedUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 h-7 px-2.5 text-xs font-medium rounded-md border border-input hover:bg-muted transition-colors"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" /> Open Embed URL
+                        </a>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-xs gap-1"
+                          onClick={() => void copyText("embed-iframe", iframeCode)}
+                        >
+                          {copiedId === "embed-iframe" ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                          Copy Snippet
+                        </Button>
+                      </div>
+                    </div>
+                    <pre className="bg-zinc-950 text-zinc-100 rounded-lg p-3.5 text-xs font-mono overflow-x-auto">
+                      {iframeCode}
+                    </pre>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card className="rounded-2xl border border-slate-200 dark:border-zinc-800 shadow-xs overflow-hidden">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm">Live Preview</CardTitle>
+                </CardHeader>
+                <CardContent className="p-0 border-t border-border">
+                  <iframe
+                    key={embedUrl}
+                    src={embedUrl}
+                    width="100%"
+                    height={embedHeight}
+                    style={{ border: 0 }}
+                    title="Live Tracking Widget Preview"
+                  />
+                </CardContent>
+              </Card>
+            </div>
+          )}
+
+          {/* TAB 4: DEVELOPER DOCS */}
           {tab === "docs" && (
             <div className="space-y-4">
               <Card className="rounded-2xl border border-slate-200 dark:border-zinc-800 shadow-xs">
