@@ -41,7 +41,8 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
       pathname.startsWith("/dashboard/shipment-settings") || pathname === "/dashboard/settings" ||
       pathname.startsWith("/dashboard/settings/branding") || pathname.startsWith("/dashboard/settings/api-keys") ||
       pathname.startsWith("/dashboard/settings/manage-") ||
-      pathname.startsWith("/dashboard/settings/remote-area-lookup") || pathname.startsWith("/dashboard/settings/hscodes"),
+      pathname.startsWith("/dashboard/settings/remote-area-lookup") || pathname.startsWith("/dashboard/settings/hscodes") ||
+      pathname.startsWith("/dashboard/saas/carriers"),
   });
 
   const toggleGroup = (k: GroupKey) => setOpenGroups((prev) => ({ ...prev, [k]: !prev[k] }));
@@ -238,7 +239,7 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
 
           {isSuperAdmin && renderTopLink(
             "/dashboard/saas/organizations", "SaaS Admin", Crown,
-            pathname.startsWith("/dashboard/saas") && !pathname.startsWith("/dashboard/saas/pending-approvals"),
+            pathname.startsWith("/dashboard/saas") && !pathname.startsWith("/dashboard/saas/pending-approvals") && !pathname.startsWith("/dashboard/saas/carriers"),
             { count: expiredTrialsCount, color: "bg-rose-500", pulse: true, title: `${expiredTrialsCount} expired trial${expiredTrialsCount === 1 ? "" : "s"}` }
           )}
 
@@ -313,12 +314,13 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
             ]
           )}
 
-          {(hasPermission("view_config") || hasPermission("manage_statuses") || hasPermission("manage_billing") || hasPermission("view_map") || hasPermission("manage_hscodes")) && renderGroup(
+          {(isSuperAdmin || hasPermission("view_config") || hasPermission("manage_statuses") || hasPermission("manage_billing") || hasPermission("view_map") || hasPermission("manage_hscodes")) && renderGroup(
             "settings", "Configuration", Settings,
-            pathname.startsWith("/dashboard/shipment-settings") || pathname === "/dashboard/settings" || pathname.startsWith("/dashboard/settings/api-keys"),
+            pathname.startsWith("/dashboard/shipment-settings") || pathname === "/dashboard/settings" || pathname.startsWith("/dashboard/settings/api-keys") || pathname.startsWith("/dashboard/saas/carriers"),
             [
               { href: "/dashboard/settings", label: "Settings", icon: Settings },
               { href: "/dashboard/settings/branding", label: "Branding & Interface", icon: Palette, visible: hasPermission("view_config") },
+              ...(isSuperAdmin ? [{ href: "/dashboard/saas/carriers", label: "Carriers", icon: Truck }] : []),
               { href: "/dashboard/settings/api-keys", label: "API Keys & Docs", icon: KeyRound, visible: hasPermission("view_config") },
               { href: "/dashboard/settings/manage-zones", label: "Zones & Rate Lists", icon: Globe, visible: hasPermission("manage_statuses") || hasPermission("manage_billing") },
               { href: "/dashboard/settings/remote-area-lookup", label: "Remote Area", icon: Search, visible: hasPermission("view_map") && hasFeature("map") },
