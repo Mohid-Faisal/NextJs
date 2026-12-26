@@ -4,7 +4,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { Shipment } from "@prisma/client";
 import {
-  CheckCircle, Edit, Eye, FileText, PackageCheck, PlusCircle, Printer, Trash2, Truck, XCircle,
+  CheckCircle, Columns3, Edit, Eye, FileText, List, PackageCheck, PlusCircle, Printer, Trash2, Truck, XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ import {
 import {
   buildShipmentColumns, DomesticComingSoon, formatShipmentDateParts, ManageTrackingDialog,
 } from "@/components/dashboard/shipments/ShipmentColumns";
+import { ShipmentCardsView } from "@/components/dashboard/shipments/ShipmentCardsView";
 import {
   STANDARD_PERIOD_OPTIONS, useApiMutation, useApiQuery, usePeriodFilter, useTableState, type DashboardPeriod,
 } from "@/hooks";
@@ -90,6 +91,25 @@ function ShipmentsPageContent() {
   const [deleteTarget, setDeleteTarget] = useState<ShipmentWithInvoices | null>(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const [manageTrackingFor, setManageTrackingFor] = useState<ShipmentWithInvoices | null>(null);
+  const [viewMode, setViewMode] = useState<"cards" | "list">("cards");
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("shipments_view_mode");
+      if (saved === "cards" || saved === "list") setViewMode(saved);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const handleViewModeChange = (mode: "cards" | "list") => {
+    setViewMode(mode);
+    try {
+      window.localStorage.setItem("shipments_view_mode", mode);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const { data: orgRes } = useApiQuery<{ success?: boolean; organization?: { id: number } }>("/api/org/current");
   const { data: branchesRaw } = useApiQuery<Array<{ id: number; code?: string; name?: string }>>("/api/agencies");
@@ -230,9 +250,45 @@ function ShipmentsPageContent() {
         search={table.searchTerm}
         onSearchChange={table.setSearchTerm}
         searchPlaceholder="Search by invoice #, sender, receiver..."
-        columns={COLUMN_OPTIONS}
-        visibleColumns={table.visibleColumns}
-        onToggleColumn={table.toggleColumn}
+        columns={viewMode === "list" ? COLUMN_OPTIONS : undefined}
+        visibleColumns={viewMode === "list" ? table.visibleColumns : undefined}
+        onToggleColumn={viewMode === "list" ? table.toggleColumn : undefined}
+        extraRight={
+          <div
+            role="group"
+            aria-label="Shipments view mode"
+            className="inline-flex h-9 items-center rounded-xl border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-0.5 shadow-sm shrink-0"
+          >
+            <button
+              type="button"
+              onClick={() => handleViewModeChange("cards")}
+              title="Cards view"
+              aria-label="Cards view"
+              aria-pressed={viewMode === "cards"}
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-[10px] transition-colors cursor-pointer ${
+                viewMode === "cards"
+                  ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 shadow-sm"
+                  : "text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
+              }`}
+            >
+              <Columns3 className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleViewModeChange("list")}
+              title="List view"
+              aria-label="List view"
+              aria-pressed={viewMode === "list"}
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-[10px] transition-colors cursor-pointer ${
+                viewMode === "list"
+                  ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 shadow-sm"
+                  : "text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
+              }`}
+            >
+              <List className="h-4 w-4" />
+            </button>
+          </div>
+        }
         onRefresh={() => void refetch()}
         refreshing={loading || refreshing}
         onImport={() => setImportOpen(true)}
@@ -282,43 +338,79 @@ function ShipmentsPageContent() {
         }
       />
 
-      <DataTable
-        data={shipments}
-        columns={columns}
-        getRowId={(r) => r.id}
-        loading={loading && shipments.length === 0}
-        sortField={table.sortField}
-        sortOrder={table.sortOrder}
-        onSort={table.handleSort}
-        visibleColumns={table.visibleColumns}
-        selectable
-        selectedIds={table.selectedIds}
-        onToggleSelect={table.toggleSelect}
-        onToggleSelectAll={table.toggleSelectAll}
-        onClearSelection={table.clearSelection}
-        bulkSummary={
-          <span className="text-sm font-extrabold text-emerald-400 tabular-nums">
-            ${selectedTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
-          </span>
-        }
-        bulkActions={
-          <button type="button" onClick={() => setBulkDeleteOpen(true)} className="flex items-center gap-1.5 text-sm font-bold text-rose-400 hover:text-rose-300 cursor-pointer bg-transparent border-0">
-            <Trash2 className="w-4 h-4" /> Delete selected
-          </button>
-        }
-        rowActions={rowActions}
-        emptyTitle="No shipments found"
-        emptyDescription="Create a new shipment or adjust your period, branch, or status filters."
-        pagination={{
-          page: table.page,
-          totalPages: table.getTotalPages(total),
-          total,
-          pageSize: table.pageSize,
-          onPageChange: table.setPage,
-          onPageSizeChange: table.setPageSize,
-          entityName: "shipments",
-        }}
-      />
+      {viewMode === "cards" ? (
+        <ShipmentCardsView
+          data={shipments}
+          loading={loading && shipments.length === 0}
+          showDeliveryStatus={deliveryStatusFilter === "All"}
+          onOpenShipment={(id) => router.push(`/dashboard/shipments/${id}`)}
+          rowActions={rowActions}
+          selectable
+          selectedIds={table.selectedIds}
+          onToggleSelect={table.toggleSelect}
+          onToggleSelectAll={table.toggleSelectAll}
+          onClearSelection={table.clearSelection}
+          bulkSummary={
+            <span className="text-sm font-extrabold text-emerald-400 tabular-nums">
+              ${selectedTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+            </span>
+          }
+          bulkActions={
+            <button type="button" onClick={() => setBulkDeleteOpen(true)} className="flex items-center gap-1.5 text-sm font-bold text-rose-400 hover:text-rose-300 cursor-pointer bg-transparent border-0">
+              <Trash2 className="w-4 h-4" /> Delete selected
+            </button>
+          }
+          emptyTitle="No shipments found"
+          emptyDescription="Create a new shipment or adjust your period, branch, or status filters."
+          pagination={{
+            page: table.page,
+            totalPages: table.getTotalPages(total),
+            total,
+            pageSize: table.pageSize,
+            onPageChange: table.setPage,
+            onPageSizeChange: table.setPageSize,
+            entityName: "shipments",
+          }}
+        />
+      ) : (
+        <DataTable
+          data={shipments}
+          columns={columns}
+          getRowId={(r) => r.id}
+          loading={loading && shipments.length === 0}
+          sortField={table.sortField}
+          sortOrder={table.sortOrder}
+          onSort={table.handleSort}
+          visibleColumns={table.visibleColumns}
+          selectable
+          selectedIds={table.selectedIds}
+          onToggleSelect={table.toggleSelect}
+          onToggleSelectAll={table.toggleSelectAll}
+          onClearSelection={table.clearSelection}
+          bulkSummary={
+            <span className="text-sm font-extrabold text-emerald-400 tabular-nums">
+              ${selectedTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+            </span>
+          }
+          bulkActions={
+            <button type="button" onClick={() => setBulkDeleteOpen(true)} className="flex items-center gap-1.5 text-sm font-bold text-rose-400 hover:text-rose-300 cursor-pointer bg-transparent border-0">
+              <Trash2 className="w-4 h-4" /> Delete selected
+            </button>
+          }
+          rowActions={rowActions}
+          emptyTitle="No shipments found"
+          emptyDescription="Create a new shipment or adjust your period, branch, or status filters."
+          pagination={{
+            page: table.page,
+            totalPages: table.getTotalPages(total),
+            total,
+            pageSize: table.pageSize,
+            onPageChange: table.setPage,
+            onPageSizeChange: table.setPageSize,
+            entityName: "shipments",
+          }}
+        />
+      )}
 
       <ManageTrackingDialog shipment={manageTrackingFor} onClose={() => setManageTrackingFor(null)} />
 
