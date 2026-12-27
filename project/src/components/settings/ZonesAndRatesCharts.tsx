@@ -11,7 +11,7 @@ import {
   Tooltip,
   XAxis,
   YAxis,
-} from "@/components/charts";
+} from "recharts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatExactNumber } from "@/lib/rates/zonesAndRatesUtils";
 import type { ZoneServiceStat } from "./zonesAndRatesTypes";
@@ -40,13 +40,17 @@ export function ZoneCoverageChart({ services }: { services: ZoneServiceStat[] })
     .filter((s) => s.count > 0)
     .sort((a, b) => b.countries - a.countries)
     .slice(0, 8)
-    .map((s) => ({
+    .map((s, i) => ({
       name: s.displayName.length > 16 ? `${s.displayName.slice(0, 15)}…` : s.displayName,
       fullName: s.displayName,
       countries: s.countries,
       zones: s.zones,
       mappings: s.count,
+      fill: COLORS[i % COLORS.length],
     }));
+
+  const maxLabelLen = chartData.reduce((max, item) => Math.max(max, item.name.length), 0);
+  const yAxisWidth = Math.min(96, Math.max(46, Math.round(maxLabelLen * 6.2 + 8)));
 
   return (
     <Card className="py-0 gap-0 rounded-xl border border-slate-200/80 dark:border-zinc-800 shadow-xs">
@@ -58,23 +62,36 @@ export function ZoneCoverageChart({ services }: { services: ZoneServiceStat[] })
           Countries mapped per configured shipping service
         </p>
       </CardHeader>
-      <CardContent className="px-2 pb-3 pt-1">
+      <CardContent className="pl-2 pr-3 pb-3 pt-1">
         {chartData.length === 0 ? (
           <EmptyChart message="Upload a zone Excel sheet to visualize coverage." />
         ) : (
           <div className="h-[220px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} layout="vertical" margin={{ top: 4, right: 16, left: 4, bottom: 4 }}>
+              <BarChart data={chartData} layout="vertical" margin={{ top: 4, right: 12, left: 0, bottom: 4 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="currentColor" className="opacity-10" horizontal={false} />
-                <XAxis type="number" tick={{ fontSize: 10 }} axisLine={false} tickLine={false} />
-                <YAxis type="category" dataKey="name" width={100} tick={{ fontSize: 10 }} axisLine={false} tickLine={false} />
+                <XAxis
+                  type="number"
+                  tick={{ fontSize: 10, fill: "#64748b" }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  type="category"
+                  dataKey="name"
+                  width={yAxisWidth}
+                  tick={{ fontSize: 10, fill: "#475569" }}
+                  tickMargin={6}
+                  axisLine={false}
+                  tickLine={false}
+                />
                 <Tooltip
-                  formatter={(value: number | string) => [formatExactNumber(value), "Countries"]}
+                  formatter={(value: unknown) => [formatExactNumber(Number(value ?? 0)), "Countries"]}
                   contentStyle={{ fontSize: "11px", borderRadius: "10px", border: "1px solid #e2e8f0" }}
                 />
                 <Bar dataKey="countries" radius={[0, 6, 6, 0]} maxBarSize={20}>
-                  {chartData.map((_, i) => (
-                    <Cell key={i} fill={COLORS[i % COLORS.length]} />
+                  {chartData.map((entry, i) => (
+                    <Cell key={entry.fullName || i} fill={entry.fill} />
                   ))}
                 </Bar>
               </BarChart>
@@ -116,10 +133,10 @@ export function VendorRateDepthChart({
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData} margin={{ top: 8, right: 12, left: 0, bottom: 4 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="currentColor" className="opacity-10" vertical={false} />
-                <XAxis dataKey="name" tick={{ fontSize: 10 }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 10 }} axisLine={false} tickLine={false} width={44} />
+                <XAxis dataKey="name" tick={{ fontSize: 10, fill: "#64748b" }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 10, fill: "#64748b" }} axisLine={false} tickLine={false} width={44} />
                 <Tooltip
-                  formatter={(value: number | string) => [formatExactNumber(value), "Rate Rows"]}
+                  formatter={(value: unknown) => [formatExactNumber(Number(value ?? 0)), "Rate Rows"]}
                   contentStyle={{ fontSize: "11px", borderRadius: "10px", border: "1px solid #e2e8f0" }}
                 />
                 <Bar dataKey="entries" fill="#6366F1" radius={[6, 6, 0, 0]} maxBarSize={32} />
@@ -139,9 +156,11 @@ export function DocTypeDonutChart({
 }) {
   const total = items.reduce((sum, item) => sum + item.count, 0);
   // Plain objects with string index signature for Recharts v3 compatibility
-  const chartData: Array<Record<string, string | number>> = items.slice(0, 6).map((item) => ({
+  const chartData: Array<Record<string, string | number>> = items.slice(0, 6).map((item, i) => ({
+    key: item.key,
     label: item.label,
     count: item.count,
+    fill: COLORS[i % COLORS.length],
   }));
 
   return (
@@ -170,12 +189,12 @@ export function DocTypeDonutChart({
                     outerRadius={68}
                     paddingAngle={2}
                   >
-                    {chartData.map((_, i) => (
-                      <Cell key={i} fill={COLORS[i % COLORS.length]} />
+                    {chartData.map((entry, i) => (
+                      <Cell key={String(entry.key ?? i)} fill={String(entry.fill)} />
                     ))}
                   </Pie>
                   <Tooltip
-                    formatter={(value: number | string) => [formatExactNumber(value), "Rows"]}
+                    formatter={(value: unknown) => [formatExactNumber(Number(value ?? 0)), "Rows"]}
                     contentStyle={{ fontSize: "11px", borderRadius: "10px", border: "1px solid #e2e8f0" }}
                   />
                 </PieChart>
