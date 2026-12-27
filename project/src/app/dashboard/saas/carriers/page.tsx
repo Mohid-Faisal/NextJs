@@ -285,10 +285,10 @@ function CarrierCard({
         {/* Header */}
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-lg border border-slate-200/80 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800/60 flex items-center justify-center shrink-0 overflow-hidden p-1">
+            <div className="h-10 w-24 rounded-lg border border-slate-200/80 bg-white flex items-center justify-center shrink-0 overflow-hidden px-2 py-1.5 shadow-2xs">
               {logo ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={logo} alt={carrier.name} className="w-full h-full object-contain" />
+                <img src={logo} alt={carrier.name} className="max-h-full max-w-full object-contain" />
               ) : (
                 <Truck className="w-4 h-4 text-[#0057FF]" />
               )}
@@ -978,7 +978,7 @@ function CarriersPageContent() {
                   {configuredCount} of {carriers.length} keyed
                 </span>
               </div>
-              <div className="overflow-x-auto max-h-[300px]">
+              <div className="overflow-x-auto max-h-[380px]">
                 <table className="w-full text-left text-xs">
                   <thead className="sticky top-0 bg-slate-50 dark:bg-zinc-900 border-b text-[10px] font-bold uppercase tracking-wider text-slate-500">
                     <tr>
@@ -995,14 +995,16 @@ function CarriersPageContent() {
                       return (
                         <tr key={c.id} className="hover:bg-slate-50/60 dark:hover:bg-zinc-900/40">
                           <td className="px-3.5 py-2 font-semibold text-slate-900 dark:text-white">
-                            <span className="inline-flex items-center gap-2">
-                              {logo ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img src={logo} alt={c.name} className="h-4 w-8 object-contain" />
-                              ) : (
-                                <Truck className="w-3.5 h-3.5 text-[#0057FF]" />
-                              )}
-                              {c.name}
+                            <span className="inline-flex items-center gap-3">
+                              <span className="h-8 w-20 rounded-lg border border-slate-200/80 bg-white flex items-center justify-center shrink-0 px-2 py-1 shadow-2xs overflow-hidden">
+                                {logo ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img src={logo} alt={c.name} className="max-h-full max-w-full object-contain" />
+                                ) : (
+                                  <Truck className="w-4 h-4 text-[#0057FF]" />
+                                )}
+                              </span>
+                              <span>{c.name}</span>
                             </span>
                           </td>
                           <td className="px-3 py-2 text-muted-foreground">{c.isCustom ? "Custom" : "Built-in"}</td>
