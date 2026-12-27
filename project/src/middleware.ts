@@ -64,6 +64,7 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith("/tracking") ||
     pathname.startsWith("/embed") ||
     pathname.startsWith("/marketplace") ||
+    pathname.startsWith("/tools") ||
     pathname === "/privacy" ||
     pathname === "/terms" ||
     pathname === "/refund-policy" ||
@@ -79,7 +80,6 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith("/about") ||
     pathname.startsWith("/contact") ||
     pathname.startsWith("/services") ||
-    pathname.startsWith("/tools") ||
     pathname.startsWith("/rate-calculator");
 
   if (isAuthPage || isApiRoute || isStaticFile) {
