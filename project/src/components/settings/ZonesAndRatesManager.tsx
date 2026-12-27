@@ -132,6 +132,7 @@ function SortIcon({
 
 type DeleteTarget =
   | { kind: "zoneEntry"; row: ZoneRow }
+  | { kind: "zoneBucket"; service: string; displayName: string; zone: string; count: number }
   | { kind: "zoneService"; service: string; displayName: string }
   | { kind: "rateEntry"; row: RateRow }
   | { kind: "rateList"; vendor: string; service: string }
@@ -894,6 +895,11 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
       let res: Response;
       if (deleteTarget.kind === "zoneEntry") {
         res = await fetch(`/api/zones/entries/${deleteTarget.row.id}`, { method: "DELETE" });
+      } else if (deleteTarget.kind === "zoneBucket") {
+        res = await fetch(
+          `/api/zones?service=${encodeURIComponent(deleteTarget.service)}&zone=${encodeURIComponent(deleteTarget.zone)}`,
+          { method: "DELETE" }
+        );
       } else if (deleteTarget.kind === "zoneService") {
         res = await fetch(`/api/zones?service=${encodeURIComponent(deleteTarget.service)}`, {
           method: "DELETE",
@@ -914,7 +920,11 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
       }
       toast.success(json.message || "Deleted successfully");
       const kind = deleteTarget.kind;
+      const deletedBucket = deleteTarget.kind === "zoneBucket" ? deleteTarget.zone : null;
       setDeleteTarget(null);
+      if (deletedBucket && zoneFilterBucket === deletedBucket) {
+        setZoneFilterBucket("all");
+      }
       if (kind === "zoneService") {
         setZoneRows([]);
         setZoneTotal(0);
@@ -1532,7 +1542,7 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
                                     void handleDropCountryOnZone(draggedZoneEntry, col.zone);
                                   }
                                 }}
-                                className={`px-2.5 py-2 font-bold text-slate-700 dark:text-slate-200 border-b border-r last:border-r-0 border-border align-top min-w-[176px] whitespace-nowrap transition-colors ${
+                                className={`px-2.5 py-2 font-bold text-slate-700 dark:text-slate-200 border-b border-r last:border-r-0 border-border align-top min-w-[196px] whitespace-nowrap transition-colors ${
                                   isDropTarget ? "bg-blue-100 dark:bg-blue-950/60" : ""
                                 }`}
                               >
@@ -1571,6 +1581,22 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
                                       title={`Add country to ${col.zone}`}
                                     >
                                       <PlusCircle className="w-3 h-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setDeleteTarget({
+                                          kind: "zoneBucket",
+                                          service: zoneService,
+                                          displayName: zoneServiceDisplay || zoneService,
+                                          zone: col.zone,
+                                          count: col.rows.length,
+                                        })
+                                      }
+                                      className="inline-flex items-center justify-center w-5 h-5 rounded hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-500 hover:text-rose-600 cursor-pointer"
+                                      title={`Delete ${col.zone} (${col.rows.length} ${col.rows.length === 1 ? "country" : "countries"})`}
+                                    >
+                                      <Trash2 className="w-3 h-3" />
                                     </button>
                                   </div>
                                 </div>
@@ -2529,17 +2555,33 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
               </div>
             )}
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setZoneDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              disabled={zoneSaving || Boolean(zoneDuplicateConflict)}
-              onClick={() => void handleSaveZone()}
-              className="bg-[#0057FF] hover:bg-[#0046CC] text-white"
-            >
-              {zoneSaving ? "Saving…" : editingZone ? "Save Changes" : "Add Zone"}
-            </Button>
+          <DialogFooter className={editingZone ? "sm:justify-between" : undefined}>
+            {editingZone && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  const rowToDelete = editingZone;
+                  setZoneDialogOpen(false);
+                  setDeleteTarget({ kind: "zoneEntry", row: rowToDelete });
+                }}
+                className="text-rose-600 border-rose-200 hover:bg-rose-50 hover:text-rose-700 dark:border-rose-900 dark:hover:bg-rose-950/40 gap-1"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Delete
+              </Button>
+            )}
+            <div className="flex items-center justify-end gap-2">
+              <Button variant="outline" onClick={() => setZoneDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                disabled={zoneSaving || Boolean(zoneDuplicateConflict)}
+                onClick={() => void handleSaveZone()}
+                className="bg-[#0057FF] hover:bg-[#0046CC] text-white"
+              >
+                {zoneSaving ? "Saving…" : editingZone ? "Save Changes" : "Add Zone"}
+              </Button>
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -2761,6 +2803,8 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
             <DialogDescription>
               {deleteTarget?.kind === "zoneEntry" &&
                 `Delete zone mapping for "${deleteTarget.row.country}" (${deleteTarget.row.code} → ${deleteTarget.row.zone})?`}
+              {deleteTarget?.kind === "zoneBucket" &&
+                `Delete ALL ${deleteTarget.count} ${deleteTarget.count === 1 ? "country" : "countries"} in "${deleteTarget.zone}" for "${deleteTarget.displayName}"? Other zones will not be affected. This action cannot be undone.`}
               {deleteTarget?.kind === "zoneService" &&
                 `Delete ALL zone mappings for service "${deleteTarget.displayName}"? This action cannot be undone.`}
               {deleteTarget?.kind === "rateEntry" &&

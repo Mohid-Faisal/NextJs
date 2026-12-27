@@ -193,6 +193,19 @@ export const DELETE = createHandler({ errorMessage: "Error deleting zone data" }
   if (!service) return ok({ success: false, message: "Service not specified" }, 400);
 
   const svc = service.toLowerCase();
+  const zone = (searchParams.get("zone") || "").trim();
+
+  if (zone) {
+    const deleted = await prisma.zone.deleteMany({
+      where: orgWhere(session, { service: svc, zone }),
+    });
+    return ok({
+      success: true,
+      message: `Deleted ${deleted.count} ${deleted.count === 1 ? "country" : "countries"} from "${zone}" (${service}).`,
+      deletedCount: deleted.count,
+    });
+  }
+
   const [deleted] = await Promise.all([
     prisma.zone.deleteMany({ where: orgWhere(session, { service: svc }) }),
     prisma.zoneUpload.deleteMany({ where: orgWhere(session, { service: svc }) }).catch(() => {}),
