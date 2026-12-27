@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -47,7 +48,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { TablePagination, type TablePageSize } from "@/components/TablePagination";
-import { CountryFlagImg, CountryFlagSelect, findCountryByName } from "@/components/ui/location-pickers";
+import { CountryFlagImg } from "@/components/ui/country-flag-img";
+import { findCountryByName } from "@/components/ui/location-pickers";
 import { useDebouncedValue } from "@/lib/DebounceSearch";
 import {
   classifyEntryType,
@@ -55,17 +57,38 @@ import {
   escapeCsvCell,
 } from "@/lib/remoteAreas/remoteAreaUtils";
 import {
-  CarrierDistributionChart,
-  EntryTypeDonut,
-  TopCountriesChart,
-} from "./RemoteAreaCharts";
-import {
   type RemoteAreaCheckResult,
   type RemoteAreaEntry,
   type RemoteAreaStatsPayload,
   formatNumber,
   formatUploadedAt,
 } from "./remoteAreaTypes";
+
+const ChartSkeleton = ({ heightClass = "h-[210px]" }: { heightClass?: string }) => (
+  <div className={`w-full ${heightClass} rounded-lg bg-slate-100/80 dark:bg-zinc-800/50 animate-pulse`} />
+);
+
+const CarrierDistributionChart = dynamic(
+  () => import("./RemoteAreaCharts").then((m) => m.CarrierDistributionChart),
+  { ssr: false, loading: () => <ChartSkeleton heightClass="h-[250px]" /> }
+);
+const TopCountriesChart = dynamic(
+  () => import("./RemoteAreaCharts").then((m) => m.TopCountriesChart),
+  { ssr: false, loading: () => <ChartSkeleton heightClass="h-[250px]" /> }
+);
+const EntryTypeDonut = dynamic(
+  () => import("./RemoteAreaCharts").then((m) => m.EntryTypeDonut),
+  { ssr: false, loading: () => <ChartSkeleton heightClass="h-[200px]" /> }
+);
+const CountryFlagSelect = dynamic(
+  () => import("@/components/ui/location-pickers").then((m) => m.CountryFlagSelect),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-9 w-full rounded-md border border-input bg-background animate-pulse" />
+    ),
+  }
+);
 
 type SortField = "company" | "country" | "iataCode" | "low" | "high" | "city" | "uploadedAt";
 
@@ -136,24 +159,42 @@ export default function RemoteAreaConfigView() {
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<RemoteAreaCheckResult | null>(null);
 
+  const statsAbortRef = useRef<AbortController | null>(null);
+  const rowsAbortRef = useRef<AbortController | null>(null);
+  const statsGenRef = useRef(0);
+  const rowsGenRef = useRef(0);
+
   const fetchStats = useCallback(async () => {
+    statsAbortRef.current?.abort();
+    const controller = new AbortController();
+    statsAbortRef.current = controller;
+    const gen = ++statsGenRef.current;
     setStatsLoading(true);
     try {
-      const res = await fetch("/api/remote-areas/stats", { cache: "no-store" });
+      const res = await fetch("/api/remote-areas/stats", {
+        cache: "no-store",
+        signal: controller.signal,
+      });
       const json = await res.json();
+      if (gen !== statsGenRef.current) return;
       if (json.success) {
         setStatsPayload(json as RemoteAreaStatsPayload);
       } else {
         setStatsPayload(null);
       }
-    } catch {
-      setStatsPayload(null);
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") return;
+      if (gen === statsGenRef.current) setStatsPayload(null);
     } finally {
-      setStatsLoading(false);
+      if (gen === statsGenRef.current) setStatsLoading(false);
     }
   }, []);
 
   const fetchRows = useCallback(async () => {
+    rowsAbortRef.current?.abort();
+    const controller = new AbortController();
+    rowsAbortRef.current = controller;
+    const gen = ++rowsGenRef.current;
     setRowsLoading(true);
     try {
       const numericLimit = pageSize === "all" ? 200 : pageSize;
@@ -169,8 +210,12 @@ export default function RemoteAreaConfigView() {
       if (entryTypeFilter !== "all") params.set("entryType", entryTypeFilter);
       if (debouncedSearch.trim()) params.set("search", debouncedSearch.trim());
 
-      const res = await fetch(`/api/remote-areas?${params}`, { cache: "no-store" });
+      const res = await fetch(`/api/remote-areas?${params}`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
       const json = await res.json();
+      if (gen !== rowsGenRef.current) return;
       if (json.success) {
         setRows(json.data || []);
         setTotalRows(Number(json.total || 0));
@@ -180,14 +225,24 @@ export default function RemoteAreaConfigView() {
         setTotalRows(0);
         setTotalPages(1);
       }
-    } catch {
-      setRows([]);
-      setTotalRows(0);
-      setTotalPages(1);
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") return;
+      if (gen === rowsGenRef.current) {
+        setRows([]);
+        setTotalRows(0);
+        setTotalPages(1);
+      }
     } finally {
-      setRowsLoading(false);
+      if (gen === rowsGenRef.current) setRowsLoading(false);
     }
   }, [page, pageSize, carrierFilter, countryFilter, entryTypeFilter, debouncedSearch, sortField, sortOrder]);
+
+  useEffect(() => {
+    return () => {
+      statsAbortRef.current?.abort();
+      rowsAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     fetchStats();

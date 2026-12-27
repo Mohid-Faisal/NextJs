@@ -1,7 +1,7 @@
 // components/LayoutContent.tsx
 "use client";
 
-import { useState, useEffect, Suspense } from "react";
+import { useState, useEffect, useCallback, useMemo, Suspense } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Sidebar from "../components/Sidebar";
 import Navbar from "../components/Navbar";
@@ -9,7 +9,6 @@ import { usePermissions, getRequiredPermission } from "@/components/PermissionCo
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Lock, Sparkles, ArrowUpRight } from "lucide-react";
-import { motion } from "framer-motion";
 
 import DemoBanner from "@/components/DemoBanner";
 
@@ -31,26 +30,32 @@ const LayoutContent = ({ children }: { children: React.ReactNode }) => {
   const router = useRouter();
   const { hasPermission, hasFeature, loading, isTrialExpired } = usePermissions();
 
-  const requiredPermission = getRequiredPermission(pathname);
-  const isAuthorized = requiredPermission ? hasPermission(requiredPermission) : true;
+  const handleToggleSidebar = useCallback(() => {
+    setSidebarOpen((prev) => !prev);
+  }, []);
+
+  const isAuthorized = useMemo(() => {
+    const requiredPermission = getRequiredPermission(pathname);
+    return requiredPermission ? hasPermission(requiredPermission) : true;
+  }, [pathname, hasPermission]);
 
   // Plan feature check
-  let isFeatureAllowed = true;
-  if (
-    pathname.startsWith("/dashboard/accounts") &&
-    !pathname.startsWith("/dashboard/accounts/payments") &&
-    !pathname.startsWith("/dashboard/accounts/transactions/customer") &&
-    !pathname.startsWith("/dashboard/accounts/transactions/vendor")
-  ) {
-    isFeatureAllowed = hasFeature("accounts");
-  } else {
+  const isFeatureAllowed = useMemo(() => {
+    if (
+      pathname.startsWith("/dashboard/accounts") &&
+      !pathname.startsWith("/dashboard/accounts/payments") &&
+      !pathname.startsWith("/dashboard/accounts/transactions/customer") &&
+      !pathname.startsWith("/dashboard/accounts/transactions/vendor")
+    ) {
+      return hasFeature("accounts");
+    }
     for (const [route, featureKey] of Object.entries(routeFeatures)) {
       if (pathname === route || pathname.startsWith(route + "/")) {
-        isFeatureAllowed = hasFeature(featureKey);
-        break;
+        return hasFeature(featureKey);
       }
     }
-  }
+    return true;
+  }, [pathname, hasFeature]);
 
   // Prevent document scroll so only main content area scrolls (fixes double vertical scroll)
   useEffect(() => {
@@ -70,7 +75,7 @@ const LayoutContent = ({ children }: { children: React.ReactNode }) => {
     <>
       {/* Navbar */}
       <div className="fixed top-0 left-0 right-0 z-50 no-print">
-        <Navbar onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} isSidebarOpen={sidebarOpen} />
+        <Navbar onToggleSidebar={handleToggleSidebar} isSidebarOpen={sidebarOpen} />
       </div>
 
       {/* Sidebar + Main */}
@@ -147,10 +152,8 @@ const LayoutContent = ({ children }: { children: React.ReactNode }) => {
       {/* Global Trial Expired Modal overlay */}
       {isTrialExpired && !pathname.startsWith("/dashboard/settings/billing") && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md">
-          <motion.div 
-            initial={{ scale: 0.95, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl rounded-3xl overflow-hidden p-8 text-center flex flex-col items-center"
+          <div
+            className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl rounded-3xl overflow-hidden p-8 text-center flex flex-col items-center animate-in fade-in zoom-in-95 duration-200"
           >
             <div className="w-16 h-16 rounded-2xl bg-indigo-50 dark:bg-indigo-950/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mb-6">
               <Sparkles className="w-8 h-8" />
@@ -167,7 +170,7 @@ const LayoutContent = ({ children }: { children: React.ReactNode }) => {
             >
               Choose Plan &amp; Upgrade
             </Button>
-          </motion.div>
+          </div>
         </div>
       )}
     </>

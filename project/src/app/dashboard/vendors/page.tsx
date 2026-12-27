@@ -1,15 +1,17 @@
 "use client";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Briefcase, DollarSign, Eye, Pencil, PlusCircle, Trash2, Wallet } from "lucide-react";
 import type { Vendors } from "@prisma/client";
 import type { DataTableColumn } from "@/components/dashboard";
 import type { ColumnOption } from "@/components/TableViewOptions";
 import { BalancePill, PartyDirectoryView } from "@/components/dashboard/crm/PartyDirectoryView";
-import ViewVendorDialog from "@/components/ViewVendorDialog";
 import { Button } from "@/components/ui/button";
 import { resolveCountryName } from "@/lib/core/format";
+
+const ViewVendorDialog = dynamic(() => import("@/components/ViewVendorDialog"), { ssr: false });
 
 const COLUMN_OPTIONS: ColumnOption[] = [
   { id: "id", label: "ID" }, { id: "CompanyName", label: "Company Name" }, { id: "PersonName", label: "Contact Person" },
@@ -64,9 +66,11 @@ export default function VendorsPage() {
         { label: "Set Starting Balance", icon: <Wallet className="h-4 w-4" />, onClick: helpers.openStartingBalance },
         { label: "Delete", icon: <Trash2 className="h-4 w-4" />, variant: "destructive", onClick: helpers.openDelete },
       ]}
-      renderExtraDialogs={({ viewing, closeView }) => (
-        <ViewVendorDialog vendor={viewing ? { ...viewing, createdAt: String(viewing.createdAt) } : null} open={Boolean(viewing)} onOpenChange={(o) => !o && closeView()} />
-      )}
+      renderExtraDialogs={({ viewing, closeView }) =>
+        viewing ? (
+          <ViewVendorDialog vendor={{ ...viewing, createdAt: String(viewing.createdAt) }} open={Boolean(viewing)} onOpenChange={(o) => !o && closeView()} />
+        ) : null
+      }
     />
   );
 }

@@ -32,7 +32,7 @@ import {
   TableViewOptions,
   type ColumnOption,
 } from "@/components/TableViewOptions";
-import { exportTable, type ExportTableOptions } from "@/lib/exportReports";
+import type { ExportTableOptions } from "@/lib/exportReports";
 import { cn } from "@/lib/core/format";
 import {
   STANDARD_PERIOD_OPTIONS,
@@ -72,7 +72,10 @@ export function ExportMenu({
       if (onExport) {
         await onExport(format);
       } else if (getExportOptions) {
-        const opts = await getExportOptions();
+        const [opts, { exportTable }] = await Promise.all([
+          getExportOptions(),
+          import("@/lib/exportReports"),
+        ]);
         await exportTable({ ...opts, format } as ExportTableOptions);
       }
     } finally {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { clearOrgCurrentCache, fetchOrgCurrentCached } from "@/lib/clientSession";
 import {
   FALLBACK_RATES,
@@ -48,11 +48,20 @@ export function RegionalProvider({ children }: { children: React.ReactNode }) {
   const [ratesUpdatedAt, setRatesUpdatedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const refreshRates = useCallback(async () => {
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const refreshRates = useCallback(async (signal?: AbortSignal) => {
     try {
-      const res = await fetch("/api/currency/rates?base=USD");
-      if (res.ok) {
+      const res = await fetch("/api/currency/rates?base=USD", signal ? { signal } : undefined);
+      if (res.ok && mountedRef.current) {
         const data = await res.json();
+        if (!mountedRef.current) return;
         if (data?.usdRates) {
           setUsdRates(data.usdRates);
         }
@@ -61,7 +70,7 @@ export function RegionalProvider({ children }: { children: React.ReactNode }) {
         }
       }
     } catch {
-      // Keep fallback/previous rates
+      // Keep fallback/previous rates (or aborted on unmount)
     }
   }, []);
 
@@ -70,6 +79,7 @@ export function RegionalProvider({ children }: { children: React.ReactNode }) {
     try {
       if (force) clearOrgCurrentCache();
       const data = await fetchOrgCurrentCached({ force });
+      if (!mountedRef.current) return;
       const org = data?.organization;
       const reg = data?.regional;
       if (org?.currency) setCurrency(org.currency);
@@ -81,14 +91,16 @@ export function RegionalProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore transient errors
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   }, []);
 
   const refreshRegional = useCallback(() => loadRegional(true), [loadRegional]);
 
   useEffect(() => {
-    void Promise.all([loadRegional(false), refreshRates()]);
+    const controller = new AbortController();
+    void Promise.all([loadRegional(false), refreshRates(controller.signal)]);
+    return () => controller.abort();
   }, [loadRegional, refreshRates]);
 
   const convert = useCallback(
@@ -115,23 +127,39 @@ export function RegionalProvider({ children }: { children: React.ReactNode }) {
     [timeZone]
   );
 
+  const value = useMemo<RegionalContextValue>(
+    () => ({
+      currency,
+      countryCode,
+      timeZone,
+      autoExchangeRates,
+      usdRates,
+      ratesUpdatedAt,
+      loading,
+      refreshRegional,
+      refreshRates: () => refreshRates(),
+      convert,
+      formatMoney,
+      formatDateTime,
+    }),
+    [
+      currency,
+      countryCode,
+      timeZone,
+      autoExchangeRates,
+      usdRates,
+      ratesUpdatedAt,
+      loading,
+      refreshRegional,
+      refreshRates,
+      convert,
+      formatMoney,
+      formatDateTime,
+    ]
+  );
+
   return (
-    <RegionalContext.Provider
-      value={{
-        currency,
-        countryCode,
-        timeZone,
-        autoExchangeRates,
-        usdRates,
-        ratesUpdatedAt,
-        loading,
-        refreshRegional,
-        refreshRates,
-        convert,
-        formatMoney,
-        formatDateTime,
-      }}
-    >
+    <RegionalContext.Provider value={value}>
       {children}
     </RegionalContext.Provider>
   );

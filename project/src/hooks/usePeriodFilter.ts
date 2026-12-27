@@ -163,21 +163,38 @@ export function usePeriodFilter(
     [resolved.startDate, resolved.endDate]
   );
 
-  return {
-    period,
-    setPeriod,
-    customStartDate,
-    setCustomStartDate,
-    customEndDate,
-    setCustomEndDate,
-    startDate: resolved.startDate,
-    endDate: resolved.endDate,
-    dateRange: resolved.dateRange,
-    isReady: resolved.isReady,
-    queryParams,
-    reset,
-    getSubPeriods,
-  };
+  return useMemo(
+    () => ({
+      period,
+      setPeriod,
+      customStartDate,
+      setCustomStartDate,
+      customEndDate,
+      setCustomEndDate,
+      startDate: resolved.startDate,
+      endDate: resolved.endDate,
+      dateRange: resolved.dateRange,
+      isReady: resolved.isReady,
+      queryParams,
+      reset,
+      getSubPeriods,
+    }),
+    [
+      period,
+      setPeriod,
+      customStartDate,
+      setCustomStartDate,
+      customEndDate,
+      setCustomEndDate,
+      resolved.startDate,
+      resolved.endDate,
+      resolved.dateRange,
+      resolved.isReady,
+      queryParams,
+      reset,
+      getSubPeriods,
+    ]
+  );
 }
 
 export { resolvePeriodDateRange, generateSubPeriods, type PeriodPreset };

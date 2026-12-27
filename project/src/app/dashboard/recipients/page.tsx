@@ -1,16 +1,18 @@
 "use client";
 
 import { useCallback, useRef } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, Pencil, PlusCircle, Send, Trash2, User } from "lucide-react";
 import type { Recipients } from "@prisma/client";
 import type { ColumnOption } from "@/components/TableViewOptions";
 import { CountPill, PartyDirectoryView } from "@/components/dashboard/crm/PartyDirectoryView";
-import ViewRecipientDialog from "@/components/ViewRecipientDialog";
 import { Button } from "@/components/ui/button";
 import { resolveCountryName } from "@/lib/core/format";
 import type { QueryParams } from "@/hooks";
+
+const ViewRecipientDialog = dynamic(() => import("@/components/ViewRecipientDialog"), { ssr: false });
 
 type RecipientTab = "all" | "remote";
 type RecipientRow = Recipients & { sentCount?: number; remoteAreaCompanies?: string | null };
@@ -90,9 +92,11 @@ export default function RecipientsPage() {
         { label: "View", icon: <Eye className="h-4 w-4" />, onClick: helpers.openView },
         { label: "Delete", icon: <Trash2 className="h-4 w-4" />, variant: "destructive", onClick: helpers.openDelete },
       ]}
-      renderExtraDialogs={({ viewing, closeView }) => (
-        <ViewRecipientDialog recipient={viewing ? { ...viewing, createdAt: String(viewing.createdAt) } : null} open={Boolean(viewing)} onOpenChange={(o) => !o && closeView()} />
-      )}
+      renderExtraDialogs={({ viewing, closeView }) =>
+        viewing ? (
+          <ViewRecipientDialog recipient={{ ...viewing, createdAt: String(viewing.createdAt) }} open={Boolean(viewing)} onOpenChange={(o) => !o && closeView()} />
+        ) : null
+      }
     />
   );
 }

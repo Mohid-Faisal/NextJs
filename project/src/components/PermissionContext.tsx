@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { fetchOrgCurrentCached, getClientSession } from "@/lib/clientSession";
 import { resolveRoleName, type RoleName } from "@/lib/auth/roles";
 import {
@@ -132,6 +132,7 @@ export const PermissionProvider = ({ children }: { children: React.ReactNode }) 
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
 
     // Hydrate from sessionStorage immediately so navigation/reloads don't stall on
     // "Checking permissions...", then always revalidate in background.
@@ -152,7 +153,8 @@ export const PermissionProvider = ({ children }: { children: React.ReactNode }) 
         // Fire session check, role permissions mapping, and shared org/current fetch in parallel.
         const [user, permRes, orgData] = await Promise.all([
           getClientSession(),
-          fetch("/api/settings/custom?key=settings_role_permissions").catch((permErr) => {
+          fetch("/api/settings/custom?key=settings_role_permissions", { signal: controller.signal }).catch((permErr) => {
+            if (permErr instanceof Error && permErr.name === "AbortError") return null;
             console.error("Error fetching permissions mapping:", permErr);
             return null;
           }),
@@ -295,41 +297,64 @@ export const PermissionProvider = ({ children }: { children: React.ReactNode }) 
     };
 
     void fetchPermissionsAndPlan();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, []);
 
-  const hasPermission = (code: string): boolean => {
-    if (loading) return false;
-    if (platformRole === "SUPER_ADMIN") return true;
-    if (orgRole === "OWNER") return true;
-    return permissions.includes(code);
-  };
+  const hasPermission = useCallback(
+    (code: string): boolean => {
+      if (loading) return false;
+      if (platformRole === "SUPER_ADMIN") return true;
+      if (orgRole === "OWNER") return true;
+      return permissions.includes(code);
+    },
+    [loading, platformRole, orgRole, permissions]
+  );
 
-  const hasFeature = (key: string): boolean => {
-    if (loading) return false;
-    if (platformRole === "SUPER_ADMIN") return true;
-    if (key === "accounts") {
-      if (!planFeatures) return false;
-      return !!planFeatures.accounts;
-    }
-    return true;
-  };
+  const hasFeature = useCallback(
+    (key: string): boolean => {
+      if (loading) return false;
+      if (platformRole === "SUPER_ADMIN") return true;
+      if (key === "accounts") {
+        if (!planFeatures) return false;
+        return !!planFeatures.accounts;
+      }
+      return true;
+    },
+    [loading, platformRole, planFeatures]
+  );
+
+  const value = useMemo<PermissionContextType>(
+    () => ({
+      role,
+      orgRole,
+      platformRole,
+      permissions,
+      hasPermission,
+      planFeatures,
+      hasFeature,
+      loading,
+      isTrialExpired,
+      currency,
+    }),
+    [
+      role,
+      orgRole,
+      platformRole,
+      permissions,
+      hasPermission,
+      planFeatures,
+      hasFeature,
+      loading,
+      isTrialExpired,
+      currency,
+    ]
+  );
 
   return (
-    <PermissionContext.Provider
-      value={{
-        role,
-        orgRole,
-        platformRole,
-        permissions,
-        hasPermission,
-        planFeatures,
-        hasFeature,
-        loading,
-        isTrialExpired,
-        currency,
-      }}
-    >
+    <PermissionContext.Provider value={value}>
       {children}
     </PermissionContext.Provider>
   );
