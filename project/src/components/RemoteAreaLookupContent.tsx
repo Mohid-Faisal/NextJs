@@ -15,7 +15,7 @@ const TARGET_CARRIERS = [
 ] as const;
 
 type RemoteAreaRow = { id?: number | string; company: string; country?: string; iataCode?: string; low?: string | number; high?: string | number; city?: string };
-type CarrierResult = { key: string; name: string; logo: string; isRemote: boolean; area?: RemoteAreaRow };
+type CarrierResult = { key: string; name: string; logo: string; isRemote: boolean; area?: RemoteAreaRow | null };
 
 export default function RemoteAreaLookupContent({ publicView = false, onBack }: { publicView?: boolean; onBack?: () => void }) {
   const [country, setCountry] = useState("");
@@ -33,6 +33,26 @@ export default function RemoteAreaLookupContent({ publicView = false, onBack }: 
     setIsSearching(true);
     setResult(null);
     try {
+      if (publicView) {
+        const params = new URLSearchParams({
+          country,
+          ...(city.trim() ? { city: city.trim() } : {}),
+          ...(zipCode.trim() ? { postalCode: zipCode.trim() } : {}),
+        });
+        const response = await fetch(`/api/public/remote-area-check?${params}`, { cache: "no-store" });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) {
+          toast.error(data.error || "Failed to check remote area status");
+          return;
+        }
+        setResult({
+          isRemote: Boolean(data.isRemote),
+          carriers: Array.isArray(data.carriers) ? data.carriers : [],
+          extraMatches: Array.isArray(data.extraMatches) ? data.extraMatches : [],
+        });
+        return;
+      }
+
       const response = await fetch("/api/remote-areas");
       const data = await response.json();
       if (!data.success || !Array.isArray(data.data)) { toast.error(data.error || "Failed to fetch remote areas"); return; }

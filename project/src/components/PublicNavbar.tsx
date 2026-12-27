@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { Menu, X, ArrowRight } from "lucide-react";
+import { ArrowRight, ChevronDown, FileCode2, MapPin, Menu, X } from "lucide-react";
 
 const NAV_LINKS = [
   { href: "/#features", label: "Capabilities" },
@@ -14,11 +14,25 @@ const NAV_LINKS = [
   { href: "/marketplace", label: "Marketplace" },
 ];
 
+type ToolsFlags = {
+  disabled: boolean;
+  remoteAreaEnabled: boolean;
+  hsCodeEnabled: boolean;
+};
+
 export default function PublicNavbar() {
   const pathname = usePathname();
   const isHome = pathname === "/";
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(true);
+  const [toolsFlags, setToolsFlags] = useState<ToolsFlags>({
+    disabled: true,
+    remoteAreaEnabled: false,
+    hsCodeEnabled: false,
+  });
+  const toolsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onScroll = () => {
@@ -28,6 +42,78 @@ export default function PublicNavbar() {
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    const loadFlags = () => {
+      fetch("/api/public-tools", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!active || !data) return;
+          setToolsFlags({
+            disabled: Boolean(data.disabled),
+            remoteAreaEnabled: Boolean(data.remoteAreaEnabled),
+            hsCodeEnabled: Boolean(data.hsCodeEnabled),
+          });
+        })
+        .catch(() => { /* ignore */ });
+    };
+    loadFlags();
+    window.addEventListener("publicToolsUpdated", loadFlags);
+    return () => {
+      active = false;
+      window.removeEventListener("publicToolsUpdated", loadFlags);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!toolsOpen) return;
+    const onClickOutside = (e: MouseEvent) => {
+      if (toolsRef.current && !toolsRef.current.contains(e.target as Node)) {
+        setToolsOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setToolsOpen(false);
+    };
+    document.addEventListener("mousedown", onClickOutside);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onClickOutside);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [toolsOpen]);
+
+  const activeToolItems = !toolsFlags.disabled
+    ? [
+        ...(toolsFlags.remoteAreaEnabled
+          ? [
+              {
+                href: "/tools/remote-area-lookup",
+                label: "Remote Area Lookup",
+                description: "Check DHL, FedEx & UPS remote areas",
+                icon: MapPin,
+                iconCls: "text-sky-600 bg-sky-50",
+              },
+            ]
+          : []),
+        ...(toolsFlags.hsCodeEnabled
+          ? [
+              {
+                href: "/tools/hs-code-checker",
+                label: "HS Code Checker",
+                description: "Look up customs tariff codes",
+                icon: FileCode2,
+                iconCls: "text-indigo-600 bg-indigo-50",
+              },
+            ]
+          : []),
+      ]
+    : [];
+
+  const isToolsActive =
+    pathname.startsWith("/tools/remote-area-lookup") ||
+    pathname.startsWith("/tools/hs-code-checker");
 
   const headerClass = isHome
     ? `fixed top-0 left-0 right-0 z-50 w-full transition-[background-color,border-color,box-shadow,backdrop-filter] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -75,6 +161,67 @@ export default function PublicNavbar() {
                 {item.label}
               </Link>
             ))}
+
+            {activeToolItems.length > 0 && (
+              <div
+                ref={toolsRef}
+                className="relative"
+                onMouseEnter={() => setToolsOpen(true)}
+                onMouseLeave={() => setToolsOpen(false)}
+              >
+                <button
+                  type="button"
+                  onClick={() => setToolsOpen((v) => !v)}
+                  aria-expanded={toolsOpen}
+                  aria-haspopup="menu"
+                  className={`inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 transition-all duration-200 cursor-pointer ${
+                    isToolsActive || toolsOpen
+                      ? isHome
+                        ? "bg-blue-50/90 text-[#0057FF]"
+                        : "bg-slate-100 dark:bg-zinc-800 text-[#0057FF] dark:text-white"
+                      : isHome
+                        ? "hover:bg-blue-50/90 hover:text-[#0057FF]"
+                        : "hover:bg-slate-100 dark:hover:bg-zinc-800/80 hover:text-[#07131E] dark:hover:text-white"
+                  }`}
+                >
+                  Tools
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform duration-200 ${toolsOpen ? "rotate-180" : ""}`}
+                  />
+                </button>
+
+                {toolsOpen && (
+                  <div
+                    role="menu"
+                    className="absolute left-0 top-full pt-2 w-72 z-50"
+                  >
+                    <div className="rounded-xl border border-slate-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-lg shadow-slate-900/10 p-1.5 space-y-0.5">
+                      {activeToolItems.map(({ href, label, description, icon: Icon, iconCls }) => (
+                        <Link
+                          key={href}
+                          href={href}
+                          role="menuitem"
+                          onClick={() => setToolsOpen(false)}
+                          className="flex items-start gap-3 rounded-lg p-2.5 hover:bg-slate-50 dark:hover:bg-zinc-800/70 transition-colors"
+                        >
+                          <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${iconCls}`}>
+                            <Icon className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-slate-900 dark:text-white leading-tight">
+                              {label}
+                            </p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                              {description}
+                            </p>
+                          </div>
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </nav>
 
           <div className="hidden md:flex items-center gap-5 shrink-0">
@@ -135,6 +282,44 @@ export default function PublicNavbar() {
                   {item.label}
                 </Link>
               ))}
+
+              {activeToolItems.length > 0 && (
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setMobileToolsOpen((v) => !v)}
+                    className={`w-full flex items-center justify-between rounded-md px-3 py-2.5 text-base font-medium transition-colors duration-200 ${
+                      isHome
+                        ? "text-[#334155] hover:bg-blue-50 hover:text-[#0057FF]"
+                        : "text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-zinc-900"
+                    }`}
+                  >
+                    <span>Tools</span>
+                    <ChevronDown
+                      className={`w-4 h-4 transition-transform duration-200 ${mobileToolsOpen ? "rotate-180" : ""}`}
+                    />
+                  </button>
+                  {mobileToolsOpen && (
+                    <div className="pl-3 mt-1 space-y-1 border-l border-blue-100 dark:border-zinc-800 ml-3">
+                      {activeToolItems.map(({ href, label, icon: Icon }) => (
+                        <Link
+                          key={href}
+                          href={href}
+                          onClick={() => setMobileOpen(false)}
+                          className={`flex items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition-colors duration-200 ${
+                            isHome
+                              ? "text-[#334155] hover:bg-blue-50 hover:text-[#0057FF]"
+                              : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-zinc-900"
+                          }`}
+                        >
+                          <Icon className="w-4 h-4 text-[#0057FF]" />
+                          {label}
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </nav>
             <div className="pt-2 flex flex-col gap-2.5">
               <Link

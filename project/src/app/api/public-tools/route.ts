@@ -1,23 +1,15 @@
 import { prisma } from "@/lib/prisma";
 import { createHandler, ok } from "@/lib/api/handler";
-
-const SETTING_KEY = "public_tools_disabled";
-const REMOTE_AREA_KEY = "public_remote_area_enabled";
+import {
+  getPublicToolsFlags,
+  PUBLIC_HS_CODE_KEY,
+  PUBLIC_REMOTE_AREA_KEY,
+  PUBLIC_TOOLS_DISABLED_KEY,
+} from "@/lib/publicToolsConfig";
 
 export const GET = createHandler({ auth: "none" }, async () => {
-  try {
-    const [globalRow, remoteAreaRow] = await Promise.all([
-      prisma.appSetting.findUnique({ where: { key: SETTING_KEY } }),
-      prisma.appSetting.findUnique({ where: { key: REMOTE_AREA_KEY } }),
-    ]);
-    const disabled = globalRow?.value == null ? true : globalRow.value !== "false";
-    const remoteAreaEnabled =
-      remoteAreaRow?.value == null ? !disabled : remoteAreaRow.value === "true";
-    return ok({ disabled, remoteAreaEnabled });
-  } catch (e) {
-    console.error("public-tools GET error", e);
-    return ok({ disabled: true, remoteAreaEnabled: false });
-  }
+  const flags = await getPublicToolsFlags();
+  return ok(flags);
 });
 
 export const POST = createHandler(
@@ -26,31 +18,34 @@ export const POST = createHandler(
     const body = await req.json().catch(() => ({}));
     const hasDisabled = typeof body?.disabled === "boolean";
     const hasRemoteArea = typeof body?.remoteAreaEnabled === "boolean";
+    const hasHsCode = typeof body?.hsCodeEnabled === "boolean";
 
     if (hasDisabled) {
       const value = body.disabled ? "true" : "false";
       await prisma.appSetting.upsert({
-        where: { key: SETTING_KEY },
-        create: { key: SETTING_KEY, value },
+        where: { key: PUBLIC_TOOLS_DISABLED_KEY },
+        create: { key: PUBLIC_TOOLS_DISABLED_KEY, value },
         update: { value },
       });
     }
     if (hasRemoteArea) {
       const value = body.remoteAreaEnabled ? "true" : "false";
       await prisma.appSetting.upsert({
-        where: { key: REMOTE_AREA_KEY },
-        create: { key: REMOTE_AREA_KEY, value },
+        where: { key: PUBLIC_REMOTE_AREA_KEY },
+        create: { key: PUBLIC_REMOTE_AREA_KEY, value },
+        update: { value },
+      });
+    }
+    if (hasHsCode) {
+      const value = body.hsCodeEnabled ? "true" : "false";
+      await prisma.appSetting.upsert({
+        where: { key: PUBLIC_HS_CODE_KEY },
+        create: { key: PUBLIC_HS_CODE_KEY, value },
         update: { value },
       });
     }
 
-    const [globalRow, remoteAreaRow] = await Promise.all([
-      prisma.appSetting.findUnique({ where: { key: SETTING_KEY } }),
-      prisma.appSetting.findUnique({ where: { key: REMOTE_AREA_KEY } }),
-    ]);
-    const disabled = globalRow?.value == null ? true : globalRow.value !== "false";
-    const remoteAreaEnabled =
-      remoteAreaRow?.value == null ? !disabled : remoteAreaRow.value === "true";
-    return ok({ disabled, remoteAreaEnabled });
+    const flags = await getPublicToolsFlags();
+    return ok(flags);
   }
 );

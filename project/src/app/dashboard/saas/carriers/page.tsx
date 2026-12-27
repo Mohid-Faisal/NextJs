@@ -432,11 +432,12 @@ function CarrierCard({
   );
 }
 
-function PublicRemoteAreaCard() {
+function PublicToolsIntegrationsSection() {
   const [origin, setOrigin] = useState("");
   const [publicToolsDisabled, setPublicToolsDisabled] = useState(true);
-  const [enabled, setEnabled] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [remoteAreaEnabled, setRemoteAreaEnabled] = useState(false);
+  const [hsCodeEnabled, setHsCodeEnabled] = useState(false);
+  const [savingKey, setSavingKey] = useState<"remoteArea" | "hsCode" | null>(null);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
@@ -447,102 +448,165 @@ function PublicRemoteAreaCard() {
       .then((data) => {
         if (!active || !data) return;
         setPublicToolsDisabled(Boolean(data.disabled));
-        setEnabled(Boolean(data.remoteAreaEnabled));
+        setRemoteAreaEnabled(Boolean(data.remoteAreaEnabled));
+        setHsCodeEnabled(Boolean(data.hsCodeEnabled));
       })
       .catch(() => { /* ignore */ })
       .finally(() => { if (active) setLoaded(true); });
     return () => { active = false; };
   }, []);
 
-  const handleSave = async () => {
-    setSaving(true);
+  const handleSaveTool = async (tool: "remoteArea" | "hsCode") => {
+    setSavingKey(tool);
     try {
+      const payload =
+        tool === "remoteArea" ? { remoteAreaEnabled } : { hsCodeEnabled };
       const res = await fetch("/api/public-tools", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ remoteAreaEnabled: enabled }),
+        body: JSON.stringify(payload),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toast.error(json.error || "Failed to save Public Remote Area Lookup configuration");
+        toast.error(json.error || "Failed to save public tool configuration");
         return;
       }
       setPublicToolsDisabled(Boolean(json.disabled));
-      setEnabled(Boolean(json.remoteAreaEnabled));
-      toast.success("Public Remote Area Lookup configuration saved.");
+      setRemoteAreaEnabled(Boolean(json.remoteAreaEnabled));
+      setHsCodeEnabled(Boolean(json.hsCodeEnabled));
+      window.dispatchEvent(new Event("publicToolsUpdated"));
+      toast.success(
+        `${tool === "remoteArea" ? "Remote Area Lookup" : "HS Code Checker"} configuration saved.`
+      );
     } catch {
-      toast.error("Failed to save Public Remote Area Lookup configuration");
+      toast.error("Failed to save public tool configuration");
     } finally {
-      setSaving(false);
+      setSavingKey(null);
     }
   };
+
+  const cards = [
+    {
+      key: "remoteArea" as const,
+      title: "Remote Area Lookup",
+      toggleLabel: "Enable public remote area lookup",
+      description:
+        "Allow anyone to verify whether a destination is a remote area across DHL, FedEx, and UPS without logging in.",
+      path: "/tools/remote-area-lookup",
+      enabled: remoteAreaEnabled,
+      setEnabled: setRemoteAreaEnabled,
+    },
+    {
+      key: "hsCode" as const,
+      title: "HS Code Checker",
+      toggleLabel: "Enable public HS code checker",
+      description:
+        "Allow anyone to look up harmonized customs tariff codes by item description or code without logging in.",
+      path: "/tools/hs-code-checker",
+      enabled: hsCodeEnabled,
+      setEnabled: setHsCodeEnabled,
+    },
+  ];
 
   return (
     <div className="pt-2 space-y-2.5">
       <div>
         <h2 className="text-base font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
           <Globe className="w-4 h-4 text-indigo-600" />
-          Public Remote Area Lookup
+          Public Website Tools
         </h2>
         <p className="text-xs text-muted-foreground mt-0.5">
-          Allow anyone to check whether a destination is classified as a remote area without logging in.
+          Control which tools appear under the <strong>Tools</strong> tab next to Marketplace on your public website.
         </p>
       </div>
 
-      <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 shadow-xs space-y-3.5 max-w-2xl">
-        <div className="flex items-center justify-between gap-4">
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-slate-900 dark:text-white">
-              Enable public remote area lookup
-            </p>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              When enabled, the lookup tool is accessible at{" "}
-              <span className="font-mono">/tools/remote-area-lookup</span>
-            </p>
-          </div>
-          <PillToggle checked={enabled} onChange={setEnabled} disabled={!loaded} />
+      {publicToolsDisabled && (remoteAreaEnabled || hsCodeEnabled) && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50/80 dark:border-amber-900/50 dark:bg-amber-950/30 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300">
+          Note: Global <strong>Public tools</strong> is currently turned OFF in the top navbar. Turn it ON for visitors to see and access active tools on the landing page.
         </div>
+      )}
 
-        {publicToolsDisabled && enabled && (
-          <div className="rounded-lg border border-amber-200 bg-amber-50/80 dark:border-amber-900/50 dark:bg-amber-950/30 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300">
-            Note: Global <strong>Public tools</strong> is currently turned OFF in the top navbar. Turn it ON for visitors to access public tool URLs.
-          </div>
-        )}
-
-        <div className="space-y-1">
-          <Label className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 block">
-            Public URL
-          </Label>
-          <div className="flex items-center gap-2">
-            <Input
-              readOnly
-              value={`${origin}/tools/remote-area-lookup`}
-              className="h-9 font-mono text-xs rounded-lg bg-slate-50/60 dark:bg-zinc-950/40 text-slate-700 dark:text-slate-200"
-            />
-            <a
-              href="/tools/remote-area-lookup"
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Open public remote area lookup"
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-zinc-800 transition-colors"
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+        {cards.map((tool) => {
+          const isEffectiveActive = !publicToolsDisabled && tool.enabled;
+          return (
+            <div
+              key={tool.key}
+              className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-3.5 shadow-xs flex flex-col gap-3"
             >
-              <ArrowUpRight className="w-4 h-4" />
-            </a>
-          </div>
-        </div>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white tracking-tight">
+                    {tool.title}
+                  </h3>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    {tool.description}
+                  </p>
+                </div>
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded text-[9px] font-bold tracking-wider border shrink-0 ${
+                    isEffectiveActive
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900"
+                      : "bg-slate-100 text-slate-600 border-slate-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700"
+                  }`}
+                >
+                  {isEffectiveActive ? "ACTIVE" : tool.enabled ? "PAUSED" : "INACTIVE"}
+                </span>
+              </div>
 
-        <div className="flex justify-end pt-0.5">
-          <Button
-            type="button"
-            size="sm"
-            disabled={saving || !loaded}
-            onClick={() => void handleSave()}
-            className="h-8 px-4 text-xs font-semibold rounded-lg bg-slate-950 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200"
-          >
-            {saving ? "Saving..." : "Save Config"}
-          </Button>
-        </div>
+              <div className="flex items-center justify-between gap-3 rounded-lg bg-slate-50/80 dark:bg-zinc-800/40 px-2.5 py-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                    {tool.toggleLabel}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground truncate">
+                    Accessible at <span className="font-mono">{tool.path}</span>
+                  </p>
+                </div>
+                <PillToggle
+                  checked={tool.enabled}
+                  onChange={tool.setEnabled}
+                  disabled={!loaded}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 block">
+                  Public URL
+                </Label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    readOnly
+                    value={`${origin}${tool.path}`}
+                    className="h-8 font-mono text-[11px] rounded-lg bg-slate-50/60 dark:bg-zinc-950/40 text-slate-700 dark:text-slate-200"
+                  />
+                  <a
+                    href={tool.path}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={`Open ${tool.title}`}
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-zinc-800 transition-colors"
+                  >
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              </div>
+
+              <div className="flex justify-end mt-auto pt-0.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={savingKey === tool.key || !loaded}
+                  onClick={() => void handleSaveTool(tool.key)}
+                  className="h-8 px-4 text-[11px] font-semibold rounded-lg bg-slate-950 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200"
+                >
+                  {savingKey === tool.key ? "Saving..." : "Save Config"}
+                </Button>
+              </div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -690,7 +754,7 @@ function CarriersPageContent() {
         </div>
       )}
 
-      <PublicRemoteAreaCard />
+      <PublicToolsIntegrationsSection />
 
       <FormDialog
         open={addOpen}
