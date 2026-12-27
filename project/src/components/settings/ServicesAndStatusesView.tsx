@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
@@ -64,12 +65,24 @@ import {
   type SimpleCatalogItem,
   type VendorServiceMapping,
 } from "@/lib/settings/servicesStatusesUtils";
-import {
-  ServicesByModeChart,
-  ShipmentsByStatusChart,
-  VendorServiceCoverageChart,
-} from "./ServicesAndStatusesCharts";
 import type { ServicesStatusesStatsPayload } from "./servicesStatusesTypes";
+
+const ChartFallback = () => (
+  <div className="h-[260px] rounded-xl bg-slate-100/60 dark:bg-slate-800/40 animate-pulse" />
+);
+
+const ServicesByModeChart = dynamic(
+  () => import("./ServicesAndStatusesCharts").then((m) => m.ServicesByModeChart),
+  { ssr: false, loading: ChartFallback }
+);
+const ShipmentsByStatusChart = dynamic(
+  () => import("./ServicesAndStatusesCharts").then((m) => m.ShipmentsByStatusChart),
+  { ssr: false, loading: ChartFallback }
+);
+const VendorServiceCoverageChart = dynamic(
+  () => import("./ServicesAndStatusesCharts").then((m) => m.VendorServiceCoverageChart),
+  { ssr: false, loading: ChartFallback }
+);
 
 type TabId = "overview" | "statuses" | "services" | "catalogs";
 type ServicesSubTab = "services" | "vendorServices";

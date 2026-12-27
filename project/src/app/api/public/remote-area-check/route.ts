@@ -70,30 +70,21 @@ export const GET = createHandler(
     const aliases = getCountrySearchAliases(countryCode, countryName);
 
     const isPureNumericPostal =
-      Boolean(postalParam) && !cityParam && /^\d+(\.\d+)?$/.test(postalParam.trim());
+      Boolean(postalParam) && /^\d+(\.\d+)?$/.test(postalParam.trim());
 
     let candidateRows: CandidateRow[];
     if (isPureNumericPostal) {
       const qTrim = normalizePostal(postalParam);
       const qCompact = qTrim.replace(/\s+/g, "");
       const qNum = Number(qTrim);
-      const lowerAliases = aliases.map((a) => a.toLowerCase());
-      const likeName = `%${countryName.toLowerCase()}%`;
+      const likeName = `%${countryName}%`;
       const postalCond =
         qCompact.length >= 3
           ? Prisma.sql`(REPLACE(UPPER(\`low\`), ' ', '') LIKE ${`%${qCompact}%`} OR REPLACE(UPPER(\`high\`), ' ', '') LIKE ${`%${qCompact}%`})`
           : Prisma.sql`(REPLACE(UPPER(TRIM(\`low\`)), ' ', '') = ${qCompact} OR REPLACE(UPPER(TRIM(\`high\`)), ' ', '') = ${qCompact})`;
 
-      candidateRows = await prisma.$queryRaw<CandidateRow[]>(Prisma.sql`
-        SELECT id, company, country, iataCode, low, high, city
-        FROM \`RemoteArea\`
-        WHERE organizationId = ${orgId}
-          AND (
-            LOWER(country) IN (${Prisma.join(lowerAliases)})
-            OR LOWER(country) LIKE ${likeName}
-            OR LOWER(iataCode) IN (${Prisma.join(lowerAliases)})
-          )
-          AND (
+      const matchCond = cityParam
+        ? Prisma.sql`(
             ${postalCond}
             OR (
               \`low\` REGEXP '^[0-9]+(\\.[0-9]+)?$'
@@ -101,7 +92,28 @@ export const GET = createHandler(
               AND LEAST(CAST(\`low\` AS DECIMAL(20,4)), CAST(\`high\` AS DECIMAL(20,4))) <= ${qNum}
               AND GREATEST(CAST(\`low\` AS DECIMAL(20,4)), CAST(\`high\` AS DECIMAL(20,4))) >= ${qNum}
             )
+            OR LOWER(\`city\`) LIKE ${`%${cityParam.toLowerCase()}%`}
+          )`
+        : Prisma.sql`(
+            ${postalCond}
+            OR (
+              \`low\` REGEXP '^[0-9]+(\\.[0-9]+)?$'
+              AND \`high\` REGEXP '^[0-9]+(\\.[0-9]+)?$'
+              AND LEAST(CAST(\`low\` AS DECIMAL(20,4)), CAST(\`high\` AS DECIMAL(20,4))) <= ${qNum}
+              AND GREATEST(CAST(\`low\` AS DECIMAL(20,4)), CAST(\`high\` AS DECIMAL(20,4))) >= ${qNum}
+            )
+          )`;
+
+      candidateRows = await prisma.$queryRaw<CandidateRow[]>(Prisma.sql`
+        SELECT id, company, country, iataCode, low, high, city
+        FROM \`RemoteArea\`
+        WHERE organizationId = ${orgId}
+          AND (
+            country IN (${Prisma.join(aliases)})
+            OR country LIKE ${likeName}
+            OR iataCode IN (${Prisma.join(aliases)})
           )
+          AND ${matchCond}
       `);
     } else {
       candidateRows = await prisma.remoteArea.findMany({

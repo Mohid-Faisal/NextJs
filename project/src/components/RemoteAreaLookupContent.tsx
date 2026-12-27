@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CountryCityPostalGroup } from "@/components/ui/location-pickers";
 import { Search, AlertTriangle, CheckCircle2, MapPin, RotateCcw, ArrowLeft } from "lucide-react";
@@ -24,11 +24,25 @@ export default function RemoteAreaLookupContent({ publicView = false, onBack }: 
   const [isSearching, setIsSearching] = useState(false);
   const [result, setResult] = useState<{ isRemote: boolean; carriers: CarrierResult[]; extraMatches: Array<{ company: string; area: RemoteAreaRow }> } | null>(null);
 
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const searchSeqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      searchAbortRef.current?.abort();
+    };
+  }, []);
+
   useTopLoader(!publicView && isSearching);
 
   const handleSearch = async () => {
     if (!country) { toast.error("Please select a country or territory"); return; }
     if (!zipCode.trim() && !city.trim()) { toast.error("Please enter a city or postal code"); return; }
+
+    searchAbortRef.current?.abort();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+    const seq = ++searchSeqRef.current;
 
     setIsSearching(true);
     setResult(null);
@@ -39,8 +53,12 @@ export default function RemoteAreaLookupContent({ publicView = false, onBack }: 
           ...(city.trim() ? { city: city.trim() } : {}),
           ...(zipCode.trim() ? { postalCode: zipCode.trim() } : {}),
         });
-        const response = await fetch(`/api/public/remote-area-check?${pubParams.toString()}`, { cache: "no-store" });
+        const response = await fetch(`/api/public/remote-area-check?${pubParams.toString()}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
         const data = await response.json().catch(() => ({}));
+        if (seq !== searchSeqRef.current) return;
         if (!response.ok || !data.success) {
           toast.error(data.error || "Failed to check remote area status");
           return;
@@ -57,8 +75,12 @@ export default function RemoteAreaLookupContent({ publicView = false, onBack }: 
       if (city.trim()) params.set("city", city.trim());
       if (zipCode.trim()) params.set("postalCode", zipCode.trim());
 
-      const response = await fetch(`/api/remote-areas/check?${params.toString()}`, { cache: "no-store" });
+      const response = await fetch(`/api/remote-areas/check?${params.toString()}`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
       const data = await response.json();
+      if (seq !== searchSeqRef.current) return;
       if (!response.ok || !data.success) {
         toast.error(data.message || data.error || "Failed to fetch remote areas");
         return;
@@ -77,14 +99,26 @@ export default function RemoteAreaLookupContent({ publicView = false, onBack }: 
         : [];
       setResult({ isRemote: Boolean(data.isRemote), carriers, extraMatches });
     } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") return;
+      if (seq !== searchSeqRef.current) return;
       console.error("Error searching remote areas:", error);
       toast.error("An error occurred while searching");
     } finally {
-      setIsSearching(false);
+      if (seq === searchSeqRef.current) {
+        setIsSearching(false);
+      }
     }
   };
 
-  const handleReset = () => { setCountry(""); setZipCode(""); setCity(""); setResult(null); };
+  const handleReset = () => {
+    searchAbortRef.current?.abort();
+    searchSeqRef.current++;
+    setIsSearching(false);
+    setCountry("");
+    setZipCode("");
+    setCity("");
+    setResult(null);
+  };
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => { if (e.key === "Enter") { e.preventDefault(); void handleSearch(); } };
   const hasInputs = Boolean(country || city || zipCode || result !== null);
 
