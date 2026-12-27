@@ -1,8 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Country } from "country-state-city";
 import {
   AlertTriangle,
   ArrowDown,
@@ -48,6 +47,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { TablePagination, type TablePageSize } from "@/components/TablePagination";
+import { CountryFlagImg, CountryFlagSelect, findCountryByName } from "@/components/ui/location-pickers";
 import { useDebouncedValue } from "@/lib/DebounceSearch";
 import {
   classifyEntryType,
@@ -130,7 +130,6 @@ export default function RemoteAreaConfigView() {
   const [dragging, setDragging] = useState(false);
 
   // Live tester state
-  const countries = useMemo(() => Country.getAllCountries(), []);
   const [testCountry, setTestCountry] = useState("");
   const [testCity, setTestCity] = useState("");
   const [testPostal, setTestPostal] = useState("");
@@ -604,11 +603,23 @@ export default function RemoteAreaConfigView() {
                   </SelectTrigger>
                   <SelectContent className="max-h-64">
                     <SelectItem value="all">All Countries</SelectItem>
-                    {countriesList.map((c) => (
-                      <SelectItem key={c} value={c}>
-                        {c}
-                      </SelectItem>
-                    ))}
+                    {countriesList.map((c) => {
+                      const iso = findCountryByName(c)?.isoCode;
+                      return (
+                        <SelectItem key={c} value={c}>
+                          <span className="inline-flex items-center gap-2">
+                            {iso && (
+                              <CountryFlagImg
+                                isoCode={iso}
+                                name={c}
+                                className="w-4 h-2.5 object-cover rounded-[2px] border border-slate-200 dark:border-zinc-700 shrink-0"
+                              />
+                            )}
+                            <span>{c}</span>
+                          </span>
+                        </SelectItem>
+                      );
+                    })}
                   </SelectContent>
                 </Select>
 
@@ -921,18 +932,16 @@ export default function RemoteAreaConfigView() {
               <form onSubmit={handleRunTest} className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
                 <div className="md:col-span-4 space-y-1">
                   <Label className="text-xs">Country</Label>
-                  <Select value={testCountry} onValueChange={(v) => { setTestCountry(v); setTestResult(null); }}>
-                    <SelectTrigger className="h-9 text-xs">
-                      <SelectValue placeholder="Select country..." />
-                    </SelectTrigger>
-                    <SelectContent className="max-h-64">
-                      {countries.map((c) => (
-                        <SelectItem key={c.isoCode} value={c.isoCode}>
-                          {c.name} ({c.isoCode})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <CountryFlagSelect
+                    value={testCountry}
+                    onValueChange={(v) => {
+                      setTestCountry(v);
+                      setTestResult(null);
+                    }}
+                    valueType="isoCode"
+                    placeholder="Select country..."
+                    triggerClassName="h-9 text-xs"
+                  />
                 </div>
                 <div className="md:col-span-3 space-y-1">
                   <Label className="text-xs">City (optional)</Label>
