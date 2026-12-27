@@ -13,6 +13,8 @@ import {
   naturalZoneCompare,
   validateRateInput,
   validateZoneInput,
+  validateZoneRenameInput,
+  validateZoneShiftInput,
 } from "../src/lib/rates/zonesAndRatesUtils";
 
 // naturalZoneCompare
@@ -205,5 +207,54 @@ assert.deepEqual(
 );
 assert.equal(zMatrix.columns[1].activeCount, 1);
 assert.equal(zMatrix.columns[1].inactiveCount, 1);
+
+// validateZoneRenameInput
+const rnOk = validateZoneRenameInput({
+  service: "DHL_PK",
+  fromZone: "Zone 2",
+  toZone: "Zone 2A",
+  syncRates: true,
+});
+assert.equal(rnOk.ok, true);
+if (rnOk.ok) {
+  assert.equal(rnOk.data.service, "dhl_pk");
+  assert.equal(rnOk.data.fromZone, "Zone 2");
+  assert.equal(rnOk.data.toZone, "Zone 2A");
+  assert.equal(rnOk.data.syncRates, true);
+}
+assert.equal(
+  validateZoneRenameInput({ service: "dhl_pk", fromZone: "Zone 2", toZone: "Zone 2" }).ok,
+  false
+);
+assert.equal(
+  validateZoneRenameInput({ service: "dhl_pk", fromZone: "Zone 2", toZone: "" }).ok,
+  false
+);
+// Case-only rename allowed
+assert.equal(
+  validateZoneRenameInput({ service: "dhl_pk", fromZone: "zone 2", toZone: "Zone 2" }).ok,
+  true
+);
+
+// validateZoneShiftInput
+const shOk = validateZoneShiftInput({
+  service: "DHL_PK",
+  entryIds: [1, 2, 2, "3", -1, 0, "abc"],
+  targetZone: "Zone 5",
+});
+assert.equal(shOk.ok, true);
+if (shOk.ok) {
+  assert.equal(shOk.data.service, "dhl_pk");
+  assert.deepEqual(shOk.data.entryIds, [1, 2, 3]);
+  assert.equal(shOk.data.targetZone, "Zone 5");
+}
+assert.equal(
+  validateZoneShiftInput({ service: "dhl_pk", entryIds: [], targetZone: "Zone 5" }).ok,
+  false
+);
+assert.equal(
+  validateZoneShiftInput({ service: "dhl_pk", entryIds: [1], targetZone: "" }).ok,
+  false
+);
 
 console.log("ALL_ZONES_RATES_ASSERTIONS_PASSED");

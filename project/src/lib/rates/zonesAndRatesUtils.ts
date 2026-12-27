@@ -146,6 +146,58 @@ function parseZoneActiveFlag(raw: unknown): boolean {
   return true;
 }
 
+export function validateZoneRenameInput(raw: {
+  service?: unknown;
+  fromZone?: unknown;
+  toZone?: unknown;
+  syncRates?: unknown;
+}):
+  | { ok: true; data: { service: string; fromZone: string; toZone: string; syncRates: boolean } }
+  | { ok: false; error: string } {
+  const service = String(raw.service ?? "").trim().toLowerCase();
+  const fromZone = String(raw.fromZone ?? "").trim();
+  const toZone = String(raw.toZone ?? "").trim();
+  const syncRates = raw.syncRates !== false;
+
+  if (!service) return { ok: false, error: "Service is required." };
+  if (!fromZone) return { ok: false, error: "Current zone name is required." };
+  if (!toZone) return { ok: false, error: "New zone name is required." };
+  if (toZone.length > 40) return { ok: false, error: "Zone label is too long (max 40 characters)." };
+  if (fromZone === toZone) return { ok: false, error: "New zone name must be different from the current name." };
+
+  return { ok: true, data: { service, fromZone, toZone, syncRates } };
+}
+
+export function validateZoneShiftInput(raw: {
+  service?: unknown;
+  entryIds?: unknown;
+  targetZone?: unknown;
+}):
+  | { ok: true; data: { service: string; entryIds: number[]; targetZone: string } }
+  | { ok: false; error: string } {
+  const service = String(raw.service ?? "").trim().toLowerCase();
+  const targetZone = String(raw.targetZone ?? "").trim();
+  const rawIds = Array.isArray(raw.entryIds) ? raw.entryIds : [];
+
+  if (!service) return { ok: false, error: "Service is required." };
+  if (!targetZone) return { ok: false, error: "Target zone is required." };
+  if (targetZone.length > 40) return { ok: false, error: "Zone label is too long (max 40 characters)." };
+
+  const seen = new Set<number>();
+  const entryIds: number[] = [];
+  for (const item of rawIds) {
+    const id = Number(item);
+    if (Number.isInteger(id) && id > 0 && !seen.has(id)) {
+      seen.add(id);
+      entryIds.push(id);
+    }
+  }
+  if (entryIds.length === 0) return { ok: false, error: "Select at least one country to shift." };
+  if (entryIds.length > 500) return { ok: false, error: "You can shift up to 500 countries at a time." };
+
+  return { ok: true, data: { service, entryIds, targetZone } };
+}
+
 export function validateZoneInput(
   raw: ZoneInput
 ): { ok: true; data: NormalizedZoneInput } | { ok: false; error: string } {

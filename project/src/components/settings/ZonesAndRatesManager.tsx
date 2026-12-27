@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowDown,
   ArrowLeft,
+  ArrowRightLeft,
   ArrowUp,
   ArrowUpDown,
   BarChart3,
@@ -66,6 +67,8 @@ import {
   ZoneCoverageChart,
 } from "./ZonesAndRatesCharts";
 import { ZoneCountryAutofillFields } from "./ZoneCountryAutofillFields";
+import { RenameZoneDialog } from "./RenameZoneDialog";
+import { ShiftCountriesDialog } from "./ShiftCountriesDialog";
 import type {
   RateRow,
   ZoneLookupPayload,
@@ -184,6 +187,12 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
   const [zoneSearch, setZoneSearch] = useState("");
   const debouncedZoneSearch = useDebouncedValue(zoneSearch, 280);
   const [zoneViewMode, setZoneViewMode] = useState<"table" | "matrix">("table");
+  const [renameZoneTarget, setRenameZoneTarget] = useState<{ zone: string; count: number } | null>(null);
+  const [shiftDialogOpen, setShiftDialogOpen] = useState(false);
+  const [shiftInitialZone, setShiftInitialZone] = useState<string>("all");
+  const [draggedZoneEntry, setDraggedZoneEntry] = useState<ZoneRow | null>(null);
+  const [dragOverZone, setDragOverZone] = useState<string | null>(null);
+  const [shiftingEntryId, setShiftingEntryId] = useState<number | null>(null);
   const [zoneMeta, setZoneMeta] = useState<{ filename: string | null; uploadedAt: string | null }>({
     filename: null,
     uploadedAt: null,
@@ -693,6 +702,31 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
       isActive: row.isActive !== false,
     });
     setZoneDialogOpen(true);
+  };
+
+  const handleDropCountryOnZone = async (entry: ZoneRow, targetZone: string) => {
+    setDragOverZone(null);
+    setDraggedZoneEntry(null);
+    if (!entry || entry.zone === targetZone) return;
+    setShiftingEntryId(entry.id);
+    try {
+      const res = await fetch(`/api/zones/entries/${entry.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ zone: targetZone }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        toast.error(json.message || json.error || "Failed to shift country");
+        return;
+      }
+      toast.success(`Moved ${entry.country} (${entry.code}) from ${entry.zone} to ${targetZone}`);
+      await Promise.all([loadStats(), fetchZones()]);
+    } catch {
+      toast.error("Failed to shift country");
+    } finally {
+      setShiftingEntryId(null);
+    }
   };
 
   const handleToggleZoneStatus = async (row: ZoneRow) => {
@@ -1409,6 +1443,20 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
                   >
                     <Download className="w-3.5 h-3.5" /> CSV
                   </Button>
+                  {zoneService && zoneTotal > 0 && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setShiftInitialZone(zoneFilterBucket !== "all" ? zoneFilterBucket : "all");
+                        setShiftDialogOpen(true);
+                      }}
+                      className="h-8 px-2.5 text-xs rounded-lg gap-1"
+                      title="Shift one or more countries to another zone"
+                    >
+                      <ArrowRightLeft className="w-3.5 h-3.5" /> Shift
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     onClick={() => openAddZone()}
@@ -1455,31 +1503,67 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
                         {zoneServiceDisplay || zoneService}
                       </h4>
                       <span className="text-[11px] text-muted-foreground">
-                        {formatExactNumber(zoneMatrix.totalCountries)} countries × {zoneMatrix.columns.length} zones · Click a country to edit
+                        {formatExactNumber(zoneMatrix.totalCountries)} countries × {zoneMatrix.columns.length} zones · Drag to shift zone · Click a country to edit
                       </span>
                     </div>
                     <div className="overflow-x-auto border border-border rounded-xl max-h-[520px]">
                       <table className="w-full text-left text-[11px] border-separate border-spacing-0">
                         <thead className="sticky top-0 bg-slate-100 dark:bg-zinc-900 z-10">
                           <tr>
-                            {zoneMatrix.columns.map((col) => (
+                            {zoneMatrix.columns.map((col) => {
+                              const isDropTarget =
+                                dragOverZone === col.zone &&
+                                draggedZoneEntry !== null &&
+                                draggedZoneEntry.zone !== col.zone;
+                              return (
                               <th
                                 key={col.zone}
-                                className="px-2.5 py-2 font-bold text-slate-700 dark:text-slate-200 border-b border-r last:border-r-0 border-border align-top min-w-[168px] whitespace-nowrap"
+                                onDragOver={(e) => {
+                                  if (!draggedZoneEntry || draggedZoneEntry.zone === col.zone) return;
+                                  e.preventDefault();
+                                  setDragOverZone(col.zone);
+                                }}
+                                onDragLeave={() => {
+                                  if (dragOverZone === col.zone) setDragOverZone(null);
+                                }}
+                                onDrop={(e) => {
+                                  e.preventDefault();
+                                  if (draggedZoneEntry) {
+                                    void handleDropCountryOnZone(draggedZoneEntry, col.zone);
+                                  }
+                                }}
+                                className={`px-2.5 py-2 font-bold text-slate-700 dark:text-slate-200 border-b border-r last:border-r-0 border-border align-top min-w-[176px] whitespace-nowrap transition-colors ${
+                                  isDropTarget ? "bg-blue-100 dark:bg-blue-950/60" : ""
+                                }`}
                               >
                                 <div className="flex items-center justify-between gap-1.5">
-                                  <span
-                                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${zoneBadgeClass(col.zone)}`}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setRenameZoneTarget({ zone: col.zone, count: col.rows.length })
+                                    }
+                                    title={`Click to rename or merge ${col.zone}`}
+                                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border hover:opacity-85 cursor-pointer ${zoneBadgeClass(col.zone)}`}
                                   >
                                     {col.zone}
-                                  </span>
-                                  <div className="inline-flex items-center gap-1">
+                                  </button>
+                                  <div className="inline-flex items-center gap-0.5">
                                     <span
-                                      className="text-[10px] font-semibold text-muted-foreground tabular-nums"
+                                      className="text-[10px] font-semibold text-muted-foreground tabular-nums mr-0.5"
                                       title={`${col.activeCount} active · ${col.inactiveCount} inactive`}
                                     >
                                       {col.rows.length}
                                     </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setRenameZoneTarget({ zone: col.zone, count: col.rows.length })
+                                      }
+                                      className="inline-flex items-center justify-center w-5 h-5 rounded hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-slate-500 hover:text-[#0057FF] cursor-pointer"
+                                      title={`Rename ${col.zone}`}
+                                    >
+                                      <Edit className="w-3 h-3" />
+                                    </button>
                                     <button
                                       type="button"
                                       onClick={() => openAddZone(col.zone)}
@@ -1491,7 +1575,8 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
                                   </div>
                                 </div>
                               </th>
-                            ))}
+                              );
+                            })}
                           </tr>
                         </thead>
                         <tbody>
@@ -1499,29 +1584,77 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
                             <tr key={rowIdx}>
                               {zoneMatrix.columns.map((col) => {
                                 const entry = col.rows[rowIdx];
+                                const isDropTarget =
+                                  dragOverZone === col.zone &&
+                                  draggedZoneEntry !== null &&
+                                  draggedZoneEntry.zone !== col.zone;
                                 if (!entry) {
                                   return (
                                     <td
                                       key={col.zone}
-                                      className="px-2.5 py-1.5 border-b border-r last:border-r-0 border-border/40 text-muted-foreground/30 text-center"
+                                      onDragOver={(e) => {
+                                        if (!draggedZoneEntry || draggedZoneEntry.zone === col.zone) return;
+                                        e.preventDefault();
+                                        setDragOverZone(col.zone);
+                                      }}
+                                      onDragLeave={() => {
+                                        if (dragOverZone === col.zone) setDragOverZone(null);
+                                      }}
+                                      onDrop={(e) => {
+                                        e.preventDefault();
+                                        if (draggedZoneEntry) {
+                                          void handleDropCountryOnZone(draggedZoneEntry, col.zone);
+                                        }
+                                      }}
+                                      className={`px-2.5 py-1.5 border-b border-r last:border-r-0 border-border/40 text-muted-foreground/30 text-center transition-colors ${
+                                        isDropTarget ? "bg-blue-50/90 dark:bg-blue-950/35" : ""
+                                      }`}
                                     >
                                       —
                                     </td>
                                   );
                                 }
                                 const entryActive = entry.isActive !== false;
+                                const isBeingShifted = shiftingEntryId === entry.id;
                                 return (
                                   <td
                                     key={col.zone}
-                                    className="px-2 py-1 border-b border-r last:border-r-0 border-border/50 align-middle"
+                                    onDragOver={(e) => {
+                                      if (!draggedZoneEntry || draggedZoneEntry.zone === col.zone) return;
+                                      e.preventDefault();
+                                      setDragOverZone(col.zone);
+                                    }}
+                                    onDragLeave={() => {
+                                      if (dragOverZone === col.zone) setDragOverZone(null);
+                                    }}
+                                    onDrop={(e) => {
+                                      e.preventDefault();
+                                      if (draggedZoneEntry) {
+                                        void handleDropCountryOnZone(draggedZoneEntry, col.zone);
+                                      }
+                                    }}
+                                    className={`px-2 py-1 border-b border-r last:border-r-0 border-border/50 align-middle transition-colors ${
+                                      isDropTarget ? "bg-blue-50/90 dark:bg-blue-950/35" : ""
+                                    }`}
                                   >
                                     <button
                                       type="button"
+                                      draggable
+                                      disabled={isBeingShifted}
+                                      onDragStart={(e) => {
+                                        setDraggedZoneEntry(entry);
+                                        e.dataTransfer.effectAllowed = "move";
+                                        e.dataTransfer.setData("text/plain", String(entry.id));
+                                      }}
+                                      onDragEnd={() => {
+                                        setDraggedZoneEntry(null);
+                                        setDragOverZone(null);
+                                      }}
                                       onClick={() => openEditZone(entry)}
-                                      title={`${entry.country} (${entry.code})${entry.phoneCode ? ` · ${entry.phoneCode}` : ""} · ${entryActive ? "Active" : "Inactive"} — Click to edit`}
-                                      className={`w-full flex items-center gap-1.5 px-1.5 py-1 rounded-md text-left hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer ${
+                                      title={`${entry.country} (${entry.code})${entry.phoneCode ? ` · ${entry.phoneCode}` : ""} · ${entryActive ? "Active" : "Inactive"} — Drag to shift zone or click to edit`}
+                                      className={`w-full flex items-center gap-1.5 px-1.5 py-1 rounded-md text-left hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-grab active:cursor-grabbing ${
                                         !entryActive ? "opacity-60" : ""
-                                      }`}
+                                      } ${isBeingShifted ? "opacity-40 animate-pulse" : ""}`}
                                     >
                                       <CountryFlagImg
                                         isoCode={entry.code}
@@ -2345,10 +2478,18 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
                 <div>
                   <Label className="text-xs mb-1 block">Zone</Label>
                   <Input
+                    list="zone-name-suggestions"
                     value={zoneForm.zone}
                     onChange={(e) => setZoneForm((p) => ({ ...p, zone: e.target.value }))}
                     placeholder="Zone 4"
                   />
+                  {zoneBuckets.length > 0 && (
+                    <datalist id="zone-name-suggestions">
+                      {zoneBuckets.map((zb) => (
+                        <option key={zb} value={zb} />
+                      ))}
+                    </datalist>
+                  )}
                 </div>
               }
             />
@@ -2402,6 +2543,37 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Rename / Merge Zone Dialog */}
+      <RenameZoneDialog
+        open={renameZoneTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setRenameZoneTarget(null);
+        }}
+        service={zoneService}
+        serviceDisplay={zoneServiceDisplay || zoneService}
+        fromZone={renameZoneTarget?.zone ?? ""}
+        sourceCount={renameZoneTarget?.count ?? 0}
+        existingZones={zoneMatrix.columns.map((c) => ({ zone: c.zone, count: c.rows.length }))}
+        zoneBadgeClass={zoneBadgeClass}
+        onRenamed={async () => {
+          setZoneFilterBucket("all");
+          await Promise.all([loadStats(), fetchZones()]);
+        }}
+      />
+
+      {/* Bulk Shift Countries Dialog */}
+      <ShiftCountriesDialog
+        open={shiftDialogOpen}
+        onOpenChange={setShiftDialogOpen}
+        service={zoneService}
+        serviceDisplay={zoneServiceDisplay || zoneService}
+        initialFromZone={shiftInitialZone}
+        zoneBadgeClass={zoneBadgeClass}
+        onShifted={async () => {
+          await Promise.all([loadStats(), fetchZones()]);
+        }}
+      />
 
       {/* Add / Edit Rate Dialog */}
       <Dialog open={rateDialogOpen} onOpenChange={setRateDialogOpen}>
