@@ -35,14 +35,16 @@ export const POST = createHandler({ errorMessage: "Error processing file" }, asy
   });
 
   const now = new Date();
-  await prisma.zoneUpload
-    .upsert({
-      where: { organizationId_service: { organizationId: session.organizationId, service: svc } },
-      update: { uploadedAt: now },
-      create: { organizationId: session.organizationId, service: svc, uploadedAt: now },
-    })
-    .catch(() => {});
-  await upsertRateFilename(session.organizationId, "", svc, "zone", file.name, now);
+  await Promise.all([
+    prisma.zoneUpload
+      .upsert({
+        where: { organizationId_service: { organizationId: session.organizationId, service: svc } },
+        update: { uploadedAt: now },
+        create: { organizationId: session.organizationId, service: svc, uploadedAt: now },
+      })
+      .catch(() => {}),
+    upsertRateFilename(session.organizationId, "", svc, "zone", file.name, now),
+  ]);
 
   return ok({
     success: true,
@@ -87,19 +89,19 @@ export const GET = createHandler(async ({ session, searchParams }) => {
       : {}),
   });
 
-  const [vendorRows, uploadRes, fileRes, distinctZones] = await Promise.all([
+  const metaPromises = [
     prisma.rate.findMany({ where: orgWhere(session, { service: svc }), select: { vendor: true }, distinct: ["vendor"] }),
     prisma.zoneUpload.findUnique({ where: { organizationId_service: { organizationId: session.organizationId, service: svc } }, select: { uploadedAt: true } }).catch(() => null),
     prisma.filename.findFirst({ where: orgWhere(session, { service: svc, fileType: "zone" }), select: { filename: true, uploadedAt: true } }).catch(() => null),
     prisma.zone.findMany({ where: orgWhere(session, { service: svc }), select: { zone: true }, distinct: ["zone"] }),
-  ]);
-
-  const vendors = vendorRows.map((v) => v.vendor);
-  const uploadedAt = fileRes?.uploadedAt ?? uploadRes?.uploadedAt ?? null;
-  const filename = fileRes?.filename ?? null;
-  const availableZoneBuckets = distinctZones.map((z) => z.zone).filter(Boolean);
+  ] as const;
 
   if (!hasIsActive && statusFilter === "inactive") {
+    const [vendorRows, uploadRes, fileRes, distinctZones] = await Promise.all(metaPromises);
+    const vendors = vendorRows.map((v) => v.vendor);
+    const uploadedAt = fileRes?.uploadedAt ?? uploadRes?.uploadedAt ?? null;
+    const filename = fileRes?.filename ?? null;
+    const availableZoneBuckets = distinctZones.map((z) => z.zone).filter(Boolean);
     if (paginated) {
       const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
       const limit = Math.min(200, Math.max(1, parseInt(searchParams.get("limit") || "25", 10) || 25));
@@ -136,7 +138,8 @@ export const GET = createHandler(async ({ session, searchParams }) => {
               ? { isActive: sortOrder }
               : { country: sortOrder };
 
-    const [zones, total] = await Promise.all([
+    const [vendorRows, uploadRes, fileRes, distinctZones, zones, total] = await Promise.all([
+      ...metaPromises,
       hasIsActive
         ? prisma.zone
             .findMany({
@@ -159,6 +162,11 @@ export const GET = createHandler(async ({ session, searchParams }) => {
       prisma.zone.count({ where }),
     ]);
 
+    const vendors = vendorRows.map((v) => v.vendor);
+    const uploadedAt = fileRes?.uploadedAt ?? uploadRes?.uploadedAt ?? null;
+    const filename = fileRes?.filename ?? null;
+    const availableZoneBuckets = distinctZones.map((z) => z.zone).filter(Boolean);
+
     return ok({
       success: true,
       data: zones.map((z) => ({ ...z, vendors, uploadedAt, filename })),
@@ -173,9 +181,18 @@ export const GET = createHandler(async ({ session, searchParams }) => {
     });
   }
 
-  const zones = hasIsActive
-    ? (await prisma.zone.findMany({ where, select: ZONE_SELECT_WITH_ACTIVE })).map(normalizeZoneActive)
-    : (await prisma.zone.findMany({ where, select: ZONE_SELECT_BASE })).map(normalizeZoneActive);
+  const [vendorRows, uploadRes, fileRes, distinctZones, zones] = await Promise.all([
+    ...metaPromises,
+    hasIsActive
+      ? prisma.zone.findMany({ where, select: ZONE_SELECT_WITH_ACTIVE }).then((rows) => rows.map(normalizeZoneActive))
+      : prisma.zone.findMany({ where, select: ZONE_SELECT_BASE }).then((rows) => rows.map(normalizeZoneActive)),
+  ]);
+
+  const vendors = vendorRows.map((v) => v.vendor);
+  const uploadedAt = fileRes?.uploadedAt ?? uploadRes?.uploadedAt ?? null;
+  const filename = fileRes?.filename ?? null;
+  const availableZoneBuckets = distinctZones.map((z) => z.zone).filter(Boolean);
+
   if (zones.length === 0) return ok({ success: false, message: "No zones found for service", data: [], availableZones: availableZoneBuckets });
 
   return ok({

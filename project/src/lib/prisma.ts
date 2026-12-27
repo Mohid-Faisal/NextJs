@@ -13,12 +13,71 @@ const datasourceUrl =
       ? `${baseUrl}?statement_cache_size=0`
       : undefined;
 
+// Operations that return primitives (number) or { count: number } and never Decimal instances.
+const SKIP_HYDRATE_OPS = new Set([
+  "count",
+  "updateMany",
+  "deleteMany",
+  "createMany",
+]);
+
+// Models with zero Decimal columns and zero relations to models with Decimal columns.
+const NON_DECIMAL_MODELS = new Set([
+  "RemoteArea",
+  "Zone",
+  "ZoneUpload",
+  "Rate",
+  "filename",
+  "vendorservice",
+  "DeliveryTime",
+  "Agency",
+  "Office",
+  "DeliveryStatus",
+  "ShippingMode",
+  "PackagingType",
+  "ServiceMode",
+  "HsCode",
+  "AppSetting",
+  "AuditLog",
+  "OrgSequence",
+  "MarketplaceVendor",
+  "MarketplaceInquiry",
+  "MarketplaceMessage",
+  "MarketplaceQuote",
+  "MarketplacePlanConfig",
+  "MarketplaceTaxRule",
+  "MarketplaceNotification",
+  "MarketplaceNotificationPreference",
+]);
+
+// JSON columns deserialized via JSON.parse can never contain Prisma Decimal instances.
+const NON_DECIMAL_JSON_KEYS = new Set([
+  "packages",
+  "packageTotals",
+  "calculatedValues",
+  "trackingStatusHistory",
+  "lineItems",
+  "remoteAreaCompanies",
+  "features",
+  "scopes",
+  "metadata",
+  "reviews",
+  "serviceModes",
+  "regionsServed",
+  "operatingCountries",
+  "invitedVendorEmails",
+  "attachments",
+  "journeyEvents",
+  "viewedVendorIds",
+]);
+
 function hydrateDecimals(value: unknown): unknown {
   if (value === null || typeof value !== "object") return value;
   if (value instanceof Decimal) return value.toNumber();
   if (value instanceof Date) return value;
   if (typeof Buffer !== "undefined" && Buffer.isBuffer(value)) return value;
   if (Array.isArray(value)) {
+    if (value.length === 0) return value;
     let out: unknown[] | null = null;
     for (let i = 0; i < value.length; i++) {
       const prev = value[i];
@@ -39,6 +98,10 @@ function hydrateDecimals(value: unknown): unknown {
   for (const k in record) {
     if (!Object.prototype.hasOwnProperty.call(record, k)) continue;
     const prev = record[k];
+    if (NON_DECIMAL_JSON_KEYS.has(k) || prev === null || typeof prev !== "object") {
+      if (out) out[k] = prev;
+      continue;
+    }
     const next = hydrateDecimals(prev);
     if (next !== prev) {
       if (!out) {
@@ -75,8 +138,11 @@ const basePrisma =
 export const prisma = basePrisma.$extends({
   query: {
     $allModels: {
-      async $allOperations({ args, query }) {
+      async $allOperations({ model, operation, args, query }) {
         const result = await query(args);
+        if (SKIP_HYDRATE_OPS.has(operation) || (model && NON_DECIMAL_MODELS.has(model))) {
+          return result;
+        }
         return hydrateDecimals(result);
       },
     },
