@@ -5,7 +5,7 @@ import { money, round2 } from "@/lib/core/format";
 import { getAccountingLockDate, referencesOverlap } from "@/lib/accounts/accountingGuards";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const SUMMARY_CACHE_TTL_MS = 30_000;
+const SUMMARY_CACHE_TTL_MS = 120_000;
 const PENDING_COS_CAP = 250;
 const DUPLICATE_PAYMENTS_CAP = 100;
 
@@ -22,6 +22,7 @@ type HealthSummary = {
 
 type CacheEntry = { data: HealthSummary; expiresAt: number };
 const summaryCache = new Map<number, CacheEntry>();
+const inflightSummary = new Map<number, Promise<HealthSummary>>();
 
 function pruneExpiredCache(now: number) {
   if (summaryCache.size <= 100) return;
@@ -43,7 +44,13 @@ export const GET = createHandler(
       if (cached && cached.expiresAt > now) {
         return ok(cached.data);
       }
+      const existingInflight = inflightSummary.get(orgId);
+      if (existingInflight) {
+        return ok(await existingInflight);
+      }
     }
+
+    const computeHealth = async () => {
 
     const since18m = new Date(now - 548 * DAY_MS);
     const since12m = new Date(now - 365 * DAY_MS);
@@ -499,7 +506,7 @@ export const GET = createHandler(
     pruneExpiredCache(Date.now());
     summaryCache.set(orgId, { data: counts, expiresAt: Date.now() + SUMMARY_CACHE_TTL_MS });
 
-    if (summaryOnly) return ok(counts);
+    if (summaryOnly) return { counts, detail: null };
 
     const pendingCosShipments = (
       pendingCosResult as Array<{
@@ -574,14 +581,35 @@ export const GET = createHandler(
       description: je.description,
     }));
 
-    return ok({
-      ...counts,
-      pendingCosShipments,
-      inflatedCosShipments,
-      partyDrift,
-      invoiceStatusMismatches,
-      unbalancedJournalEntries,
-      possibleDuplicates,
-    });
+    return {
+      counts,
+      detail: {
+        ...counts,
+        pendingCosShipments,
+        inflatedCosShipments,
+        partyDrift,
+        invoiceStatusMismatches,
+        unbalancedJournalEntries,
+        possibleDuplicates,
+      },
+    };
+    };
+
+    if (summaryOnly) {
+      const promise = computeHealth()
+        .then((r) => r.counts)
+        .finally(() => {
+          if (inflightSummary.get(orgId) === promise) {
+            inflightSummary.delete(orgId);
+          }
+        });
+      if (!fresh) {
+        inflightSummary.set(orgId, promise);
+      }
+      return ok(await promise);
+    }
+
+    const result = await computeHealth();
+    return ok(result.detail ?? result.counts);
   }
 );

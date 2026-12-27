@@ -31,9 +31,24 @@ export const GET = createHandler(
       prisma.journalEntry.count({ where }),
       prisma.journalEntry.findMany({
         where,
-        include: {
+        select: {
+          id: true,
+          entryNumber: true,
+          date: true,
+          description: true,
+          reference: true,
+          totalDebit: true,
+          totalCredit: true,
+          isPosted: true,
+          postedAt: true,
           lines: {
-            include: {
+            select: {
+              id: true,
+              accountId: true,
+              debitAmount: true,
+              creditAmount: true,
+              description: true,
+              reference: true,
               account: { select: { id: true, code: true, accountName: true, category: true, type: true } },
             },
           },

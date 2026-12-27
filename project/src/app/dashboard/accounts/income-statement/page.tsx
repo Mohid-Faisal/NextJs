@@ -9,19 +9,18 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { ExportMenu, PageHeader } from "@/components/dashboard";
-import { useApiMutation, useApiQuery } from "@/hooks";
+import { useApiMutation } from "@/hooks";
 import { resolvePeriodDateRange } from "@/lib/accounts/periodDateRange";
 import {
+  accountDelta,
   buildComparativeSlices,
   combineAccountBalances,
-  computeAccountBalances,
   formatLongDate,
   formatWholeMoney,
   StatementLoading,
   StatementSection,
   summarizeIncomePeriod,
   type AccountBalance,
-  type AccountBookEntry,
   type ChartOfAccount,
   type PeriodResult,
   type StatementPeriodColumn,
@@ -61,12 +60,6 @@ export default function IncomeStatementPage() {
   const [statement, setStatement] = useState<StatementState>(EMPTY_STATE);
   const [fetching, setFetching] = useState(false);
 
-  const { data: accountsRes, loading: accountsLoading } = useApiQuery<{ data?: ChartOfAccount[] }>(
-    "/api/chart-of-accounts",
-    { limit: 1000 },
-    { toastError: "Failed to load chart of accounts" }
-  );
-  const accounts = useMemo(() => accountsRes?.data ?? [], [accountsRes]);
   const slices = useMemo(() => buildComparativeSlices(periodType, startDate, endDate), [periodType, startDate, endDate]);
 
   const handlePeriodChange = (next: PeriodType) => {
@@ -79,21 +72,63 @@ export default function IncomeStatementPage() {
   };
 
   const loadStatement = useCallback(async () => {
-    if (accounts.length === 0 || !startDate || !endDate) return;
+    if (!startDate || !endDate) return;
     setFetching(true);
     try {
-      const fetchRange = async (from: string, to: string) => {
-        const res = await fetch(`/api/account-books?limit=all&dateFrom=${from}&dateTo=${to}`);
-        return (await res.json()) as { success?: boolean; payments?: AccountBookEntry[] };
+      const isMonthly = ["last3month", "last6month", "year", "financialyear"].includes(periodType);
+      const groupBy = slices.length > 0 ? (isMonthly ? "month" : "year") : "none";
+      const params = new URLSearchParams({
+        mode: "income-statement",
+        dateFrom: startDate,
+        dateTo: endDate,
+        groupBy,
+      });
+      const res = await fetch(`/api/accounts/gl-summary?${params.toString()}`);
+      const json = (await res.json()) as {
+        success?: boolean;
+        accounts?: ChartOfAccount[];
+        aggregates?: Array<{ accountId: number; bucket: string; totalDebit: number; totalCredit: number }>;
       };
+      if (!res.ok || !json.success || !Array.isArray(json.accounts)) {
+        toast.error("Failed to load account balances");
+        return;
+      }
+
+      const accounts = json.accounts;
+      const aggregates = json.aggregates ?? [];
+
+      const buildBalancesForBucket = (bucketFilter?: string): AccountBalance[] => {
+        const map = new Map<number, AccountBalance>();
+        for (const acc of accounts) {
+          map.set(acc.id, {
+            accountId: acc.id,
+            accountCode: acc.code,
+            accountName: acc.accountName,
+            category: acc.category,
+            type: acc.type,
+            balance: 0,
+            debitAmount: 0,
+            creditAmount: 0,
+          });
+        }
+        for (const agg of aggregates) {
+          if (bucketFilter !== undefined && agg.bucket !== bucketFilter) continue;
+          const row = map.get(agg.accountId);
+          if (!row) continue;
+          const d = Number(agg.totalDebit) || 0;
+          const c = Number(agg.totalCredit) || 0;
+          row.balance += accountDelta(row.category, d, c);
+          row.debitAmount += d;
+          row.creditAmount += c;
+        }
+        return Array.from(map.values());
+      };
+
       if (slices.length > 0) {
-        const periods = await Promise.all(
-          slices.map(async (s) => {
-            const json = await fetchRange(s.startDate, s.endDate);
-            const bals = json.success && json.payments ? computeAccountBalances(accounts, json.payments, ["Revenue", "Expense"]) : [];
-            return summarizeIncomePeriod(bals, s.label, s.startDate, s.endDate);
-          })
-        );
+        const periods = slices.map((s) => {
+          const bucketKey = isMonthly ? s.startDate.slice(0, 7) : s.label;
+          return summarizeIncomePeriod(buildBalancesForBucket(bucketKey), s.label, s.startDate, s.endDate);
+        });
         setStatement({
           revenues: combineAccountBalances(periods.map((p) => p.revenues)),
           expenses: combineAccountBalances(periods.map((p) => p.expenses)),
@@ -105,12 +140,7 @@ export default function IncomeStatementPage() {
           periods,
         });
       } else {
-        const json = await fetchRange(startDate, endDate);
-        if (!json.success || !json.payments) {
-          toast.error("Failed to load account balances");
-          return;
-        }
-        const single = summarizeIncomePeriod(computeAccountBalances(accounts, json.payments, ["Revenue", "Expense"]), "", startDate, endDate);
+        const single = summarizeIncomePeriod(buildBalancesForBucket(), "", startDate, endDate);
         setStatement({ ...single, periods: [] });
       }
     } catch {
@@ -118,7 +148,7 @@ export default function IncomeStatementPage() {
     } finally {
       setFetching(false);
     }
-  }, [accounts, startDate, endDate, slices]);
+  }, [periodType, startDate, endDate, slices]);
 
   useEffect(() => {
     void loadStatement();
@@ -155,7 +185,7 @@ export default function IncomeStatementPage() {
         }))
       : undefined;
 
-  const loading = accountsLoading || fetching;
+  const loading = fetching;
   const opExp = statement.totalExpenses - statement.costOfService;
   const pctOfRev = (v: number) => (statement.totalRevenue > 0 ? `${((v / statement.totalRevenue) * 100).toFixed(1)}%` : "N/A");
 

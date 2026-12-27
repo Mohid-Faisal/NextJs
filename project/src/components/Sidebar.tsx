@@ -105,12 +105,15 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
     };
     const onApprovalsUpdated = () => { void loadApprovals(true); };
     const onAlertsUpdated = () => { void loadAlerts(true); };
-    void loadApprovals(false);
-    void loadAlerts(false);
+    const timer = window.setTimeout(() => {
+      void loadApprovals(false);
+      void loadAlerts(false);
+    }, 1200);
     window.addEventListener("pending-approvals-updated", onApprovalsUpdated);
     window.addEventListener("saas-alerts-updated", onAlertsUpdated);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
       window.removeEventListener("pending-approvals-updated", onApprovalsUpdated);
       window.removeEventListener("saas-alerts-updated", onAlertsUpdated);
     };
@@ -134,10 +137,13 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
       } catch { /* ignore */ }
     };
     const onHealthUpdated = () => { void loadHealth(true); };
-    void loadHealth(false);
+    const timer = window.setTimeout(() => {
+      void loadHealth(false);
+    }, 1200);
     window.addEventListener("accounting-health-updated", onHealthUpdated);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
       window.removeEventListener("accounting-health-updated", onHealthUpdated);
     };
   }, [canBillingOrRev, hasAccountsFeature]);

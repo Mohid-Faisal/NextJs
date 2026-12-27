@@ -44,7 +44,7 @@ export default function JournalEntriesPage() {
   );
 
   const { data: entriesRes, loading, refetch } = useApiQuery<{ data?: JournalEntry[]; total?: number }>("/api/journal-entries", queryParams, { toastError: "Failed to fetch journal entries" });
-  const { data: accountsRes, loading: accountsLoading } = useApiQuery<{ data?: ChartOfAccount[] }>("/api/chart-of-accounts", { limit: 1000 });
+  const { data: accountsRes, loading: accountsLoading } = useApiQuery<{ data?: ChartOfAccount[] }>("/api/chart-of-accounts", { limit: 1000 }, { enabled: isAddOpen, staleTimeMs: 5 * 60_000 });
 
   const entries = entriesRes?.data ?? [];
   const total = entriesRes?.total ?? 0;

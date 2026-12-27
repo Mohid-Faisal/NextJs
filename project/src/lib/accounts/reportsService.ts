@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { SessionPayload } from "@/lib/core/auth";
 import { orgWhere } from "@/lib/core/tenant";
@@ -53,20 +54,52 @@ function summarizeParties(rows: Array<{ id: number; CompanyName: string; PersonN
 export async function getFinancialSummary(session: SessionPayload, searchParams: URLSearchParams) {
   const { period, from, to, dateFilter, prevDateFilter } = parseReportRange(searchParams, "last6month");
   const trendStart = from ?? new Date(to.getFullYear(), to.getMonth() - 11, 1, 0, 0, 0, 0);
+  const orgId = session.organizationId;
   const org = orgWhere(session);
-  const jeLineSelect = { accountId: true, debitAmount: true, creditAmount: true } as const;
+  type RawLineSum = { accountId: number | bigint; totalDebit: unknown; totalCredit: unknown };
+  type RawTrendLineSum = { accountId: number | bigint; ym: string | null; totalDebit: unknown; totalCredit: unknown };
+
+  const periodDateCond = from
+    ? Prisma.sql`j.date >= ${from} AND j.date <= ${to}`
+    : Prisma.sql`j.date <= ${to}`;
 
   const [
     accounts, periodLines, prevPeriodLines, allBalanceLines, periodPayments, prevPeriodPayments,
     trendLines, trendPayments, customers, vendors, invoiceStatusGroups, recentPayments,
   ] = await Promise.all([
     prisma.chartOfAccount.findMany({ where: orgWhere(session, { isActive: true }), select: { id: true, code: true, accountName: true, category: true, type: true } }),
-    prisma.journalEntryLine.findMany({ where: { journalEntry: { ...org, date: dateFilter } }, select: jeLineSelect }),
-    prevDateFilter ? prisma.journalEntryLine.findMany({ where: { journalEntry: { ...org, date: prevDateFilter } }, select: jeLineSelect }) : Promise.resolve([]),
-    prisma.journalEntryLine.findMany({ where: { journalEntry: { ...org, date: { lte: to } } }, select: jeLineSelect }),
+    prisma.$queryRaw<RawLineSum[]>(Prisma.sql`
+      SELECT l.accountId AS accountId, COALESCE(SUM(l.debitAmount), 0) AS totalDebit, COALESCE(SUM(l.creditAmount), 0) AS totalCredit
+      FROM \`JournalEntryLine\` l
+      INNER JOIN \`JournalEntry\` j ON j.id = l.journalEntryId
+      WHERE j.organizationId = ${orgId} AND ${periodDateCond}
+      GROUP BY l.accountId
+    `),
+    prevDateFilter
+      ? prisma.$queryRaw<RawLineSum[]>(Prisma.sql`
+          SELECT l.accountId AS accountId, COALESCE(SUM(l.debitAmount), 0) AS totalDebit, COALESCE(SUM(l.creditAmount), 0) AS totalCredit
+          FROM \`JournalEntryLine\` l
+          INNER JOIN \`JournalEntry\` j ON j.id = l.journalEntryId
+          WHERE j.organizationId = ${orgId} AND j.date >= ${prevDateFilter.gte} AND j.date <= ${prevDateFilter.lte}
+          GROUP BY l.accountId
+        `)
+      : Promise.resolve([] as RawLineSum[]),
+    prisma.$queryRaw<RawLineSum[]>(Prisma.sql`
+      SELECT l.accountId AS accountId, COALESCE(SUM(l.debitAmount), 0) AS totalDebit, COALESCE(SUM(l.creditAmount), 0) AS totalCredit
+      FROM \`JournalEntryLine\` l
+      INNER JOIN \`JournalEntry\` j ON j.id = l.journalEntryId
+      WHERE j.organizationId = ${orgId} AND j.date <= ${to}
+      GROUP BY l.accountId
+    `),
     prisma.payment.findMany({ where: orgWhere(session, { date: dateFilter }), select: { transactionType: true, amount: true, mode: true, toPartyType: true } }),
     prevDateFilter ? prisma.payment.findMany({ where: orgWhere(session, { date: prevDateFilter }), select: { transactionType: true, amount: true } }) : Promise.resolve([]),
-    prisma.journalEntryLine.findMany({ where: { journalEntry: { ...org, date: { gte: trendStart, lte: to } } }, select: { ...jeLineSelect, journalEntry: { select: { date: true } } } }),
+    prisma.$queryRaw<RawTrendLineSum[]>(Prisma.sql`
+      SELECT l.accountId AS accountId, DATE_FORMAT(j.date, '%Y-%m') AS ym, COALESCE(SUM(l.debitAmount), 0) AS totalDebit, COALESCE(SUM(l.creditAmount), 0) AS totalCredit
+      FROM \`JournalEntryLine\` l
+      INNER JOIN \`JournalEntry\` j ON j.id = l.journalEntryId
+      WHERE j.organizationId = ${orgId} AND j.date >= ${trendStart} AND j.date <= ${to}
+      GROUP BY l.accountId, DATE_FORMAT(j.date, '%Y-%m')
+    `),
     prisma.payment.findMany({ where: orgWhere(session, { date: { gte: trendStart, lte: to } }), select: { date: true, transactionType: true, amount: true } }),
     prisma.customers.findMany({ where: org, select: { id: true, CompanyName: true, PersonName: true, currentBalance: true, creditLimit: true } }),
     prisma.vendors.findMany({ where: org, select: { id: true, CompanyName: true, PersonName: true, currentBalance: true, creditLimit: true } }),
@@ -85,10 +118,10 @@ export async function getFinancialSummary(session: SessionPayload, searchParams:
   let totalRevenue = 0;
   let totalExpense = 0;
   for (const l of periodLines) {
-    const acc = accountMap.get(l.accountId);
+    const acc = accountMap.get(Number(l.accountId));
     if (!acc) continue;
-    const d = money(l.debitAmount);
-    const c = money(l.creditAmount);
+    const d = Number(l.totalDebit) || 0;
+    const c = Number(l.totalCredit) || 0;
     if (acc.category === "Revenue") {
       totalRevenue += c - d;
       revenueByAccount.set(acc.accountName, (revenueByAccount.get(acc.accountName) || 0) + (c - d));
@@ -106,10 +139,12 @@ export async function getFinancialSummary(session: SessionPayload, searchParams:
   let prevExpense: number | null = prevDateFilter ? 0 : null;
   if (prevDateFilter) {
     for (const l of prevPeriodLines) {
-      const acc = accountMap.get(l.accountId);
+      const acc = accountMap.get(Number(l.accountId));
       if (!acc) continue;
-      if (acc.category === "Revenue") prevRevenue = (prevRevenue ?? 0) + (money(l.creditAmount) - money(l.debitAmount));
-      else if (acc.category === "Expense") prevExpense = (prevExpense ?? 0) + (money(l.debitAmount) - money(l.creditAmount));
+      const d = Number(l.totalDebit) || 0;
+      const c = Number(l.totalCredit) || 0;
+      if (acc.category === "Revenue") prevRevenue = (prevRevenue ?? 0) + (c - d);
+      else if (acc.category === "Expense") prevExpense = (prevExpense ?? 0) + (d - c);
     }
     prevRevenue = round2(prevRevenue ?? 0);
     prevExpense = round2(prevExpense ?? 0);
@@ -121,10 +156,10 @@ export async function getFinancialSummary(session: SessionPayload, searchParams:
   let totalEquity = 0;
   let cashAndBankBalance = 0;
   for (const l of allBalanceLines) {
-    const acc = accountMap.get(l.accountId);
+    const acc = accountMap.get(Number(l.accountId));
     if (!acc) continue;
-    const d = money(l.debitAmount);
-    const c = money(l.creditAmount);
+    const d = Number(l.totalDebit) || 0;
+    const c = Number(l.totalCredit) || 0;
     if (acc.category === "Asset") {
       totalAssets += d - c;
       if (/cash|bank/i.test(acc.accountName) || /cash|bank/i.test(acc.type)) cashAndBankBalance += d - c;
@@ -170,11 +205,13 @@ export async function getFinancialSummary(session: SessionPayload, searchParams:
     monthKeysBetween(trendStart, to).map((k) => [k, { monthKey: k, month: monthLabel(k), revenue: 0, expenses: 0, netProfit: 0, cashInflow: 0, cashOutflow: 0 }])
   );
   for (const l of trendLines) {
-    const acc = accountMap.get(l.accountId);
-    const b = acc ? monthBuckets.get(monthKey(new Date(l.journalEntry.date))) : undefined;
+    const acc = accountMap.get(Number(l.accountId));
+    const b = acc && l.ym ? monthBuckets.get(String(l.ym)) : undefined;
     if (!acc || !b) continue;
-    if (acc.category === "Revenue") b.revenue += money(l.creditAmount) - money(l.debitAmount);
-    else if (acc.category === "Expense") b.expenses += money(l.debitAmount) - money(l.creditAmount);
+    const d = Number(l.totalDebit) || 0;
+    const c = Number(l.totalCredit) || 0;
+    if (acc.category === "Revenue") b.revenue += c - d;
+    else if (acc.category === "Expense") b.expenses += d - c;
   }
   for (const p of trendPayments) {
     const b = monthBuckets.get(monthKey(new Date(p.date)));

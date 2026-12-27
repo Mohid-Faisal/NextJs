@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import Country from "country-state-city/lib/country";
 import { prisma } from "@/lib/prisma";
-import { requireApiSession } from "@/lib/auth/requireApiSession";
-import { orgWhere } from "@/lib/tenant/prismaScope";
+import { getSession } from "@/lib/core/auth";
 import {
   getCarrierLogo,
   getCountrySearchAliases,
@@ -31,14 +30,50 @@ type CandidateRow = {
 
 export async function GET(req: NextRequest) {
   try {
-    const auth = await requireApiSession(req);
-    if (auth.error) return auth.error;
-    const session = auth.session;
-
     const { searchParams } = new URL(req.url);
+    const session = await getSession(req);
+    let organizationId: number;
+
+    if (session) {
+      organizationId = session.organizationId;
+    } else if (searchParams.get("public") === "1") {
+      const [globalRow, remoteAreaRow] = await Promise.all([
+        prisma.appSetting.findUnique({ where: { key: "public_tools_disabled" } }),
+        prisma.appSetting.findUnique({ where: { key: "public_remote_area_enabled" } }),
+      ]);
+      const disabled = globalRow?.value == null ? true : globalRow.value !== "false";
+      const remoteAreaEnabled =
+        remoteAreaRow?.value == null ? !disabled : remoteAreaRow.value === "true";
+
+      if (disabled || !remoteAreaEnabled) {
+        return NextResponse.json(
+          { success: false, message: "Unauthorized" },
+          { status: 401 }
+        );
+      }
+
+      const primaryOrg =
+        (await prisma.organization.findUnique({ where: { id: 1 }, select: { id: true } })) ??
+        (await prisma.organization.findFirst({ orderBy: { id: "asc" }, select: { id: true } }));
+
+      if (!primaryOrg) {
+        return NextResponse.json(
+          { success: false, message: "Organization not found" },
+          { status: 404 }
+        );
+      }
+      organizationId = primaryOrg.id;
+    } else {
+      return NextResponse.json(
+        { success: false, message: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
     const countryParam = (searchParams.get("country") || "").trim();
     const cityParam = (searchParams.get("city") || "").trim();
     const postalParam = (searchParams.get("postalCode") || "").trim();
+    const includeCount = searchParams.get("includeCount") !== "0";
 
     if (!countryParam) {
       return NextResponse.json(
@@ -62,15 +97,17 @@ export async function GET(req: NextRequest) {
     const countryName = countryObj?.name || countryParam;
     const aliases = getCountrySearchAliases(countryCode, countryName);
 
-    const countryWhere = orgWhere(session, {
+    const countryWhere = {
+      organizationId,
       OR: [
         { country: { in: aliases } },
         { country: { contains: countryName } },
         { iataCode: { in: aliases } },
       ],
-    });
+    };
 
-    const isPureNumericPostal = Boolean(postalParam) && !cityParam && /^\d+(\.\d+)?$/.test(postalParam.trim());
+    const isPureNumericPostal =
+      Boolean(postalParam) && /^\d+(\.\d+)?$/.test(postalParam.trim());
 
     let candidateRows: CandidateRow[];
     let scannedRows: number;
@@ -79,37 +116,56 @@ export async function GET(req: NextRequest) {
       const qTrim = normalizePostal(postalParam);
       const qCompact = qTrim.replace(/\s+/g, "");
       const qNum = Number(qTrim);
-      const lowerAliases = aliases.map((a) => a.toLowerCase());
-      const likeName = `%${countryName.toLowerCase()}%`;
+      const likeName = `%${countryName}%`;
       const postalCond =
         qCompact.length >= 3
           ? Prisma.sql`(REPLACE(UPPER(\`low\`), ' ', '') LIKE ${`%${qCompact}%`} OR REPLACE(UPPER(\`high\`), ' ', '') LIKE ${`%${qCompact}%`})`
           : Prisma.sql`(REPLACE(UPPER(TRIM(\`low\`)), ' ', '') = ${qCompact} OR REPLACE(UPPER(TRIM(\`high\`)), ' ', '') = ${qCompact})`;
 
-      const [totalForCountry, rawCandidates] = await Promise.all([
-        prisma.remoteArea.count({ where: countryWhere }),
-        prisma.$queryRaw<CandidateRow[]>(Prisma.sql`
-          SELECT id, company, country, iataCode, low, high, city, filename
-          FROM \`RemoteArea\`
-          WHERE organizationId = ${session.organizationId}
-            AND (
-              LOWER(country) IN (${Prisma.join(lowerAliases)})
-              OR LOWER(country) LIKE ${likeName}
-              OR LOWER(iataCode) IN (${Prisma.join(lowerAliases)})
+      const matchCond = cityParam
+        ? Prisma.sql`(
+            ${postalCond}
+            OR (
+              \`low\` REGEXP '^[0-9]+(\\.[0-9]+)?$'
+              AND \`high\` REGEXP '^[0-9]+(\\.[0-9]+)?$'
+              AND LEAST(CAST(\`low\` AS DECIMAL(20,4)), CAST(\`high\` AS DECIMAL(20,4))) <= ${qNum}
+              AND GREATEST(CAST(\`low\` AS DECIMAL(20,4)), CAST(\`high\` AS DECIMAL(20,4))) >= ${qNum}
             )
-            AND (
-              ${postalCond}
-              OR (
-                \`low\` REGEXP '^[0-9]+(\\.[0-9]+)?$'
-                AND \`high\` REGEXP '^[0-9]+(\\.[0-9]+)?$'
-                AND LEAST(CAST(\`low\` AS DECIMAL(20,4)), CAST(\`high\` AS DECIMAL(20,4))) <= ${qNum}
-                AND GREATEST(CAST(\`low\` AS DECIMAL(20,4)), CAST(\`high\` AS DECIMAL(20,4))) >= ${qNum}
-              )
+            OR LOWER(\`city\`) LIKE ${`%${cityParam.toLowerCase()}%`}
+          )`
+        : Prisma.sql`(
+            ${postalCond}
+            OR (
+              \`low\` REGEXP '^[0-9]+(\\.[0-9]+)?$'
+              AND \`high\` REGEXP '^[0-9]+(\\.[0-9]+)?$'
+              AND LEAST(CAST(\`low\` AS DECIMAL(20,4)), CAST(\`high\` AS DECIMAL(20,4))) <= ${qNum}
+              AND GREATEST(CAST(\`low\` AS DECIMAL(20,4)), CAST(\`high\` AS DECIMAL(20,4))) >= ${qNum}
             )
-        `),
-      ]);
-      scannedRows = totalForCountry;
-      candidateRows = rawCandidates;
+          )`;
+
+      const rawCandidatesPromise = prisma.$queryRaw<CandidateRow[]>(Prisma.sql`
+        SELECT id, company, country, iataCode, low, high, city, filename
+        FROM \`RemoteArea\`
+        WHERE organizationId = ${organizationId}
+          AND (
+            country IN (${Prisma.join(aliases)})
+            OR country LIKE ${likeName}
+            OR iataCode IN (${Prisma.join(aliases)})
+          )
+          AND ${matchCond}
+      `);
+
+      if (includeCount) {
+        const [totalForCountry, rawCandidates] = await Promise.all([
+          prisma.remoteArea.count({ where: countryWhere }),
+          rawCandidatesPromise,
+        ]);
+        scannedRows = totalForCountry;
+        candidateRows = rawCandidates;
+      } else {
+        candidateRows = await rawCandidatesPromise;
+        scannedRows = candidateRows.length;
+      }
     } else {
       const rows = await prisma.remoteArea.findMany({
         where: {

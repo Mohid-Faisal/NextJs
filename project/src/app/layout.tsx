@@ -118,6 +118,7 @@ export default function RootLayout({
           height={3}
           showSpinner={false}
           shadow="0 0 10px #C93412, 0 0 5px #C93412"
+          zIndex={99999}
         />
         <TopLoaderFetch />
         <ThemeProvider

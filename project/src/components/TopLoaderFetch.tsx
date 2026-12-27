@@ -3,54 +3,95 @@
 import { useEffect } from "react";
 import { startProgress, stopProgress } from "@/lib/toploader";
 
+const BACKGROUND_SKIP_PATHS = [
+  "/api/user-activity",
+  "/api/notifications",
+  "/api/marketplace/notifications",
+  "/api/accounts/health?summary=true",
+  "/api/saas/pending-approvals",
+  "/api/saas/alerts",
+  "/api/public-tools",
+  "/api/currency/rates",
+  "/api/auth/session",
+  "/api/org/current",
+  "/api/settings/custom?key=settings_role_permissions",
+];
+
+function hasPrefetchHeader(headers: HeadersInit | undefined): boolean {
+  if (!headers) return false;
+
+  const isSkipKeyValue = (key: string, value: string): boolean => {
+    const k = key.toLowerCase();
+    const v = value.toLowerCase();
+    if (k === "purpose" && v === "prefetch") return true;
+    if (k === "x-middleware-preflight" && v === "1") return true;
+    if ((k === "next-router-prefetch" || k === "next-router-segment-prefetch") && v.length > 0) {
+      return true;
+    }
+    return false;
+  };
+
+  if (headers instanceof Headers) {
+    let found = false;
+    headers.forEach((value, key) => {
+      if (isSkipKeyValue(key, value)) found = true;
+    });
+    return found;
+  }
+
+  if (Array.isArray(headers)) {
+    return headers.some(([k, v]) => isSkipKeyValue(String(k), String(v)));
+  }
+
+  if (typeof headers === "object") {
+    return Object.entries(headers).some(([k, v]) => v != null && isSkipKeyValue(k, String(v)));
+  }
+
+  return false;
+}
+
+function getRequestUrl(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  if (input instanceof URL) return input.href;
+  if (input && typeof input === "object" && "url" in input) {
+    return String((input as { url?: unknown }).url ?? "");
+  }
+  return "";
+}
+
 /**
- * This component patches the global `fetch` so that any fetch request
- * automatically triggers the top progress bar.
- * Uses ref-counting so the bar stays open if a page is also holding it.
+ * Patches global `fetch` once so user/page API requests automatically drive the
+ * top progress bar without double-wrapping under React Strict Mode or flashing
+ * on Next.js prefetches and background polling endpoints.
  */
 export default function TopLoaderFetch() {
   useEffect(() => {
-    const originalFetch = window.fetch;
+    const w = window as Window & { __pssTopLoaderWrapped?: boolean };
+    if (w.__pssTopLoaderWrapped) return;
+    w.__pssTopLoaderWrapped = true;
 
-    window.fetch = async (...args) => {
-      const url = typeof args[0] === "string"
-        ? args[0]
-        : (args[0] instanceof URL
-          ? args[0].href
-          : (args[0] && typeof args[0] === "object" && "url" in args[0]
-            ? (args[0] as any).url
-            : ""));
+    const originalFetch = window.fetch.bind(window);
 
+    window.fetch = async (...args: Parameters<typeof fetch>) => {
+      const url = getRequestUrl(args[0]);
       const options = args[1];
-      const headers = options?.headers;
+      const reqHeaders =
+        options?.headers ??
+        (args[0] && typeof args[0] === "object" && "headers" in args[0]
+          ? (args[0] as Request).headers
+          : undefined);
 
-      // Identify Next.js prefetch or data preflight requests
-      let isPrefetch = false;
-      if (headers) {
-        if (headers instanceof Headers) {
-          isPrefetch = headers.get("Purpose") === "prefetch" || headers.get("x-middleware-preflight") === "1";
-        } else if (Array.isArray(headers)) {
-          isPrefetch = headers.some(([k, v]) => k.toLowerCase() === "purpose" && v === "prefetch");
-        } else if (typeof headers === "object") {
-          const h = headers as Record<string, string>;
-          const purposeKey = Object.keys(h).find(k => k.toLowerCase() === "purpose");
-          const preflightKey = Object.keys(h).find(k => k.toLowerCase() === "x-middleware-preflight");
-          isPrefetch = Boolean((purposeKey && h[purposeKey] === "prefetch") || (preflightKey && h[preflightKey] === "1"));
-        }
-      }
-
-      // Skip progress bar for Next.js internal chunks, hot-reload, and background telemetry
+      const isPrefetch = hasPrefetchHeader(reqHeaders);
       const isNextAsset = url.includes("/_next/") || url.includes("hot-update");
-      const isTelemetry = url.includes("/api/user-activity") || url.includes("/api/notifications");
+      const isBackground = BACKGROUND_SKIP_PATHS.some((p) => url.includes(p));
 
-      if (isPrefetch || isNextAsset || isTelemetry) {
+      if (isPrefetch || isNextAsset || isBackground) {
         return originalFetch(...args);
       }
 
       startProgress();
       try {
-        const response = await originalFetch(...args);
-        return response;
+        return await originalFetch(...args);
       } finally {
         stopProgress();
       }
@@ -58,6 +99,7 @@ export default function TopLoaderFetch() {
 
     return () => {
       window.fetch = originalFetch;
+      w.__pssTopLoaderWrapped = false;
     };
   }, []);
 

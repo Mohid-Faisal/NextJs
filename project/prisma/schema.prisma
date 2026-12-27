@@ -386,6 +386,8 @@ model RemoteArea {
 
   @@index([organizationId])
   @@index([organizationId, company])
+  @@index([organizationId, country])
+  @@index([organizationId, iataCode])
 }
 
 model Rate {
@@ -516,6 +518,7 @@ model Payment {
 
   @@index([organizationId])
   @@index([organizationId, invoice])
+  @@index([organizationId, date])
   @@unique([organizationId, reference])
 }
 
@@ -652,6 +655,8 @@ model JournalEntry {
 
   @@unique([organizationId, entryNumber])
   @@index([organizationId])
+  @@index([organizationId, date])
+  @@index([organizationId, isPosted, date])
   @@index([organizationId, paymentId])
   @@index([organizationId, invoiceId])
 }
@@ -672,6 +677,7 @@ model JournalEntryLine {
   createdAt      DateTime       @default(now())
 
   @@index([organizationId])
+  @@index([organizationId, accountId])
   @@index([journalEntryId])
   @@index([accountId])
 }

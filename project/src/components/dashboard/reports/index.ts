@@ -5,6 +5,7 @@ export {
   combineAccountBalances,
   summarizeIncomePeriod,
   buildComparativeSlices,
+  computeBalanceSheetFromAggregates,
   computeBalanceSheet,
   formatWholeMoney,
   formatDateTime24,
@@ -14,6 +15,7 @@ export {
   type AccountBalance,
   type AccountBookEntry,
   type PeriodResult,
+  type BalanceSheetAggregateRow,
   type BalanceSheetResult,
 } from "./glAccountMath";
 
