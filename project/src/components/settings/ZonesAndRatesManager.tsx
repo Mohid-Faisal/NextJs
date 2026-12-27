@@ -20,6 +20,7 @@ import {
   Layers,
   PlusCircle,
   RefreshCw,
+  RotateCcw,
   Search,
   Table2,
   Trash2,
@@ -69,6 +70,7 @@ import {
 import { ZoneCountryAutofillFields } from "./ZoneCountryAutofillFields";
 import { RenameZoneDialog } from "./RenameZoneDialog";
 import { ShiftCountriesDialog } from "./ShiftCountriesDialog";
+import { RestoreZonesDialog, saveZoneDeleteBackup } from "./RestoreZonesDialog";
 import type {
   RateRow,
   ZoneLookupPayload,
@@ -190,6 +192,7 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
   const [zoneViewMode, setZoneViewMode] = useState<"table" | "matrix">("table");
   const [renameZoneTarget, setRenameZoneTarget] = useState<{ zone: string; count: number } | null>(null);
   const [shiftDialogOpen, setShiftDialogOpen] = useState(false);
+  const [restoreDialogOpen, setRestoreDialogOpen] = useState(false);
   const [shiftInitialZone, setShiftInitialZone] = useState<string>("all");
   const [draggedZoneEntry, setDraggedZoneEntry] = useState<ZoneRow | null>(null);
   const [dragOverZone, setDragOverZone] = useState<string | null>(null);
@@ -893,14 +896,76 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
     setDeleting(true);
     try {
       let res: Response;
+      let pendingBackup: {
+        service: string;
+        serviceDisplay: string;
+        label: string;
+        entries: Array<{ code: string; country: string; zone: string; phoneCode?: string | null; isActive?: boolean }>;
+      } | null = null;
       if (deleteTarget.kind === "zoneEntry") {
+        pendingBackup = {
+          service: deleteTarget.row.service,
+          serviceDisplay: zoneServiceDisplay || deleteTarget.row.service,
+          label: `${deleteTarget.row.country} (${deleteTarget.row.code} → ${deleteTarget.row.zone})`,
+          entries: [
+            {
+              code: deleteTarget.row.code,
+              country: deleteTarget.row.country,
+              zone: deleteTarget.row.zone,
+              phoneCode: deleteTarget.row.phoneCode ?? "",
+              isActive: deleteTarget.row.isActive !== false,
+            },
+          ],
+        };
         res = await fetch(`/api/zones/entries/${deleteTarget.row.id}`, { method: "DELETE" });
       } else if (deleteTarget.kind === "zoneBucket") {
+        const snapshotRows = await fetch(
+          `/api/zones?service=${encodeURIComponent(deleteTarget.service)}&zone=${encodeURIComponent(deleteTarget.zone)}`,
+          { cache: "no-store" }
+        )
+          .then((r) => r.json())
+          .then((j) => (Array.isArray(j?.data) ? (j.data as ZoneRow[]) : []))
+          .catch(() => zoneRows.filter((r) => r.zone === deleteTarget.zone));
+        if (snapshotRows.length > 0) {
+          pendingBackup = {
+            service: deleteTarget.service,
+            serviceDisplay: deleteTarget.displayName,
+            label: `${deleteTarget.zone} (${deleteTarget.displayName})`,
+            entries: snapshotRows.map((r) => ({
+              code: r.code,
+              country: r.country,
+              zone: r.zone,
+              phoneCode: r.phoneCode ?? "",
+              isActive: r.isActive !== false,
+            })),
+          };
+        }
         res = await fetch(
           `/api/zones?service=${encodeURIComponent(deleteTarget.service)}&zone=${encodeURIComponent(deleteTarget.zone)}`,
           { method: "DELETE" }
         );
       } else if (deleteTarget.kind === "zoneService") {
+        const snapshotRows = await fetch(
+          `/api/zones?service=${encodeURIComponent(deleteTarget.service)}`,
+          { cache: "no-store" }
+        )
+          .then((r) => r.json())
+          .then((j) => (Array.isArray(j?.data) ? (j.data as ZoneRow[]) : []))
+          .catch(() => []);
+        if (snapshotRows.length > 0) {
+          pendingBackup = {
+            service: deleteTarget.service,
+            serviceDisplay: deleteTarget.displayName,
+            label: `All zones (${deleteTarget.displayName})`,
+            entries: snapshotRows.map((r) => ({
+              code: r.code,
+              country: r.country,
+              zone: r.zone,
+              phoneCode: r.phoneCode ?? "",
+              isActive: r.isActive !== false,
+            })),
+          };
+        }
         res = await fetch(`/api/zones?service=${encodeURIComponent(deleteTarget.service)}`, {
           method: "DELETE",
         });
@@ -918,7 +983,12 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
         toast.error(json.message || json.error || "Delete failed");
         return;
       }
-      toast.success(json.message || "Deleted successfully");
+      if (pendingBackup) {
+        saveZoneDeleteBackup(pendingBackup);
+        toast.success(`${json.message || "Deleted successfully"} Saved to Restore → Recent Deletes.`);
+      } else {
+        toast.success(json.message || "Deleted successfully");
+      }
       const kind = deleteTarget.kind;
       const deletedBucket = deleteTarget.kind === "zoneBucket" ? deleteTarget.zone : null;
       setDeleteTarget(null);
@@ -1453,6 +1523,17 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
                   >
                     <Download className="w-3.5 h-3.5" /> CSV
                   </Button>
+                  {zoneService && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setRestoreDialogOpen(true)}
+                      className="h-8 px-2.5 text-xs rounded-lg gap-1"
+                      title="Restore deleted zone countries from another service or recent deletes"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" /> Restore
+                    </Button>
+                  )}
                   {zoneService && zoneTotal > 0 && (
                     <Button
                       variant="outline"
@@ -2613,6 +2694,19 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
         initialFromZone={shiftInitialZone}
         zoneBadgeClass={zoneBadgeClass}
         onShifted={async () => {
+          await Promise.all([loadStats(), fetchZones()]);
+        }}
+      />
+
+      {/* Restore Missing / Deleted Zone Countries Dialog */}
+      <RestoreZonesDialog
+        open={restoreDialogOpen}
+        onOpenChange={setRestoreDialogOpen}
+        service={zoneService}
+        serviceDisplay={zoneServiceDisplay || zoneService}
+        availableServices={statsData?.zoneServices ?? []}
+        zoneBadgeClass={zoneBadgeClass}
+        onRestored={async () => {
           await Promise.all([loadStats(), fetchZones()]);
         }}
       />

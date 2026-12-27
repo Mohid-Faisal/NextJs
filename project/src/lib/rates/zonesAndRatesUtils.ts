@@ -198,6 +198,41 @@ export function validateZoneShiftInput(raw: {
   return { ok: true, data: { service, entryIds, targetZone } };
 }
 
+export function findMissingZoneCountries<
+  T extends { code: string; country: string; zone: string; phoneCode?: string | null; isActive?: boolean | null }
+>(existingTargetRows: Array<{ code: string; country: string }>, sourceRows: T[]): T[] {
+  const existingCodes = new Set<string>();
+  const existingCountries = new Set<string>();
+  for (const row of existingTargetRows) {
+    const code = String(row.code ?? "").trim().toUpperCase();
+    const country = String(row.country ?? "").trim().toLowerCase();
+    if (code) existingCodes.add(code);
+    if (country) existingCountries.add(country);
+  }
+
+  const seenCodes = new Set<string>();
+  const seenCountries = new Set<string>();
+  const missing: T[] = [];
+
+  for (const row of sourceRows) {
+    const code = String(row.code ?? "").trim().toUpperCase();
+    const country = String(row.country ?? "").trim().toLowerCase();
+    if ((code && existingCodes.has(code)) || (country && existingCountries.has(country))) {
+      continue;
+    }
+    if ((code && seenCodes.has(code)) || (country && seenCountries.has(country))) {
+      continue;
+    }
+    if (code) seenCodes.add(code);
+    if (country) seenCountries.add(country);
+    missing.push(row);
+  }
+
+  return missing.sort((a, b) =>
+    String(a.country ?? "").localeCompare(String(b.country ?? ""), undefined, { sensitivity: "base" })
+  );
+}
+
 export function validateZoneInput(
   raw: ZoneInput
 ): { ok: true; data: NormalizedZoneInput } | { ok: false; error: string } {

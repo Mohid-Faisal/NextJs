@@ -6,6 +6,7 @@ import {
   deduplicateParsedZones,
   escapeCsvCell,
   findDuplicateZoneEntry,
+  findMissingZoneCountries,
   formatDuplicateZoneMessage,
   formatExactCurrency,
   formatExactNumber,
@@ -255,6 +256,25 @@ assert.equal(
 assert.equal(
   validateZoneShiftInput({ service: "dhl_pk", entryIds: [1], targetZone: "" }).ok,
   false
+);
+
+// findMissingZoneCountries
+const missing = findMissingZoneCountries(
+  [
+    { code: "US", country: "United States" },
+    { code: "AE", country: "United Arab Emirates" },
+  ],
+  [
+    { code: "US", country: "United States", zone: "Zone 8" },
+    { code: "PK", country: "Pakistan", zone: "Zone 10" },
+    { code: "BD", country: "Bangladesh", zone: "Zone 2" },
+    { code: "PK", country: "Pakistan", zone: "Zone 10" }, // duplicate in source
+    { code: "ae", country: "united arab emirates", zone: "Zone 12" },
+  ]
+);
+assert.deepEqual(
+  missing.map((m) => m.code),
+  ["BD", "PK"]
 );
 
 console.log("ALL_ZONES_RATES_ASSERTIONS_PASSED");
