@@ -8,6 +8,12 @@ import {
   TRACKING_STATUSES,
   type TrackingHistoryEntry,
 } from "@/lib/shipments/shipmentService";
+import {
+  canTransition,
+  getAllowedTransitions,
+  isValidState,
+  TRACKING_STATUS_MACHINE,
+} from "@/lib/stateMachines";
 
 export type { TrackingHistoryEntry };
 
@@ -41,11 +47,12 @@ function buildEntry(
 }
 
 async function loadShipmentHistory(session: Parameters<typeof orgWhere>[0], id: number) {
-  const shipment = await prisma.shipment.findFirst({ where: orgWhere(session, { id }) });
+  const shipment = await prisma.shipment.findFirst({
+    where: orgWhere(session, { id }),
+    select: { trackingStatusHistory: true },
+  });
   if (!shipment) throw new HttpError(404, "Shipment not found");
-  return parseTrackingHistory(
-    (shipment as { trackingStatusHistory?: unknown }).trackingStatusHistory
-  );
+  return parseTrackingHistory(shipment.trackingStatusHistory);
 }
 
 export const GET = createHandler(
@@ -65,6 +72,18 @@ export const PATCH = createHandler(
     const body = (await req.json()) as Record<string, unknown>;
     const status = assertValidStatus(body.status);
     const existing = await loadShipmentHistory(session, id);
+    const latest = getLatestTrackingStatus(existing);
+    if (
+      latest &&
+      isValidState(TRACKING_STATUS_MACHINE, latest) &&
+      !canTransition(TRACKING_STATUS_MACHINE, latest, status, { allowSelf: true })
+    ) {
+      const allowed = getAllowedTransitions(TRACKING_STATUS_MACHINE, latest);
+      throw new HttpError(
+        409,
+        `Invalid TrackingStatus transition: "${latest}" -> "${status}". Allowed: ${allowed.length > 0 ? allowed.join(", ") : "none (terminal state)"}.`
+      );
+    }
     const entry = buildEntry(
       status,
       typeof body.timestamp === "string" ? body.timestamp : undefined,

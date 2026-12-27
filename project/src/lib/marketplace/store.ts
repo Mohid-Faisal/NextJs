@@ -325,30 +325,182 @@ export async function sendMarketplaceNotification(opts: { to: string | null | un
 export async function findActiveVendorForSession(opts: {
   sessionOrgId?: number | null; sessionUserId?: number | null; sessionEmail?: string | null; vendorCookieId?: number | null;
 }) {
-  const lookups: Record<string, unknown>[] = [];
-  if (opts.sessionOrgId) lookups.push({ organizationId: opts.sessionOrgId });
-  if (opts.sessionUserId) lookups.push({ userId: opts.sessionUserId });
-  if (opts.sessionEmail) lookups.push({ contactEmail: opts.sessionEmail.trim() });
-  if (opts.vendorCookieId) lookups.push({ id: opts.vendorCookieId });
-  if (lookups.length === 0) return null;
+  const normalizedEmail = opts.sessionEmail?.trim().toLowerCase() || "";
+  const or: Record<string, unknown>[] = [];
+  if (opts.sessionOrgId) or.push({ organizationId: opts.sessionOrgId });
+  if (opts.sessionUserId) or.push({ userId: opts.sessionUserId });
+  if (normalizedEmail) or.push({ contactEmail: opts.sessionEmail!.trim() });
+  if (opts.vendorCookieId) or.push({ id: opts.vendorCookieId });
+  if (or.length === 0) return null;
 
-  const results = await Promise.all(
-    lookups.map((filter) =>
-      prisma.marketplaceVendor.findFirst({ where: { ...filter, isActive: true, emailVerified: true } })
-    )
+  const matches = await prisma.marketplaceVendor.findMany({
+    where: { isActive: true, emailVerified: true, OR: or },
+  });
+  if (matches.length === 0) return null;
+  if (matches.length === 1) return matches[0];
+
+  return (
+    (opts.sessionOrgId ? matches.find((v) => v.organizationId === opts.sessionOrgId) : undefined) ??
+    (opts.sessionUserId ? matches.find((v) => v.userId === opts.sessionUserId) : undefined) ??
+    (normalizedEmail ? matches.find((v) => v.contactEmail.toLowerCase() === normalizedEmail) : undefined) ??
+    (opts.vendorCookieId ? matches.find((v) => v.id === opts.vendorCookieId) : undefined) ??
+    matches[0]
   );
-  return results.find((r) => r !== null) ?? null;
 }
 
+const VENDOR_PUBLIC_SELECT = {
+  id: true,
+  organizationId: true,
+  userId: true,
+  companyName: true,
+  providerType: true,
+  country: true,
+  countryCode: true,
+  city: true,
+  headquarters: true,
+  operatingCountries: true,
+  serviceModes: true,
+  regionsServed: true,
+  website: true,
+  logoUrl: true,
+  contactEmail: true,
+  contactPhone: true,
+  registrationNumber: true,
+  yearsInOperation: true,
+  responseRatePct: true,
+  avgResponseHours: true,
+  serviceAvailability: true,
+  priceRangeTier: true,
+  typicalDeliveryDays: true,
+  reviews: true,
+  description: true,
+  verified: true,
+  rating: true,
+  completedShipments: true,
+  subscriptionTier: true,
+  billingCycle: true,
+  isFeatured: true,
+  leadCredits: true,
+  _count: { select: { quotes: true } },
+} as const;
+
+const QUOTE_VENDOR_SELECT = {
+  id: true,
+  companyName: true,
+  providerType: true,
+  country: true,
+  countryCode: true,
+  city: true,
+  verified: true,
+  rating: true,
+  completedShipments: true,
+  contactEmail: true,
+  contactPhone: true,
+  website: true,
+} as const;
+
+const INQUIRY_SNAPSHOT_SELECT = {
+  id: true,
+  referenceCode: true,
+  customerType: true,
+  customerSegment: true,
+  customerName: true,
+  companyName: true,
+  customerEmail: true,
+  customerPhone: true,
+  customerUserId: true,
+  accessToken: true,
+  serviceMode: true,
+  cargoType: true,
+  originCountry: true,
+  originCity: true,
+  originPostalCode: true,
+  destinationCountry: true,
+  destinationCity: true,
+  destinationPostalCode: true,
+  pickupRequired: true,
+  deliveryRequired: true,
+  weightKg: true,
+  lengthCm: true,
+  widthCm: true,
+  heightCm: true,
+  chargeableWeightKg: true,
+  volumeCbm: true,
+  pieces: true,
+  incoterm: true,
+  targetDate: true,
+  preferredDeliveryTime: true,
+  expiresAt: true,
+  visibility: true,
+  invitedVendorEmails: true,
+  insuranceRequired: true,
+  customsRequired: true,
+  specialHandling: true,
+  attachments: true,
+  budgetMax: true,
+  currency: true,
+  notes: true,
+  status: true,
+  isFeatured: true,
+  awardedQuoteId: true,
+  shipmentStage: true,
+  trackingReference: true,
+  journeyEvents: true,
+  viewCount: true,
+  createdAt: true,
+  quotes: {
+    orderBy: { price: "asc" as const },
+    select: {
+      id: true,
+      inquiryId: true,
+      vendorId: true,
+      price: true,
+      currency: true,
+      transitDaysMin: true,
+      transitDaysMax: true,
+      validUntil: true,
+      serviceIncluded: true,
+      customsIncluded: true,
+      insuranceIncluded: true,
+      notes: true,
+      status: true,
+      isPriority: true,
+      commissionPct: true,
+      counterPrice: true,
+      counterNote: true,
+      negotiationStatus: true,
+      revisedAt: true,
+      createdAt: true,
+      vendor: { select: QUOTE_VENDOR_SELECT },
+    },
+  },
+  messages: {
+    orderBy: { createdAt: "asc" as const },
+    take: 50,
+    select: {
+      id: true,
+      inquiryId: true,
+      senderType: true,
+      senderName: true,
+      vendorId: true,
+      quoteId: true,
+      shipmentRef: true,
+      message: true,
+      attachments: true,
+      isRead: true,
+      readAt: true,
+      createdAt: true,
+    },
+  },
+} as const;
+
 type RawVendorWithCount = Awaited<
-  ReturnType<typeof prisma.marketplaceVendor.findMany<{ include: { _count: { select: { quotes: true } } } }>>
+  ReturnType<typeof prisma.marketplaceVendor.findMany<{ select: typeof VENDOR_PUBLIC_SELECT }>>
 >[number];
 
 type RawInquiryWithRelations = Awaited<
   ReturnType<
-    typeof prisma.marketplaceInquiry.findMany<{
-      include: { quotes: { include: { vendor: true } }; messages: true };
-    }>
+    typeof prisma.marketplaceInquiry.findMany<{ select: typeof INQUIRY_SNAPSHOT_SELECT }>
   >
 >[number];
 
@@ -419,12 +571,12 @@ async function loadMarketplaceBaseSnapshot(): Promise<MarketplaceBaseSnapshot> {
     ] = await Promise.all([
       prisma.marketplaceInquiry.findMany({
         where: { emailVerified: true }, orderBy: { createdAt: "desc" }, take: 400,
-        include: { quotes: { orderBy: { price: "asc" }, include: { vendor: true } }, messages: { orderBy: { createdAt: "asc" }, take: 50 } },
+        select: INQUIRY_SNAPSHOT_SELECT,
       }),
       prisma.marketplaceVendor.findMany({
         where: { isActive: true, emailVerified: true },
         orderBy: [{ verified: "desc" }, { rating: "desc" }, { completedShipments: "desc" }],
-        include: { _count: { select: { quotes: true } } },
+        select: VENDOR_PUBLIC_SELECT,
       }),
       prisma.marketplaceInquiry.count({ where: { emailVerified: true, status: { not: "DRAFT" } } }),
       prisma.marketplaceInquiry.count({ where: { emailVerified: true, status: { in: ["OPEN", "QUOTED"] } } }),
@@ -657,7 +809,7 @@ export async function queryPaginatedVendors(opts: {
       prisma.marketplaceVendor.count({ where }),
       prisma.marketplaceVendor.findMany({
         where, orderBy: [{ verified: "desc" }, { rating: "desc" }, { completedShipments: "desc" }],
-        skip: 0, take: pageSize, include: { _count: { select: { quotes: true } } },
+        skip: 0, take: pageSize, select: VENDOR_PUBLIC_SELECT,
       }),
     ]);
     totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -668,7 +820,7 @@ export async function queryPaginatedVendors(opts: {
     page = Math.min(requestedPage, totalPages);
     rows = await prisma.marketplaceVendor.findMany({
       where, orderBy: [{ verified: "desc" }, { rating: "desc" }, { completedShipments: "desc" }],
-      skip: (page - 1) * pageSize, take: pageSize, include: { _count: { select: { quotes: true } } },
+      skip: (page - 1) * pageSize, take: pageSize, select: VENDOR_PUBLIC_SELECT,
     });
   }
 

@@ -4,6 +4,7 @@ import { findOrgInvoice, orgWhere } from "@/lib/core/tenant";
 import { money } from "@/lib/core/format";
 import { parseDateInputAsLocalDate } from "@/lib/noteFormats";
 import { updateInvoiceBalance, updateJournalEntriesForInvoice } from "@/lib/server/ledger";
+import { assertTransition, INVOICE_STATUS_MACHINE, isValidState } from "@/lib/stateMachines";
 
 const notFoundErr = () => new HttpError(404, "Invoice not found", { message: "Invoice not found" });
 
@@ -43,9 +44,19 @@ export const PUT = createHandler(
         invoiceDate: true,
         invoiceNumber: true,
         destination: true,
+        status: true,
       },
     });
     if (!current) throw notFoundErr();
+
+    if (
+      body.status !== undefined &&
+      body.status !== null &&
+      String(body.status).trim() !== "" &&
+      isValidState(INVOICE_STATUS_MACHINE, current.status)
+    ) {
+      assertTransition(INVOICE_STATUS_MACHINE, current.status, String(body.status), { allowSelf: true });
+    }
 
     const checkOwned = async (raw: unknown, delegate: any, label: string) => {
       if (raw === undefined || raw === null || raw === "") return;

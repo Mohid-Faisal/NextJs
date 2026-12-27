@@ -253,7 +253,10 @@ export function useApiQuery<T, R = T>(
     [execute]
   );
 
-  return { data, setData, loading, refreshing, error, status, refetch };
+  return useMemo(
+    () => ({ data, setData, loading, refreshing, error, status, refetch }),
+    [data, setData, loading, refreshing, error, status, refetch]
+  );
 }
 
 export type MutationMethod = "POST" | "PUT" | "PATCH" | "DELETE";
@@ -365,5 +368,8 @@ export function useApiMutation<TBody = unknown, TRes = Record<string, unknown>>(
 
   const reset = useCallback(() => setError(null), []);
 
-  return { mutate, loading, error, reset };
+  return useMemo(
+    () => ({ mutate, loading, error, reset }),
+    [mutate, loading, error, reset]
+  );
 }

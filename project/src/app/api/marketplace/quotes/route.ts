@@ -11,6 +11,7 @@ import {
 } from "@/lib/marketplace/store";
 import { dispatchMarketplaceNotification } from "@/lib/marketplace/notifications";
 import { absoluteUrl } from "@/lib/seo";
+import { assertTransition, isValidState, MARKETPLACE_INQUIRY_MACHINE } from "@/lib/stateMachines";
 
 const createQuoteSchema = z
   .object({
@@ -49,6 +50,11 @@ export const POST = withMarketplaceAuth(
     if (!inquiry) return fail("Shipping inquiry not found.", 404);
     if (inquiry.status === "AWARDED" || inquiry.status === "CLOSED") {
       return fail("This inquiry is already awarded or closed to new quotations.", 409);
+    }
+    if (inquiry.status === "OPEN") {
+      assertTransition(MARKETPLACE_INQUIRY_MACHINE, inquiry.status, "QUOTED");
+    } else if (isValidState(MARKETPLACE_INQUIRY_MACHINE, inquiry.status) && inquiry.status !== "QUOTED") {
+      assertTransition(MARKETPLACE_INQUIRY_MACHINE, inquiry.status, "QUOTED");
     }
 
     const vendorPlan = await prisma.marketplacePlanConfig.findUnique({ where: { tier: vendor.subscriptionTier || "FREE" } });

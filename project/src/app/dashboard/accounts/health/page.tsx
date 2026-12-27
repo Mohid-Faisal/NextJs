@@ -192,7 +192,8 @@ export default function AccountingHealthPage() {
   });
   const { data: vendorsData } = useApiQuery<{ vendors?: Array<{ id: number; CompanyName: string }> }>(
     "/api/vendors",
-    { limit: "all" }
+    { limit: "all" },
+    { enabled: tab === "reconcile", staleTimeMs: 5 * 60_000 }
   );
   const vendors = useMemo(() => vendorsData?.vendors ?? [], [vendorsData]);
 

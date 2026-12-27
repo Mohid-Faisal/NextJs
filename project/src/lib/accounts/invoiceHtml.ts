@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
-import { escapeHtml, formatDateShort, formatMoney, resolveCountryName } from "@/lib/core/format";
+import { escapeHtml, formatDateShort, formatMoney } from "@/lib/core/format";
+import { resolveCountryName } from "@/lib/core/geo";
 import { resolvePublicLogoPath, safeRemoteLogoUrl } from "@/lib/logoUrl";
 
 const DEFAULT_DISCLAIMER =

@@ -32,6 +32,7 @@ export const GET = createHandler(
 
     const rows = await prisma.rate.findMany({
       where,
+      select: { vendor: true, service: true, docType: true, zone: true, weight: true, price: true },
       orderBy: [{ vendor: "asc" }, { service: "asc" }, { docType: "asc" }, { weight: "asc" }, { zone: "asc" }],
       take: 50000,
     });

@@ -11,6 +11,12 @@ import {
   snapshotForContext,
 } from "@/lib/marketplace/store";
 import { absoluteUrl } from "@/lib/seo";
+import {
+  assertTransition,
+  isValidState,
+  MARKETPLACE_NEGOTIATION_MACHINE,
+  MARKETPLACE_QUOTE_MACHINE,
+} from "@/lib/stateMachines";
 
 const negotiateSchema = z.discriminatedUnion("action", [
   z.object({
@@ -41,6 +47,15 @@ export const POST = withMarketplaceAuth(
     if (parsed.data.action === "CUSTOMER_COUNTER") {
       if (!isInquiryOwner(quote.inquiry, ctx, parsed.data.rfqToken)) {
         return fail("Only the inquiry owner can propose a counter-offer.", 403);
+      }
+      if (isValidState(MARKETPLACE_QUOTE_MACHINE, quote.status)) {
+        assertTransition(MARKETPLACE_QUOTE_MACHINE, quote.status, "NEGOTIATING", { allowSelf: true });
+      }
+      if (
+        quote.negotiationStatus &&
+        isValidState(MARKETPLACE_NEGOTIATION_MACHINE, quote.negotiationStatus)
+      ) {
+        assertTransition(MARKETPLACE_NEGOTIATION_MACHINE, quote.negotiationStatus, "CUSTOMER_COUNTERED", { allowSelf: true });
       }
       const { counterPrice, counterNote } = parsed.data;
       const noteText = counterNote || `Proposed counter-offer of ${quote.currency} ${counterPrice.toLocaleString()}`;
@@ -73,6 +88,15 @@ export const POST = withMarketplaceAuth(
     } else {
       if (!ctx.activeVendor || ctx.activeVendor.id !== quote.vendorId) {
         return fail("Only the quoting provider can revise this quotation.", 403);
+      }
+      if (isValidState(MARKETPLACE_QUOTE_MACHINE, quote.status)) {
+        assertTransition(MARKETPLACE_QUOTE_MACHINE, quote.status, "SUBMITTED", { allowSelf: true });
+      }
+      if (
+        quote.negotiationStatus &&
+        isValidState(MARKETPLACE_NEGOTIATION_MACHINE, quote.negotiationStatus)
+      ) {
+        assertTransition(MARKETPLACE_NEGOTIATION_MACHINE, quote.negotiationStatus, "VENDOR_REVISED", { allowSelf: true });
       }
       const { revisedPrice, revisedNote } = parsed.data;
       const noteText = revisedNote || `Revised quotation to ${quote.currency} ${revisedPrice.toLocaleString()}`;

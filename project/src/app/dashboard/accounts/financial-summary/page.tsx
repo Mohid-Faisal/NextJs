@@ -100,7 +100,7 @@ export default function FinancialSummaryPage() {
   const [chartTab, setChartTab] = useState<"pnl" | "cashflow">("pnl");
 
   const queryParams = useMemo(() => ({ period: pf.period, ...(pf.period === "custom" ? pf.queryParams : {}) }), [pf.period, pf.queryParams]);
-  const { data, loading, refreshing, error, refetch } = useApiQuery<FinancialSummaryData>("/api/accounts/financial-summary", queryParams, { enabled: pf.isReady });
+  const { data, loading, refreshing, error, refetch } = useApiQuery<FinancialSummaryData>("/api/accounts/financial-summary", queryParams, { enabled: pf.isReady, staleTimeMs: 30_000 });
 
   const handlePrint = async () => {
     if (!data) return;

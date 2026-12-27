@@ -2,7 +2,8 @@ import { Country } from "country-state-city";
 import { prisma } from "@/lib/prisma";
 import { createHandler, ok } from "@/lib/api/handler";
 import { orgWhere } from "@/lib/core/tenant";
-import { parseListPaging, resolveCountryName } from "@/lib/core/format";
+import { parseListPaging } from "@/lib/core/format";
+import { resolveCountryName } from "@/lib/core/geo";
 
 const SEARCH_FIELDS = [
   "trackingId", "referenceNumber", "invoiceNumber", "agency", "office",

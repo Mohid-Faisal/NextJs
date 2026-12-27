@@ -8,40 +8,36 @@ import { Label } from "@/components/ui/label";
 import { ExportMenu, PageHeader } from "@/components/dashboard";
 import { useApiQuery } from "@/hooks";
 import {
-  computeBalanceSheet,
   formatWholeMoney,
   StatementAccountRow,
   StatementLoading,
   StatementSection,
   sumBalances,
-  type AccountBookEntry,
-  type ChartOfAccount,
+  type BalanceSheetResult,
 } from "@/components/dashboard/reports";
+
+const EMPTY_BALANCE_SHEET: BalanceSheetResult = {
+  assets: { current: [], fixed: [], total: 0 },
+  liabilities: { current: [], nonCurrent: [], total: 0 },
+  equity: [],
+  totalEquity: 0,
+  totalLiabilitiesAndEquity: 0,
+};
 
 export default function BalanceSheetPage() {
   const [asOfDate, setAsOfDate] = useState(() => new Date().toISOString().slice(0, 10));
 
-  const { data: accountsRes, loading: accountsLoading } = useApiQuery<{ data?: ChartOfAccount[] }>(
-    "/api/chart-of-accounts",
-    { limit: 1000 },
-    { toastError: "Failed to load chart of accounts" }
-  );
-  const accounts = useMemo(() => accountsRes?.data ?? [], [accountsRes]);
-
-  const entriesParams = useMemo(() => ({ limit: "all", dateTo: asOfDate }), [asOfDate]);
-  const { data: entriesRes, loading: entriesLoading, refreshing, refetch } = useApiQuery<{
-    payments?: AccountBookEntry[];
-  }>("/api/account-books", entriesParams, {
-    enabled: accounts.length > 0 && Boolean(asOfDate),
+  const summaryParams = useMemo(() => ({ mode: "balance-sheet", asOfDate }), [asOfDate]);
+  const { data: summaryRes, loading, refreshing, refetch } = useApiQuery<{
+    success?: boolean;
+    balanceSheet?: BalanceSheetResult;
+  }>("/api/accounts/gl-summary", summaryParams, {
+    enabled: Boolean(asOfDate),
+    staleTimeMs: 30_000,
     toastError: "Failed to load account balances",
   });
 
-  const bs = useMemo(
-    () => computeBalanceSheet(accounts, entriesRes?.payments ?? [], asOfDate),
-    [accounts, entriesRes, asOfDate]
-  );
-
-  const loading = accountsLoading || entriesLoading;
+  const bs = summaryRes?.balanceSheet ?? EMPTY_BALANCE_SHEET;
   const isBalanced = Math.abs(bs.assets.total - bs.totalLiabilitiesAndEquity) <= 0.01;
 
   return (

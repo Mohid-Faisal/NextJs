@@ -1,6 +1,7 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { Shipment } from "@prisma/client";
 import {
@@ -9,20 +10,33 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import DeleteDialog from "@/components/DeleteDialog";
 import type { ColumnOption } from "@/components/TableViewOptions";
 import {
-  BulkImportDialog, DashboardLoading, DataTable, FilterBar, PageHeader,
+  DashboardLoading, DataTable, FilterBar, PageHeader,
   type BulkImportTemplate, type DataTableAction,
 } from "@/components/dashboard";
 import {
-  buildShipmentColumns, DomesticComingSoon, formatShipmentDateParts, ManageTrackingDialog,
+  buildShipmentColumns, DomesticComingSoon, formatShipmentDateParts,
 } from "@/components/dashboard/shipments/ShipmentColumns";
-import { ShipmentCardsView } from "@/components/dashboard/shipments/ShipmentCardsView";
+import type { ShipmentCardsViewProps } from "@/components/dashboard/shipments/ShipmentCardsView";
 import {
   STANDARD_PERIOD_OPTIONS, useApiMutation, useApiQuery, usePeriodFilter, useTableState, type DashboardPeriod,
 } from "@/hooks";
-import { resolveCountryName } from "@/lib/core/format";
+import { resolveCountryName } from "@/lib/core/geo";
+
+const DeleteDialog = dynamic(() => import("@/components/DeleteDialog"), { ssr: false });
+const BulkImportDialog = dynamic(
+  () => import("@/components/dashboard/BulkImportDialog").then((m) => m.BulkImportDialog),
+  { ssr: false }
+);
+const ManageTrackingDialog = dynamic(
+  () => import("@/components/dashboard/shipments/ShipmentColumns").then((m) => m.ManageTrackingDialog),
+  { ssr: false }
+);
+const ShipmentCardsView = dynamic<ShipmentCardsViewProps<ShipmentWithInvoices>>(
+  () => import("@/components/dashboard/shipments/ShipmentCardsView").then((m) => m.ShipmentCardsView),
+  { ssr: false, loading: () => <DashboardLoading variant="table" cards={0} rows={4} /> }
+);
 
 type ShipmentWithInvoices = Shipment & {
   invoices: { id: number; status: string }[];
@@ -111,10 +125,18 @@ function ShipmentsPageContent() {
     }
   };
 
-  const { data: orgRes } = useApiQuery<{ success?: boolean; organization?: { id: number } }>("/api/org/current");
-  const { data: branchesRaw } = useApiQuery<Array<{ id: number; code?: string; name?: string }>>("/api/agencies");
+  const { data: orgRes } = useApiQuery<{ success?: boolean; organization?: { id: number } }>(
+    "/api/org/current",
+    undefined,
+    { staleTimeMs: 30_000 }
+  );
+  const { data: branchesRaw } = useApiQuery<Array<{ id: number; code?: string; name?: string }>>(
+    "/api/agencies",
+    undefined,
+    { staleTimeMs: 60_000 }
+  );
   const orgId = orgRes?.success ? (orgRes.organization?.id ?? null) : null;
-  const branches = Array.isArray(branchesRaw) ? branchesRaw : [];
+  const branches = useMemo(() => (Array.isArray(branchesRaw) ? branchesRaw : []), [branchesRaw]);
 
   useEffect(() => {
     if (!isFromDashboardRef.current && searchParams.get("status") === "All") {
@@ -166,10 +188,10 @@ function ShipmentsPageContent() {
     }
   );
 
-  const markStatus = async (s: ShipmentWithInvoices, deliveryStatus: string) => {
+  const markStatus = useCallback(async (s: ShipmentWithInvoices, deliveryStatus: string) => {
     const res = await statusMutation.mutate({ id: s.id, deliveryStatus });
     if (res?.success) toast.success(`Shipment marked as ${deliveryStatus.toLowerCase()}!`);
-  };
+  }, [statusMutation]);
 
   const columns = useMemo(
     () =>
@@ -181,18 +203,34 @@ function ShipmentsPageContent() {
     [router, deliveryStatusFilter]
   );
 
-  const rowActions: DataTableAction<ShipmentWithInvoices>[] = [
-    { label: "Edit", icon: <Edit className="w-4 h-4" />, onClick: (s) => router.push(`/dashboard/add-shipment?id=${s.id}`) },
-    { label: "View 360° Profile", icon: <Eye className="w-4 h-4 text-indigo-600" />, onClick: (s) => router.push(`/dashboard/shipments/${s.id}`) },
-    { label: "Shipment Invoice", icon: <FileText className="w-4 h-4" />, onClick: (s) => router.push(`/dashboard/shipment-invoice/${s.id}`) },
-    { label: "Print Receipt", icon: <Printer className="w-4 h-4" />, hidden: (s) => !s.invoices?.[0]?.id, onClick: (s) => router.push(`/dashboard/receipt/${s.invoices[0].id}`) },
-    { label: "Tracking Status", icon: <Edit className="w-4 h-4" />, onClick: (s) => setManageTrackingFor(s) },
-    { label: "Mark as Booked", icon: <PackageCheck className="w-4 h-4 text-purple-600" />, onClick: (s) => void markStatus(s, "Booked") },
-    { label: "Mark as In Transit", icon: <Truck className="w-4 h-4 text-blue-600" />, onClick: (s) => void markStatus(s, "In Transit") },
-    { label: "Mark as Delivered", icon: <CheckCircle className="w-4 h-4 text-green-600" />, onClick: (s) => void markStatus(s, "Delivered") },
-    { label: "Mark as Cancelled", icon: <XCircle className="w-4 h-4 text-red-500" />, onClick: (s) => void markStatus(s, "Cancelled") },
-    { label: "Delete", icon: <Trash2 className="w-4 h-4" />, variant: "destructive", onClick: (s) => setDeleteTarget(s) },
-  ];
+  const rowActions = useMemo<DataTableAction<ShipmentWithInvoices>[]>(
+    () => [
+      { label: "Edit", icon: <Edit className="w-4 h-4" />, onClick: (s) => router.push(`/dashboard/add-shipment?id=${s.id}`) },
+      { label: "View 360° Profile", icon: <Eye className="w-4 h-4 text-indigo-600" />, onClick: (s) => router.push(`/dashboard/shipments/${s.id}`) },
+      { label: "Shipment Invoice", icon: <FileText className="w-4 h-4" />, onClick: (s) => router.push(`/dashboard/shipment-invoice/${s.id}`) },
+      { label: "Print Receipt", icon: <Printer className="w-4 h-4" />, hidden: (s) => !s.invoices?.[0]?.id, onClick: (s) => router.push(`/dashboard/receipt/${s.invoices[0].id}`) },
+      { label: "Tracking Status", icon: <Edit className="w-4 h-4" />, onClick: (s) => setManageTrackingFor(s) },
+      { label: "Mark as Booked", icon: <PackageCheck className="w-4 h-4 text-purple-600" />, onClick: (s) => void markStatus(s, "Booked") },
+      { label: "Mark as In Transit", icon: <Truck className="w-4 h-4 text-blue-600" />, onClick: (s) => void markStatus(s, "In Transit") },
+      { label: "Mark as Delivered", icon: <CheckCircle className="w-4 h-4 text-green-600" />, onClick: (s) => void markStatus(s, "Delivered") },
+      { label: "Mark as Cancelled", icon: <XCircle className="w-4 h-4 text-red-500" />, onClick: (s) => void markStatus(s, "Cancelled") },
+      { label: "Delete", icon: <Trash2 className="w-4 h-4" />, variant: "destructive", onClick: (s) => setDeleteTarget(s) },
+    ],
+    [router, markStatus]
+  );
+
+  const branchFilters = useMemo(
+    () => [
+      {
+        id: "branch",
+        value: selectedBranch,
+        onChange: (v: string) => { setSelectedBranch(v); table.setPage(1); },
+        placeholder: "Branch",
+        options: [{ value: "All", label: "All Branches" }, ...branches.map((b) => ({ value: b.code || String(b.id), label: b.code || b.name || String(b.id) }))],
+      },
+    ],
+    [selectedBranch, branches, table]
+  );
 
   const selectedTotal = useMemo(
     () => shipments.filter((s) => table.selectedIds.includes(s.id)).reduce((sum, s) => sum + Number(s.totalCost || 0), 0),
@@ -292,15 +330,7 @@ function ShipmentsPageContent() {
         onRefresh={() => void refetch()}
         refreshing={loading || refreshing}
         onImport={() => setImportOpen(true)}
-        filters={[
-          {
-            id: "branch",
-            value: selectedBranch,
-            onChange: (v) => { setSelectedBranch(v); table.setPage(1); },
-            placeholder: "Branch",
-            options: [{ value: "All", label: "All Branches" }, ...branches.map((b) => ({ value: b.code || String(b.id), label: b.code || b.name || String(b.id) }))],
-          },
-        ]}
+        filters={branchFilters}
         period={{
           value: pf.period,
           onChange: (v) => { pf.setPeriod(v as DashboardPeriod); table.setPage(1); },
@@ -412,42 +442,50 @@ function ShipmentsPageContent() {
         />
       )}
 
-      <ManageTrackingDialog shipment={manageTrackingFor} onClose={() => setManageTrackingFor(null)} />
+      {manageTrackingFor && (
+        <ManageTrackingDialog shipment={manageTrackingFor} onClose={() => setManageTrackingFor(null)} />
+      )}
 
-      <Dialog open={Boolean(deleteTarget)} onOpenChange={(o) => !o && setDeleteTarget(null)}>
-        <DialogContent className="max-w-md w-full">
-          <DeleteDialog
-            entityType="shipment"
-            entityId={deleteTarget?.id || 0}
-            onDelete={async () => { await refetch(); setDeleteTarget(null); }}
-            onClose={() => setDeleteTarget(null)}
-          />
-        </DialogContent>
-      </Dialog>
+      {deleteTarget && (
+        <Dialog open={Boolean(deleteTarget)} onOpenChange={(o) => !o && setDeleteTarget(null)}>
+          <DialogContent className="max-w-md w-full">
+            <DeleteDialog
+              entityType="shipment"
+              entityId={deleteTarget?.id || 0}
+              onDelete={async () => { await refetch(); setDeleteTarget(null); }}
+              onClose={() => setDeleteTarget(null)}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
 
-      <Dialog open={bulkDeleteOpen} onOpenChange={setBulkDeleteOpen}>
-        <DialogContent className="max-w-md w-full">
-          <DeleteDialog
-            entityType="shipment"
-            entityId={table.selectedIds[0] || 0}
-            entityIds={table.selectedIds}
-            onDelete={async () => { table.clearSelection(); await refetch(); }}
-            onClose={() => setBulkDeleteOpen(false)}
-          />
-        </DialogContent>
-      </Dialog>
+      {bulkDeleteOpen && (
+        <Dialog open={bulkDeleteOpen} onOpenChange={setBulkDeleteOpen}>
+          <DialogContent className="max-w-md w-full">
+            <DeleteDialog
+              entityType="shipment"
+              entityId={table.selectedIds[0] || 0}
+              entityIds={table.selectedIds}
+              onDelete={async () => { table.clearSelection(); await refetch(); }}
+              onClose={() => setBulkDeleteOpen(false)}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
 
-      <BulkImportDialog
-        open={importOpen}
-        onOpenChange={setImportOpen}
-        title="Import Shipments"
-        description="Bulk upload shipments from CSV or Excel file"
-        uploadUrl="/api/bulk-upload-shipments"
-        fileFieldName="file"
-        accept=".csv,.xlsx,.xls"
-        template={IMPORT_TEMPLATE}
-        onSuccess={() => void refetch()}
-      />
+      {importOpen && (
+        <BulkImportDialog
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          title="Import Shipments"
+          description="Bulk upload shipments from CSV or Excel file"
+          uploadUrl="/api/bulk-upload-shipments"
+          fileFieldName="file"
+          accept=".csv,.xlsx,.xls"
+          template={IMPORT_TEMPLATE}
+          onSuccess={() => void refetch()}
+        />
+      )}
     </div>
   );
 }

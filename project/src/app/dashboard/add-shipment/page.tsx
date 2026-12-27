@@ -56,13 +56,25 @@ function AddShipmentContent() {
   const [declaredCurrency, setDeclaredCurrency] = useState("USD");
   const [collapsedBoxes, setCollapsedBoxes] = useState<Record<string, boolean>>({});
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1);
-  const [isLoadingEdit, setIsLoadingEdit] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [wizardPhase, setWizardPhase] = useState<
+    | { status: "idle" }
+    | { status: "loading_edit"; editId: string }
+    | { status: "calculating_rate" }
+    | { status: "submitting" }
+  >({ status: "idle" });
   const [showBulkUpload, setShowBulkUpload] = useState(false);
   const [formResetKey, setFormResetKey] = useState(0);
 
+  const isLoadingEdit = wizardPhase.status === "loading_edit";
+  const isSubmitting = wizardPhase.status === "submitting";
+
   const shipmentDateRef = useRef<HTMLInputElement | null>(null);
   const editHydratedForIdRef = useRef<string | null>(null);
+  const rateAbortRef = useRef<AbortController | null>(null);
+  const rateSeqRef = useRef(0);
+  const submitInFlightRef = useRef(false);
+
+  useEffect(() => () => { rateAbortRef.current?.abort(); }, []);
 
   const currencySymbol = DECLARED_CURRENCIES.find((c) => c.code === declaredCurrency)?.symbol || "$";
   const totals = useMemo(() => computePackageTotals(packages, weightUnit, dimUnit), [packages, weightUnit, dimUnit]);
@@ -118,10 +130,11 @@ function AddShipmentContent() {
   useEffect(() => {
     if (!editId || !settingsLoaded || editHydratedForIdRef.current === editId) return;
     let cancelled = false;
+    const controller = new AbortController();
     void (async () => {
-      setIsLoadingEdit(true);
+      setWizardPhase({ status: "loading_edit", editId });
       try {
-        const res = await fetch(`/api/shipments/${editId}`);
+        const res = await fetch(`/api/shipments/${editId}`, { signal: controller.signal });
         const data = await res.json();
         if (cancelled || !res.ok || !data.shipment) return;
         const s = data.shipment;
@@ -142,8 +155,8 @@ function AddShipmentContent() {
         if (s.vendor) filterServicesByVendor(s.vendor);
 
         const [sMatches, rMatches] = await Promise.all([
-          s.senderName ? fetch(`/api/search/customers?query=${encodeURIComponent(s.senderName)}`).then((r) => r.json()).catch(() => null) : Promise.resolve(null),
-          s.recipientName ? fetch(`/api/search/recipients?query=${encodeURIComponent(s.recipientName)}`).then((r) => r.json()).catch(() => null) : Promise.resolve(null),
+          s.senderName ? fetch(`/api/search/customers?query=${encodeURIComponent(s.senderName)}`, { signal: controller.signal }).then((r) => r.json()).catch(() => null) : Promise.resolve(null),
+          s.recipientName ? fetch(`/api/search/recipients?query=${encodeURIComponent(s.recipientName)}`, { signal: controller.signal }).then((r) => r.json()).catch(() => null) : Promise.resolve(null),
         ]);
         if (cancelled) return;
         if (s.senderName && Array.isArray(sMatches) && sMatches.length > 0) {
@@ -156,12 +169,13 @@ function AddShipmentContent() {
         }
         editHydratedForIdRef.current = editId;
       } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
         console.error("Failed to load shipment for edit", err);
       } finally {
-        if (!cancelled) setIsLoadingEdit(false);
+        if (!cancelled) setWizardPhase((prev) => (prev.status === "loading_edit" ? { status: "idle" } : prev));
       }
     })();
-    return () => { cancelled = true; };
+    return () => { cancelled = true; controller.abort(); };
   }, [editId, settingsLoaded, filterServicesByVendor]);
 
   const updatePackage = <K extends keyof Package>(id: string, field: K, value: Package[K]) => {
@@ -233,9 +247,17 @@ function AddShipmentContent() {
     if (!selectedRecipient?.Country) { toast.error("Please select a recipient with a valid country"); return; }
     if (!form.vendor || !form.serviceMode) { toast.error("Please select both vendor and service mode"); return; }
     if (totals.weight <= 0) { toast.error("Please add package weight information"); return; }
+
+    rateAbortRef.current?.abort();
+    const controller = new AbortController();
+    rateAbortRef.current = controller;
+    const seq = ++rateSeqRef.current;
+
+    setWizardPhase({ status: "calculating_rate" });
     try {
       const res = await fetch("/api/rates/calc", {
         method: "POST", headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           weight: totals.weight, vendor: form.vendor, serviceMode: form.serviceMode, destination: selectedRecipient.Country,
           fuelSurcharge: parseFloat(form.fuelSurcharge) || 0, discount: parseFloat(form.discount) || 0,
@@ -243,6 +265,7 @@ function AddShipmentContent() {
         }),
       });
       const data = await res.json();
+      if (seq !== rateSeqRef.current) return;
       if (!res.ok || !data.success || !data.price) { toast.error(data.error || "Failed to calculate rate"); return; }
       const ceilBase = Math.ceil(data.originalCost), ceilFinal = Math.ceil(data.totalCost);
       const fixedCharge = data.fixedCharge || 0, vendorPrice = data.vendorPrice || 0;
@@ -261,11 +284,19 @@ function AddShipmentContent() {
         (fixedCharge > 0 ? `, Fixed: $${fixedCharge.toFixed(2)}` : "") +
         (vendorPrice > 0 ? `, Vendor: $${vendorPrice.toFixed(2)}` : "")
       );
-    } catch { toast.error("Error calculating rate"); }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (seq === rateSeqRef.current) toast.error("Error calculating rate");
+    } finally {
+      if (seq === rateSeqRef.current) {
+        setWizardPhase((prev) => (prev.status === "calculating_rate" ? { status: "idle" } : prev));
+      }
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitInFlightRef.current || wizardPhase.status === "submitting") return;
     if (!form.trackingId.trim()) { toast.error("Please enter a tracking ID"); return; }
     if (!selectedRecipient?.Country) { toast.error("Please select a recipient with a valid country"); return; }
 
@@ -285,7 +316,8 @@ function AddShipmentContent() {
     };
 
     const isEditing = Boolean(editId);
-    setIsSubmitting(true);
+    submitInFlightRef.current = true;
+    setWizardPhase({ status: "submitting" });
     try {
       const res = await fetch(isEditing ? "/api/update-shipment" : "/api/add-shipment", {
         method: isEditing ? "PATCH" : "POST", headers: { "Content-Type": "application/json" },
@@ -307,7 +339,10 @@ function AddShipmentContent() {
       } else {
         toast.error(data.error || data.message || (!res.ok ? `HTTP ${res.status}: ${res.statusText}` : "Failed to add shipment."));
       }
-    } finally { setIsSubmitting(false); }
+    } finally {
+      submitInFlightRef.current = false;
+      setWizardPhase({ status: "idle" });
+    }
   };
 
   const handleNextStep = () => {

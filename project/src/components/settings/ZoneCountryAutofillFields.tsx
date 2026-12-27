@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Globe } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { CountryFlagImg } from "@/components/ui/location-pickers";
+import { CountryFlagImg } from "@/components/ui/country-flag-img";
 import {
   COUNTRY_AUTOFILL_LIST,
   findExactCountryByCode,

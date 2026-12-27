@@ -65,6 +65,7 @@ export default function AddPaymentPage() {
     { limit: 1000 },
     {
       initialData: [],
+      staleTimeMs: 5 * 60_000,
       select: (raw: unknown) => {
         const obj = raw as { success?: boolean; data?: ChartOfAccount[] };
         return obj?.success && Array.isArray(obj.data) ? obj.data : [];

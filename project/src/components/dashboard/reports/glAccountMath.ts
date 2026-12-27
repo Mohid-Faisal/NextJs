@@ -54,6 +54,13 @@ export interface PeriodResult {
   netIncome: number;
 }
 
+export interface BalanceSheetAggregateRow {
+  accountId: number;
+  isCurrentFy: boolean;
+  totalDebit: number;
+  totalCredit: number;
+}
+
 export interface BalanceSheetResult {
   assets: { current: AccountBalance[]; fixed: AccountBalance[]; total: number };
   liabilities: { current: AccountBalance[]; nonCurrent: AccountBalance[]; total: number };
@@ -167,16 +174,11 @@ export function buildComparativeSlices(
   return [];
 }
 
-/** July 1 - June 30 FY cutoff balance sheet calculation with dynamic CYE & Retained Earnings. */
-export function computeBalanceSheet(
+/** Pure balance sheet builder from SQL-aggregated GL line totals (July 1 - June 30 FY rule). */
+export function computeBalanceSheetFromAggregates(
   accounts: ChartOfAccount[],
-  entries: AccountBookEntry[],
-  asOfDate: string
+  rows: BalanceSheetAggregateRow[]
 ): BalanceSheetResult {
-  const [yrRaw, moRaw] = asOfDate.split("-").map(Number);
-  const year = yrRaw || new Date().getFullYear();
-  const fyStartDate = new Date(`${(moRaw || 1) - 1 >= 6 ? year : year - 1}-07-01T00:00:00.000Z`);
-
   const byId = new Map(accounts.map((a) => [a.id, a]));
   const map = new Map<number, AccountBalance>();
   for (const acc of accounts) {
@@ -188,24 +190,22 @@ export function computeBalanceSheet(
   }
 
   let cyRev = 0, cyExp = 0, priorRev = 0, priorExp = 0;
-  for (const e of entries) {
-    if (!e.accountId) continue;
-    const acc = byId.get(e.accountId);
+  for (const r of rows) {
+    const acc = byId.get(r.accountId);
     if (!acc) continue;
-    const d = Number(e.debitAmount) || 0;
-    const c = Number(e.creditAmount) || 0;
-    const dt = e.date ? new Date(e.date) : new Date(0);
+    const d = Number(r.totalDebit) || 0;
+    const c = Number(r.totalCredit) || 0;
     if (acc.category === "Revenue") {
-      if (dt >= fyStartDate) cyRev += c - d;
+      if (r.isCurrentFy) cyRev += c - d;
       else priorRev += c - d;
       continue;
     }
     if (acc.category === "Expense") {
-      if (dt >= fyStartDate) cyExp += d - c;
+      if (r.isCurrentFy) cyExp += d - c;
       else priorExp += d - c;
       continue;
     }
-    const row = map.get(e.accountId);
+    const row = map.get(r.accountId);
     if (!row) continue;
     row.balance += accountDelta(acc.category, d, c);
     row.debitAmount += d;
@@ -268,6 +268,35 @@ export function computeBalanceSheet(
     liabilities: { current: currentLiab, nonCurrent: nonCurrentLiab, total: totalLiabilities },
     equity, totalEquity, totalLiabilitiesAndEquity: totalLiabilities + totalEquity,
   };
+}
+
+/** July 1 - June 30 FY cutoff balance sheet calculation with dynamic CYE & Retained Earnings. */
+export function computeBalanceSheet(
+  accounts: ChartOfAccount[],
+  entries: AccountBookEntry[],
+  asOfDate: string
+): BalanceSheetResult {
+  const [yrRaw, moRaw] = asOfDate.split("-").map(Number);
+  const year = yrRaw || new Date().getFullYear();
+  const fyStartDate = new Date(`${(moRaw || 1) - 1 >= 6 ? year : year - 1}-07-01T00:00:00.000Z`);
+
+  const grouped = new Map<string, BalanceSheetAggregateRow>();
+  for (const e of entries) {
+    if (!e.accountId) continue;
+    const dt = e.date ? new Date(e.date) : new Date(0);
+    const isCurrentFy = dt >= fyStartDate;
+    const key = `${e.accountId}:${isCurrentFy ? 1 : 0}`;
+    const existing = grouped.get(key);
+    const d = Number(e.debitAmount) || 0;
+    const c = Number(e.creditAmount) || 0;
+    if (existing) {
+      existing.totalDebit += d;
+      existing.totalCredit += c;
+    } else {
+      grouped.set(key, { accountId: e.accountId, isCurrentFy, totalDebit: d, totalCredit: c });
+    }
+  }
+  return computeBalanceSheetFromAggregates(accounts, Array.from(grouped.values()));
 }
 
 export function formatWholeMoney(amount: number): string {

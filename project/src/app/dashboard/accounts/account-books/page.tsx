@@ -8,64 +8,75 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DataTable, ExportMenu, PageHeader, type DataTableColumn } from "@/components/dashboard";
-import { useApiQuery } from "@/hooks";
-import { accountDelta, formatDateTime24, type AccountBookEntry, type ChartOfAccount } from "@/components/dashboard/reports";
+import { useApiQuery, useTableState } from "@/hooks";
+import { formatDateTime24, type AccountBookEntry, type ChartOfAccount } from "@/components/dashboard/reports";
+
+interface AccountBookSummary {
+  totalBalance: number;
+  selectedBalance: number;
+  totalAmount: number;
+  totalEntries: number;
+  breakdown: { Asset: number; Liability: number; Equity: number; Revenue: number; Expense: number };
+}
+
+const EMPTY_SUMMARY: AccountBookSummary = {
+  totalBalance: 0,
+  selectedBalance: 0,
+  totalAmount: 0,
+  totalEntries: 0,
+  breakdown: { Asset: 0, Liability: 0, Equity: 0, Revenue: 0, Expense: 0 },
+};
 
 export default function AccountBooksPage() {
+  const table = useTableState({ initialPageSize: 50 });
   const [selectedAccount, setSelectedAccount] = useState(0);
   const [selectedCategory, setSelectedCategory] = useState("all-categories");
-  const [searchTerm, setSearchTerm] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
 
-  const { data: accountsRes } = useApiQuery<{ data?: ChartOfAccount[] }>("/api/chart-of-accounts", { limit: 1000 }, { toastError: "Failed to load chart of accounts" });
+  const { data: accountsRes } = useApiQuery<{ data?: ChartOfAccount[] }>(
+    "/api/chart-of-accounts",
+    { limit: 1000 },
+    { staleTimeMs: 5 * 60_000, toastError: "Failed to load chart of accounts" }
+  );
   const accounts = useMemo(() => accountsRes?.data ?? [], [accountsRes]);
   const categories = useMemo(() => Array.from(new Set(accounts.map((a) => a.category))).sort(), [accounts]);
 
   const queryParams = useMemo(
     () => ({
-      limit: "all",
+      page: table.page,
+      limit: typeof table.pageSize === "number" ? table.pageSize : 50,
+      includeSummary: "true",
+      search: table.debouncedSearch || undefined,
       accountId: selectedAccount > 0 ? selectedAccount : undefined,
       category: selectedCategory !== "all-categories" ? selectedCategory : undefined,
       dateFrom: dateFrom || undefined,
       dateTo: dateTo || undefined,
     }),
-    [selectedAccount, selectedCategory, dateFrom, dateTo]
+    [table.page, table.pageSize, table.debouncedSearch, selectedAccount, selectedCategory, dateFrom, dateTo]
   );
 
-  const { data: entriesRes, loading } = useApiQuery<{ payments?: AccountBookEntry[] }>("/api/account-books", queryParams, { toastError: "Failed to load payment entries" });
+  const { data: entriesRes, loading } = useApiQuery<{
+    payments?: AccountBookEntry[];
+    total?: number;
+    summary?: AccountBookSummary;
+  }>("/api/account-books", queryParams, { toastError: "Failed to load payment entries" });
+
   const entries = useMemo(() => entriesRes?.payments ?? [], [entriesRes]);
+  const totalEntries = entriesRes?.total ?? entries.length;
+  const stats = entriesRes?.summary ?? EMPTY_SUMMARY;
 
-  const filtered = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
-    if (!q) return entries;
-    return entries.filter((e) =>
-      [e.description, e.reference, e.accountName, e.accountCode, e.journalEntryNumber].some((v) => v?.toLowerCase().includes(q))
-    );
-  }, [entries, searchTerm]);
-
-  const stats = useMemo(() => {
-    const byId = new Map(accounts.map((a) => [a.id, a]));
-    const perAcc = new Map<number, number>();
-    for (const e of entries) {
-      const acc = e.accountId ? byId.get(e.accountId) : undefined;
-      if (!acc || !e.accountId) continue;
-      perAcc.set(e.accountId, (perAcc.get(e.accountId) ?? 0) + accountDelta(acc.category, e.debitAmount ?? 0, e.creditAmount ?? 0));
-    }
-    const breakdown = { Asset: 0, Liability: 0, Equity: 0, Revenue: 0, Expense: 0 } as Record<string, number>;
-    let totalBalance = 0;
-    perAcc.forEach((bal, id) => {
-      totalBalance += bal;
-      const cat = byId.get(id)?.category;
-      if (cat && cat in breakdown) breakdown[cat] += bal;
-    });
-    return {
-      selectedBalance: selectedAccount > 0 ? (perAcc.get(selectedAccount) ?? 0) : totalBalance,
-      totalBalance,
-      breakdown,
-      totalAmount: filtered.reduce((s, e) => s + Number(e.amount || 0), 0),
-    };
-  }, [accounts, entries, selectedAccount, filtered]);
+  const fetchAllForExport = async (): Promise<AccountBookEntry[]> => {
+    const sp = new URLSearchParams({ limit: "all" });
+    if (selectedAccount > 0) sp.set("accountId", String(selectedAccount));
+    if (selectedCategory !== "all-categories") sp.set("category", selectedCategory);
+    if (dateFrom) sp.set("dateFrom", dateFrom);
+    if (dateTo) sp.set("dateTo", dateTo);
+    if (table.debouncedSearch) sp.set("search", table.debouncedSearch);
+    const res = await fetch(`/api/account-books?${sp.toString()}`);
+    const json = (await res.json()) as { payments?: AccountBookEntry[] };
+    return Array.isArray(json.payments) ? json.payments : [];
+  };
 
   const columns: DataTableColumn<AccountBookEntry>[] = [
     { id: "date", header: "Date", className: "whitespace-nowrap font-medium tabular-nums", cell: (e) => formatDateTime24(e.date) },
@@ -107,15 +118,18 @@ export default function AccountBooksPage() {
         description="View journal entries and account transactions"
         actions={
           <ExportMenu
-            disabled={filtered.length === 0}
-            getExportOptions={() => ({
-              title: "Account Books",
-              filename: `account_book_${selectedAccount || selectedCategory}`,
-              total: filtered.length,
-              headers: ["Date", "Description", "Account", "Account Code", "Type", "Amount", "Reference", "Category", "Journal Entry"],
-              rightAlignColumns: [5],
-              rows: filtered.map((e) => [formatDateTime24(e.date), e.description || "", e.accountName || "", e.accountCode || "", e.transactionType, e.amount, e.reference || "", e.category, e.journalEntryNumber || ""]),
-            })}
+            disabled={totalEntries === 0}
+            getExportOptions={async () => {
+              const allRows = await fetchAllForExport();
+              return {
+                title: "Account Books",
+                filename: `account_book_${selectedAccount || selectedCategory}`,
+                total: allRows.length,
+                headers: ["Date", "Description", "Account", "Account Code", "Type", "Amount", "Reference", "Category", "Journal Entry"],
+                rightAlignColumns: [5],
+                rows: allRows.map((e) => [formatDateTime24(e.date), e.description || "", e.accountName || "", e.accountCode || "", e.transactionType, e.amount, e.reference || "", e.category, e.journalEntryNumber || ""]),
+              };
+            }}
           />
         }
       />
@@ -126,7 +140,7 @@ export default function AccountBooksPage() {
           <CardContent className="space-y-3">
             <div>
               <Label htmlFor="ab-cat" className="text-xs font-semibold">Category</Label>
-              <Select value={selectedCategory} onValueChange={setSelectedCategory}>
+              <Select value={selectedCategory} onValueChange={(v) => { setSelectedCategory(v); table.setPage(1); }}>
                 <SelectTrigger id="ab-cat" className="mt-1 w-full"><SelectValue placeholder="Select category" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all-categories">All Categories</SelectItem>
@@ -136,7 +150,7 @@ export default function AccountBooksPage() {
             </div>
             <div>
               <Label htmlFor="ab-acc" className="text-xs font-semibold">Account</Label>
-              <Select value={String(selectedAccount)} onValueChange={(v) => setSelectedAccount(parseInt(v, 10) || 0)}>
+              <Select value={String(selectedAccount)} onValueChange={(v) => { setSelectedAccount(parseInt(v, 10) || 0); table.setPage(1); }}>
                 <SelectTrigger id="ab-acc" className="mt-1 w-full"><SelectValue placeholder="Select account" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="0">All Accounts</SelectItem>
@@ -146,13 +160,13 @@ export default function AccountBooksPage() {
             </div>
             <div>
               <Label htmlFor="ab-from" className="text-xs font-semibold">Date From</Label>
-              <Input id="ab-from" type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="mt-1" />
+              <Input id="ab-from" type="date" value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); table.setPage(1); }} className="mt-1" />
             </div>
             <div>
               <Label htmlFor="ab-to" className="text-xs font-semibold">Date To</Label>
-              <Input id="ab-to" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="mt-1" />
+              <Input id="ab-to" type="date" value={dateTo} onChange={(e) => { setDateTo(e.target.value); table.setPage(1); }} className="mt-1" />
             </div>
-            <Button variant="outline" className="w-full" onClick={() => { setSelectedAccount(0); setSelectedCategory("all-categories"); setDateFrom(""); setDateTo(""); setSearchTerm(""); }}>
+            <Button variant="outline" className="w-full" onClick={() => { setSelectedAccount(0); setSelectedCategory("all-categories"); setDateFrom(""); setDateTo(""); table.setSearchTerm(""); table.setPage(1); }}>
               Clear Filters
             </Button>
           </CardContent>
@@ -172,12 +186,12 @@ export default function AccountBooksPage() {
                 ) : (
                   <>
                     <div><div className="text-xs text-muted-foreground">Total Balance</div><div className={`text-lg font-bold tabular-nums ${stats.totalBalance >= 0 ? "text-green-600" : "text-red-600"}`}>PKR {stats.totalBalance.toLocaleString()}</div></div>
-                    <div><div className="text-xs text-muted-foreground">Total Entries</div><div className="text-lg font-bold text-blue-600 tabular-nums">{filtered.length}</div></div>
+                    <div><div className="text-xs text-muted-foreground">Total Entries</div><div className="text-lg font-bold text-blue-600 tabular-nums">{totalEntries}</div></div>
                     <div><div className="text-xs text-muted-foreground">Total Amount</div><div className="text-lg font-bold text-purple-600 tabular-nums">PKR {stats.totalAmount.toLocaleString()}</div></div>
                   </>
                 )}
               </div>
-              {selectedAccount === 0 && filtered.length > 0 && (
+              {selectedAccount === 0 && totalEntries > 0 && (
                 <div className="pt-3 border-t border-gray-200 dark:border-zinc-700">
                   <div className="text-xs font-medium text-muted-foreground mb-2">Balance Breakdown by Category</div>
                   <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-xs text-center">
@@ -195,12 +209,20 @@ export default function AccountBooksPage() {
           <CardContent className="space-y-4">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input placeholder="Search by description, account, reference, or journal entry..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="pl-10" />
+              <Input placeholder="Search by description, account, reference, or journal entry..." value={table.searchTerm} onChange={(e) => { table.setSearchTerm(e.target.value); table.setPage(1); }} className="pl-10" />
             </div>
-            <DataTable data={filtered} columns={columns} getRowId={(r) => r.id} loading={loading} emptyTitle="No payment entries found" emptyDescription={selectedCategory !== "all-categories" ? "No payment entries found for the selected category." : "Try adjusting your filters or create some payments first."} />
-            {filtered.length > 0 && (
+            <DataTable
+              data={entries}
+              columns={columns}
+              getRowId={(r) => r.id}
+              loading={loading}
+              emptyTitle="No payment entries found"
+              emptyDescription={selectedCategory !== "all-categories" ? "No payment entries found for the selected category." : "Try adjusting your filters or create some payments first."}
+              pagination={{ page: table.page, totalPages: table.getTotalPages(totalEntries), total: totalEntries, pageSize: table.pageSize, onPageChange: table.setPage, onPageSizeChange: table.setPageSize, entityName: "entries", showAllOption: false }}
+            />
+            {totalEntries > 0 && (
               <div className="flex justify-between items-center text-xs text-muted-foreground pt-2 border-t border-gray-200 dark:border-zinc-800">
-                <span>Total Entries: {filtered.length}</span>
+                <span>Total Entries: {totalEntries}</span>
                 <span className="font-semibold tabular-nums">Total Amount: PKR {stats.totalAmount.toLocaleString()}</span>
               </div>
             )}

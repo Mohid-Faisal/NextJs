@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type { TablePageSize } from "@/components/TablePagination";
 
@@ -151,29 +151,56 @@ export function useTableState<
     [page, pageSize]
   );
 
-  return {
-    page,
-    setPage,
-    pageSize,
-    setPageSize,
-    searchTerm,
-    setSearchTerm,
-    debouncedSearch,
-    sortField,
-    sortOrder,
-    setSortField,
-    setSortOrder,
-    handleSort,
-    visibleColumns,
-    setVisibleColumns,
-    toggleColumn,
-    selectedIds,
-    setSelectedIds,
-    toggleSelect,
-    toggleSelectAll,
-    isAllSelected,
-    clearSelection,
-    getTotalPages,
-    paginate,
-  };
+  return useMemo(
+    () => ({
+      page,
+      setPage,
+      pageSize,
+      setPageSize,
+      searchTerm,
+      setSearchTerm,
+      debouncedSearch,
+      sortField,
+      sortOrder,
+      setSortField,
+      setSortOrder,
+      handleSort,
+      visibleColumns,
+      setVisibleColumns,
+      toggleColumn,
+      selectedIds,
+      setSelectedIds,
+      toggleSelect,
+      toggleSelectAll,
+      isAllSelected,
+      clearSelection,
+      getTotalPages,
+      paginate,
+    }),
+    [
+      page,
+      setPage,
+      pageSize,
+      setPageSize,
+      searchTerm,
+      setSearchTerm,
+      debouncedSearch,
+      sortField,
+      sortOrder,
+      setSortField,
+      setSortOrder,
+      handleSort,
+      visibleColumns,
+      setVisibleColumns,
+      toggleColumn,
+      selectedIds,
+      setSelectedIds,
+      toggleSelect,
+      toggleSelectAll,
+      isAllSelected,
+      clearSelection,
+      getTotalPages,
+      paginate,
+    ]
+  );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -174,17 +174,30 @@ export default function TrackingResultsDialog({
   const [searched, setSearched] = useState(false);
   const [detailsExpanded, setDetailsExpanded] = useState(true);
   const [updatesExpanded, setUpdatesExpanded] = useState(false);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const searchSeqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      searchAbortRef.current?.abort();
+    };
+  }, []);
 
   const handleSearch = useCallback(async (override?: string) => {
     const q = (override ?? bookingId).trim();
     if (!q) { toast.error("Please enter a booking ID"); return; }
+    searchAbortRef.current?.abort();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+    const seq = ++searchSeqRef.current;
     setLoading(true);
     setSearched(true);
     try {
       const qs = new URLSearchParams({ bookingId: q });
       if (orgSlug) qs.set("org", orgSlug);
-      const response = await fetch(`/api/track?${qs.toString()}`);
+      const response = await fetch(`/api/track?${qs.toString()}`, { signal: controller.signal });
       const data = await response.json();
+      if (seq !== searchSeqRef.current || controller.signal.aborted) return;
       if (response.ok && data.shipment) {
         setShipment(data.shipment);
         setRecipient(data.recipient);
@@ -194,11 +207,17 @@ export default function TrackingResultsDialog({
         setShipment(null); setRecipient(null); onOrganizationLoaded?.(null);
         toast.error(data.error || "No shipment found with this booking ID");
       }
-    } catch {
+    } catch (err) {
+      if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+        return;
+      }
+      if (seq !== searchSeqRef.current) return;
       toast.error("An error occurred while searching. Please try again.");
       setShipment(null); setRecipient(null); onOrganizationLoaded?.(null);
     } finally {
-      setLoading(false);
+      if (seq === searchSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [bookingId, orgSlug, onOrganizationLoaded]);
 

@@ -12,6 +12,11 @@ import {
 } from "@/lib/marketplace/store";
 import { getShipmentStageLabel, type JourneyEvent } from "@/lib/marketplace/types";
 import { absoluteUrl } from "@/lib/seo";
+import {
+  assertTransition,
+  isValidState,
+  MARKETPLACE_FULFILLMENT_STAGE_MACHINE,
+} from "@/lib/stateMachines";
 
 const journeySchema = z.object({
   shipmentStage: z.enum([
@@ -42,6 +47,18 @@ export const PATCH = withMarketplaceAuth(
     const isWinningVendor = Boolean(ctx.activeVendor && winningQuote && ctx.activeVendor.id === winningQuote.vendorId);
     if (!isWinningVendor && !(ctx.session && isSuperAdmin(ctx.session))) {
       return fail("Only the awarded logistics provider can update shipment milestones.", 403);
+    }
+
+    if (
+      inquiry.shipmentStage &&
+      isValidState(MARKETPLACE_FULFILLMENT_STAGE_MACHINE, inquiry.shipmentStage)
+    ) {
+      assertTransition(
+        MARKETPLACE_FULFILLMENT_STAGE_MACHINE,
+        inquiry.shipmentStage,
+        parsed.data.shipmentStage,
+        { allowSelf: true }
+      );
     }
 
     const existingEvents = Array.isArray(inquiry.journeyEvents)

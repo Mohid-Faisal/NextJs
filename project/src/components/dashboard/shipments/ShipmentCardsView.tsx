@@ -23,8 +23,8 @@ import {
   cn,
   getInitials,
   getStatusBadgeClass,
-  resolveCountryName,
 } from "@/lib/core/format";
+import { resolveCountryName } from "@/lib/core/geo";
 import { getTrackingUrl } from "@/lib/tracking-links";
 
 function parseIncoterm(raw: unknown): string {

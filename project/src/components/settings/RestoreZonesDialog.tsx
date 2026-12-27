@@ -22,7 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { CountryFlagImg } from "@/components/ui/location-pickers";
+import { CountryFlagImg } from "@/components/ui/country-flag-img";
 import { findMissingZoneCountries, naturalZoneCompare } from "@/lib/rates/zonesAndRatesUtils";
 import type { ZoneRow, ZoneServiceStat } from "./zonesAndRatesTypes";
 

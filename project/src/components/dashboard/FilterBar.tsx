@@ -32,7 +32,7 @@ import {
   TableViewOptions,
   type ColumnOption,
 } from "@/components/TableViewOptions";
-import { exportTable, type ExportTableOptions } from "@/lib/exportReports";
+import type { ExportTableOptions } from "@/lib/exportReports";
 import { cn } from "@/lib/core/format";
 import {
   STANDARD_PERIOD_OPTIONS,
@@ -43,7 +43,7 @@ export type ExportFormat = "csv" | "pdf" | "print";
 
 export interface ExportMenuProps {
   onExport?: (format: ExportFormat) => void | Promise<void>;
-  getExportOptions?: () => Omit<ExportTableOptions, "format">;
+  getExportOptions?: () => Omit<ExportTableOptions, "format"> | Promise<Omit<ExportTableOptions, "format">>;
   formats?: ExportFormat[];
   disabled?: boolean;
   loading?: boolean;
@@ -72,7 +72,10 @@ export function ExportMenu({
       if (onExport) {
         await onExport(format);
       } else if (getExportOptions) {
-        const opts = getExportOptions();
+        const [opts, { exportTable }] = await Promise.all([
+          getExportOptions(),
+          import("@/lib/exportReports"),
+        ]);
         await exportTable({ ...opts, format } as ExportTableOptions);
       }
     } finally {
@@ -164,7 +167,7 @@ export interface FilterBarProps {
   visibleColumns?: Record<string, boolean>;
   onToggleColumn?: (columnId: string) => void;
   onExport?: (format: ExportFormat) => void | Promise<void>;
-  getExportOptions?: () => Omit<ExportTableOptions, "format">;
+  getExportOptions?: () => Omit<ExportTableOptions, "format"> | Promise<Omit<ExportTableOptions, "format">>;
   exportFormats?: ExportFormat[];
   exportLoading?: boolean;
   onRefresh?: () => void;

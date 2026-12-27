@@ -39,6 +39,7 @@ interface ExpenseReportData {
   glAccounts: GlAccount[];
   filterOptions: { categories: string[]; modes: string[] };
   transactions: ExpenseTx[];
+  totalTransactions?: number;
 }
 
 const PERIOD_LABELS = Object.fromEntries(REPORT_PERIOD_OPTIONS.map((o) => [o.value, o.label]));
@@ -56,28 +57,42 @@ export default function ExpensesDetailReportPage() {
     () => ({
       period: pf.period, scope, category: categoryFilter, mode: modeFilter,
       search: table.debouncedSearch || undefined,
+      page: table.page,
+      limit: table.pageSize === "all" ? "all" : table.pageSize,
+      sortField: table.sortField,
+      sortOrder: table.sortOrder,
       ...(pf.period === "custom" ? pf.queryParams : {}),
     }),
-    [pf.period, pf.queryParams, scope, categoryFilter, modeFilter, table.debouncedSearch]
+    [pf.period, pf.queryParams, scope, categoryFilter, modeFilter, table.debouncedSearch, table.page, table.pageSize, table.sortField, table.sortOrder]
   );
 
   const { data, loading, refreshing, error, refetch } = useApiQuery<ExpenseReportData>(
-    "/api/accounts/expenses-report", queryParams, { enabled: pf.isReady }
+    "/api/accounts/expenses-report", queryParams, { enabled: pf.isReady, staleTimeMs: 30_000 }
   );
 
-  const sortedTransactions = useMemo(() => {
-    const keyVal = (t: ExpenseTx): string | number => {
-      if (table.sortField === "date") return new Date(t.date).getTime();
-      if (table.sortField === "amount") return Number(t.amount || 0);
-      return t[table.sortField].toLowerCase();
-    };
-    return [...(data?.transactions ?? [])].sort((a, b) => {
-      const av = keyVal(a), bv = keyVal(b);
-      return av < bv ? (table.sortOrder === "asc" ? -1 : 1) : av > bv ? (table.sortOrder === "asc" ? 1 : -1) : 0;
-    });
-  }, [data?.transactions, table.sortField, table.sortOrder]);
+  const pageTransactions = data?.transactions ?? [];
+  const totalTransactionCount = data?.totalTransactions ?? data?.kpis?.transactionCount ?? pageTransactions.length;
 
-  const paginated = useMemo(() => table.paginate(sortedTransactions), [table, sortedTransactions]);
+  const fetchAllTransactionsForExport = async (): Promise<ExpenseTx[]> => {
+    const sp = new URLSearchParams({
+      period: pf.period,
+      scope,
+      category: categoryFilter,
+      mode: modeFilter,
+      limit: "all",
+      sortField: table.sortField,
+      sortOrder: table.sortOrder,
+    });
+    if (table.debouncedSearch) sp.set("search", table.debouncedSearch);
+    if (pf.period === "custom") {
+      for (const [k, v] of Object.entries(pf.queryParams)) {
+        if (v !== undefined && v !== null && v !== "") sp.set(k, String(v));
+      }
+    }
+    const res = await fetch(`/api/accounts/expenses-report?${sp.toString()}`);
+    const json = (await res.json()) as { transactions?: ExpenseTx[] };
+    return Array.isArray(json.transactions) ? json.transactions : pageTransactions;
+  };
   const topCategoriesBar = useMemo(() => (data?.categoryBreakdown ?? []).slice(0, 8), [data?.categoryBreakdown]);
   const activeGlAccounts = useMemo(() => (data?.glAccounts ?? []).filter((a) => a.debit !== 0 || a.credit !== 0 || a.entryCount > 0), [data?.glAccounts]);
 
@@ -195,21 +210,24 @@ export default function ExpensesDetailReportPage() {
         onReset={() => { pf.reset(); setScope("all"); setCategoryFilter("all"); setModeFilter("all"); table.setSearchTerm(""); table.setPage(1); }}
         onRefresh={() => void refetch()}
         refreshing={loading || refreshing}
-        getExportOptions={() => ({
-          title: "Expenses Detail Report",
-          filename: "expenses_detail",
-          headers: ["Date", "Category", "Payee / Vendor", "Mode", "Reference", "Description", "Amount"],
-          rows: sortedTransactions.map((t) => [format(parseISO(t.date), "dd/MM/yyyy"), t.category, t.payee, formatPaymentModeLabel(t.mode), t.reference, t.description || "-", formatMoney(t.amount)]),
-          rightAlignColumns: [6],
-          landscape: true,
-          summaryItems: [
-            { label: "Period", value: PERIOD_LABELS[pf.period] || pf.period },
-            { label: "Filter", value: scopeLabel },
-            { label: "Transactions", value: kpis?.transactionCount ?? 0 },
-            { label: "Total Expenses", value: formatMoney(kpis?.totalExpenses ?? 0) },
-          ],
-          footerRow: ["Total", "", "", "", "", "", formatMoney(kpis?.totalExpenses ?? 0)],
-        })}
+        getExportOptions={async () => {
+          const allRows = await fetchAllTransactionsForExport();
+          return {
+            title: "Expenses Detail Report",
+            filename: "expenses_detail",
+            headers: ["Date", "Category", "Payee / Vendor", "Mode", "Reference", "Description", "Amount"],
+            rows: allRows.map((t) => [format(parseISO(t.date), "dd/MM/yyyy"), t.category, t.payee, formatPaymentModeLabel(t.mode), t.reference, t.description || "-", formatMoney(t.amount)]),
+            rightAlignColumns: [6],
+            landscape: true,
+            summaryItems: [
+              { label: "Period", value: PERIOD_LABELS[pf.period] || pf.period },
+              { label: "Filter", value: scopeLabel },
+              { label: "Transactions", value: kpis?.transactionCount ?? 0 },
+              { label: "Total Expenses", value: formatMoney(kpis?.totalExpenses ?? 0) },
+            ],
+            footerRow: ["Total", "", "", "", "", "", formatMoney(kpis?.totalExpenses ?? 0)],
+          };
+        }}
       />
 
       {error && <div className="rounded-xl border border-red-200 dark:border-red-900 bg-red-50/70 dark:bg-red-950/20 p-4 text-sm text-red-700 dark:text-red-300">{error}</div>}
@@ -280,12 +298,12 @@ export default function ExpensesDetailReportPage() {
 
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v === "gl" ? "gl" : "transactions")} className="space-y-3">
         <TabsList className="h-9 bg-slate-100 dark:bg-zinc-800 p-1 rounded-lg">
-          <TabsTrigger value="transactions" className="text-xs font-semibold px-3.5 cursor-pointer">Expense Transactions ({sortedTransactions.length})</TabsTrigger>
+          <TabsTrigger value="transactions" className="text-xs font-semibold px-3.5 cursor-pointer">Expense Transactions ({totalTransactionCount})</TabsTrigger>
           <TabsTrigger value="gl" className="text-xs font-semibold px-3.5 cursor-pointer">GL Expense Accounts ({activeGlAccounts.length})</TabsTrigger>
         </TabsList>
         <TabsContent value="transactions" className="mt-0">
           <DataTable
-            data={paginated}
+            data={pageTransactions}
             columns={txColumns}
             getRowId={(r) => r.id}
             loading={loading}
@@ -294,7 +312,7 @@ export default function ExpensesDetailReportPage() {
             onSort={(f) => table.handleSort(f as SortField)}
             emptyTitle="No expense transactions found"
             emptyDescription="Adjust your period, scope, or search filters."
-            pagination={{ page: table.page, totalPages: table.getTotalPages(sortedTransactions.length), total: sortedTransactions.length, pageSize: table.pageSize, onPageChange: table.setPage, onPageSizeChange: table.setPageSize, entityName: "expenses" }}
+            pagination={{ page: table.page, totalPages: table.getTotalPages(totalTransactionCount), total: totalTransactionCount, pageSize: table.pageSize, onPageChange: table.setPage, onPageSizeChange: table.setPageSize, entityName: "expenses" }}
           />
         </TabsContent>
         <TabsContent value="gl" className="mt-0">

@@ -10,6 +10,7 @@ import {
   type SessionPayload,
 } from "@/lib/core/auth";
 import { getClientIp, rateLimit, rateLimitResponse } from "@/lib/rateLimit";
+import { InvalidTransitionError } from "@/lib/stateMachines";
 import {
   ensureMarketplaceReady,
   findActiveVendorForSession,
@@ -315,6 +316,14 @@ export function createHandler<
     } catch (err) {
       if (err instanceof HttpError) {
         return fail(err.message, err.status, err.details);
+      }
+      if (err instanceof InvalidTransitionError) {
+        return fail(err.message, err.statusCode, {
+          machine: err.machine,
+          from: err.from,
+          to: err.to,
+          allowed: err.allowed,
+        });
       }
       const prismaRes = mapPrismaError(err);
       if (prismaRes) return prismaRes;

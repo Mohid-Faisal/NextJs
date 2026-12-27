@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { CountryCityPostalGroup, findCountryByCode } from "@/components/ui/location-pickers";
+import { CountryCityPostalGroup } from "@/components/ui/location-pickers";
 import { Search, AlertTriangle, CheckCircle2, MapPin, RotateCcw, ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
@@ -34,12 +34,12 @@ export default function RemoteAreaLookupContent({ publicView = false, onBack }: 
     setResult(null);
     try {
       if (publicView) {
-        const params = new URLSearchParams({
+        const pubParams = new URLSearchParams({
           country,
           ...(city.trim() ? { city: city.trim() } : {}),
           ...(zipCode.trim() ? { postalCode: zipCode.trim() } : {}),
         });
-        const response = await fetch(`/api/public/remote-area-check?${params}`, { cache: "no-store" });
+        const response = await fetch(`/api/public/remote-area-check?${pubParams.toString()}`, { cache: "no-store" });
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !data.success) {
           toast.error(data.error || "Failed to check remote area status");
@@ -53,64 +53,29 @@ export default function RemoteAreaLookupContent({ publicView = false, onBack }: 
         return;
       }
 
-      const response = await fetch("/api/remote-areas");
+      const params = new URLSearchParams({ country, includeCount: "0" });
+      if (city.trim()) params.set("city", city.trim());
+      if (zipCode.trim()) params.set("postalCode", zipCode.trim());
+
+      const response = await fetch(`/api/remote-areas/check?${params.toString()}`, { cache: "no-store" });
       const data = await response.json();
-      if (!data.success || !Array.isArray(data.data)) { toast.error(data.error || "Failed to fetch remote areas"); return; }
-
-      const allAreas = data.data as RemoteAreaRow[];
-      const searchCountryName = (findCountryByCode(country)?.name || country).toLowerCase();
-      const searchCountryCode = country.toLowerCase();
-
-      let matchingAreas = allAreas.filter((area) => {
-        const ac = (area.country?.toLowerCase() || "").trim();
-        const iata = (area.iataCode?.toLowerCase() || "").trim();
-        return ac === searchCountryCode || ac === searchCountryName || iata === searchCountryCode || ac.includes(searchCountryName) || searchCountryName.includes(ac);
-      });
-      if (matchingAreas.length === 0) {
-        matchingAreas = allAreas.filter((area) => (area.iataCode?.toLowerCase() || "").trim() === searchCountryCode);
+      if (!response.ok || !data.success) {
+        toast.error(data.message || data.error || "Failed to fetch remote areas");
+        return;
       }
 
-      const matchedAreas: Array<{ company: string; area: RemoteAreaRow }> = [];
-      const addMatch = (area: RemoteAreaRow) => {
-        if (!matchedAreas.some((m) => m.company === area.company && m.area.id === area.id)) matchedAreas.push({ company: area.company, area });
-      };
-
-      const zipTrimmed = zipCode.trim();
-      if (zipTrimmed) {
-        const zipNum = parseFloat(zipTrimmed);
-        const q = zipTrimmed.toLowerCase();
-        for (const area of matchingAreas) {
-          const lowStr = String(area.low || "").trim();
-          const highStr = String(area.high || "").trim();
-          if (!isNaN(zipNum)) {
-            const low = parseFloat(lowStr), high = parseFloat(highStr);
-            const inRange = !isNaN(low) && !isNaN(high) ? zipNum >= low && zipNum <= high : !isNaN(low) ? zipNum === low : !isNaN(high) ? zipNum === high : false;
-            if (inRange) addMatch(area);
-          }
-          if (lowStr.toLowerCase().includes(q) || highStr.toLowerCase().includes(q)) addMatch(area);
-        }
-      }
-
-      const cityTrimmed = city.trim().toLowerCase();
-      if (cityTrimmed) {
-        for (const area of matchingAreas) {
-          const ac = (area.city?.toLowerCase() || "").trim();
-          if (ac && (ac.includes(cityTrimmed) || cityTrimmed.includes(ac))) addMatch(area);
-        }
-      }
-
+      const apiCarriers = Array.isArray(data.carriers) ? data.carriers : [];
       const carriers: CarrierResult[] = TARGET_CARRIERS.map((c) => {
-        const match = matchedAreas.find((m) => (m.company || "").toUpperCase().includes(c.key));
-        return { ...c, isRemote: Boolean(match), area: match?.area };
+        const match = apiCarriers.find((item: { key?: string; isRemote?: boolean; sampleMatch?: RemoteAreaRow | null }) => item.key === c.key);
+        return { ...c, isRemote: Boolean(match?.isRemote), area: match?.sampleMatch ?? undefined };
       });
-      const extraMatches = Array.from(
-        new Map(
-          matchedAreas
-            .filter((m) => !TARGET_CARRIERS.some((c) => (m.company || "").toUpperCase().includes(c.key)))
-            .map((m) => [m.company, m])
-        ).values()
-      );
-      setResult({ isRemote: carriers.some((c) => c.isRemote) || extraMatches.length > 0, carriers, extraMatches });
+      const extraMatches: Array<{ company: string; area: RemoteAreaRow }> = Array.isArray(data.extraCarriers)
+        ? data.extraCarriers.map((m: { company: string; sampleMatch: RemoteAreaRow }) => ({
+            company: m.company,
+            area: m.sampleMatch,
+          }))
+        : [];
+      setResult({ isRemote: Boolean(data.isRemote), carriers, extraMatches });
     } catch (error) {
       console.error("Error searching remote areas:", error);
       toast.error("An error occurred while searching");

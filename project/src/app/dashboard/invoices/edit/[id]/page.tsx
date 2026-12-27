@@ -11,7 +11,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useApiMutation, useApiQuery } from '@/hooks';
 import { readCachedBranding } from '@/lib/branding';
-import { resolveCountryName } from '@/lib/core/format';
+import { resolveCountryName } from '@/lib/core/geo';
 import { parseDateInputAsLocalDate, toDatetimeLocalValue } from '@/lib/noteFormats';
 import { parseShipmentPackages } from '@/components/dashboard/shipments/WaybillStyles';
 

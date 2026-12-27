@@ -181,6 +181,12 @@ model Shipment {
   @@unique([organizationId, invoiceNumber])
   @@index([organizationId])
   @@index([organizationId, cosPending])
+  @@index([organizationId, shipmentDate])
+  @@index([organizationId, deliveryStatus, shipmentDate])
+  @@index([organizationId, destination])
+  @@index([organizationId, senderName, shipmentDate])
+  @@index([organizationId, recipientName, shipmentDate])
+  @@index([organizationId, invoiceStatus])
 }
 
 model Customers {
@@ -209,6 +215,9 @@ model Customers {
 
   @@unique([organizationId, CompanyName])
   @@index([organizationId])
+  @@index([organizationId, ActiveStatus])
+  @@index([organizationId, currentBalance])
+  @@index([organizationId, createdAt])
 }
 
 model Vendors {
@@ -232,6 +241,7 @@ model Vendors {
 
   @@unique([organizationId, CompanyName])
   @@index([organizationId])
+  @@index([organizationId, currentBalance])
 }
 
 model Recipients {
@@ -360,6 +370,8 @@ model Zone {
 
   @@index([organizationId])
   @@index([organizationId, service])
+  @@index([organizationId, service, zone])
+  @@index([organizationId, country])
 }
 
 model ZoneUpload {
@@ -386,6 +398,10 @@ model RemoteArea {
 
   @@index([organizationId])
   @@index([organizationId, company])
+  @@index([organizationId, country])
+  @@index([organizationId, iataCode])
+  @@index([organizationId, uploadedAt])
+  @@index([organizationId, company, uploadedAt])
 }
 
 model Rate {
@@ -400,6 +416,8 @@ model Rate {
 
   @@index([organizationId])
   @@index([organizationId, vendor, service])
+  @@index([organizationId, service, docType, weight])
+  @@index([organizationId, service, zone])
 }
 
 model filename {
@@ -436,6 +454,7 @@ model CustomerTransaction {
   @@index([organizationId])
   @@unique([organizationId, paymentId])
   @@index([organizationId, invoiceId])
+  @@index([organizationId, customerId, createdAt])
 }
 
 model VendorTransaction {
@@ -459,6 +478,7 @@ model VendorTransaction {
   @@index([organizationId])
   @@unique([organizationId, paymentId])
   @@index([organizationId, invoiceId])
+  @@index([organizationId, vendorId, createdAt])
 }
 
 model vendorservice {
@@ -516,6 +536,10 @@ model Payment {
 
   @@index([organizationId])
   @@index([organizationId, invoice])
+  @@index([organizationId, date])
+  @@index([organizationId, transactionType, date])
+  @@index([organizationId, transactionType, toVendorId, date])
+  @@index([organizationId, transactionType, fromCustomerId, date])
   @@unique([organizationId, reference])
 }
 
@@ -574,6 +598,9 @@ model Invoice {
   @@index([customerId])
   @@index([vendorId])
   @@index([shipmentId])
+  @@index([organizationId, profile, status, invoiceDate])
+  @@index([organizationId, profile, vendorId, status])
+  @@index([organizationId, profile, customerId, status])
 }
 
 model DebitNote {
@@ -652,8 +679,11 @@ model JournalEntry {
 
   @@unique([organizationId, entryNumber])
   @@index([organizationId])
+  @@index([organizationId, date])
+  @@index([organizationId, isPosted, date])
   @@index([organizationId, paymentId])
   @@index([organizationId, invoiceId])
+  @@index([organizationId, reference])
 }
 
 model JournalEntryLine {
@@ -672,6 +702,7 @@ model JournalEntryLine {
   createdAt      DateTime       @default(now())
 
   @@index([organizationId])
+  @@index([organizationId, accountId])
   @@index([journalEntryId])
   @@index([accountId])
 }
@@ -854,6 +885,7 @@ model MarketplaceInquiry {
   @@index([originCountry, destinationCountry])
   @@index([emailVerified, status, createdAt])
   @@index([emailVerified, createdAt])
+  @@index([emailVerified, shipmentStage])
   @@index([customerUserId, createdAt])
   @@index([customerEmail])
 }
@@ -906,6 +938,8 @@ model MarketplaceQuote {
   @@unique([inquiryId, vendorId])
   @@index([inquiryId])
   @@index([vendorId])
+  @@index([status])
+  @@index([createdAt])
 }
 
 model MarketplacePlanConfig {

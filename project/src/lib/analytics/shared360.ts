@@ -2,9 +2,9 @@ import {
   money,
   monthKey,
   monthLabel,
-  resolveCountryName as resolveCountryBase,
   round2 as formatRound2,
 } from "@/lib/core/format";
+import { resolveCountryName as resolveCountryBase } from "@/lib/core/geo";
 
 export { money, monthKey, monthLabel };
 

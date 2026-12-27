@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { createHandler, fail, ok } from "@/lib/api/handler";
 import { sendUserApprovedEmail } from "@/lib/email";
 import { audit } from "@/lib/audit";
+import { assertTransition, USER_STATUS_MACHINE } from "@/lib/stateMachines";
 
 export const POST = createHandler(
   { auth: "superAdmin", parseIdParam: "id", errorMessage: "Failed to approve user" },
@@ -9,6 +10,7 @@ export const POST = createHandler(
     const existingUser = await prisma.user.findUnique({ where: { id } });
     if (!existingUser) return fail("User not found", 404);
     if (existingUser.isApproved) return fail("User is already approved", 400);
+    assertTransition(USER_STATUS_MACHINE, existingUser.status, "ACTIVE", { allowSelf: true });
 
     const updatedUser = await prisma.user.update({
       where: { id },

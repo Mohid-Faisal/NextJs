@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { PageHeader } from "@/components/dashboard";
 import { Field, SelectField } from "@/components/dashboard/settings";
 import { fetchBranding, readCachedBranding, saveBranding as persistBranding } from "@/lib/branding";
+import { clearOrgCurrentCache, fetchOrgCurrentCached } from "@/lib/clientSession";
 
 interface OrgData { id: number; name: string; slug: string; currency: string; logoUrl: string | null; website?: string | null }
 interface BrandingForm {
@@ -49,6 +50,7 @@ export default function BrandingSettingsPage() {
   };
 
   useEffect(() => {
+    let cancelled = false;
     const applyBrand = (b: ReturnType<typeof readCachedBranding>) =>
       commitBoth({
         accentColor: b.accentColor, invoiceDisclaimer: b.invoiceDisclaimer,
@@ -56,19 +58,29 @@ export default function BrandingSettingsPage() {
       });
     applyBrand(readCachedBranding());
     void Promise.all([
-      fetchBranding().then(applyBrand),
-      fetch("/api/org/current")
-        .then(async (r) => {
-          const d = await r.json();
-          if (!r.ok) throw new Error(d.error || "Failed to load organization");
-          const o: OrgData = d.organization;
-          setOrg(o);
+      fetchBranding().then((b) => { if (!cancelled) applyBrand(b); }),
+      fetchOrgCurrentCached()
+        .then((d) => {
+          if (cancelled) return;
+          if (!d?.organization) throw new Error("Failed to load organization");
+          const o = d.organization;
+          setOrg({
+            id: o.id,
+            name: o.name,
+            slug: o.slug,
+            currency: o.currency || "PKR",
+            logoUrl: o.logoUrl || null,
+            website: o.website || null,
+          });
           setRole(d.role || "");
           commitBoth({ name: o.name, currency: o.currency || "PKR", logoUrl: o.logoUrl || "", website: o.website || "" });
         })
-        .catch((err) => toast.error(err instanceof Error ? err.message : "Failed to load organization"))
-        .finally(() => setLoading(false)),
+        .catch((err) => {
+          if (!cancelled) toast.error(err instanceof Error ? err.message : "Failed to load organization");
+        })
+        .finally(() => { if (!cancelled) setLoading(false); }),
     ]);
+    return () => { cancelled = true; };
   }, []);
 
   const isDemo = org?.slug === "pss-demo";
@@ -90,6 +102,7 @@ export default function BrandingSettingsPage() {
     }
     commitBoth({ logoUrl: nextUrl || "" });
     setOrg((p) => (p ? { ...p, logoUrl: nextUrl } : p));
+    clearOrgCurrentCache();
     window.dispatchEvent(new Event("orgBrandingUpdated"));
   };
 
@@ -143,6 +156,7 @@ export default function BrandingSettingsPage() {
       if (!ok) throw new Error("Could not save branding settings (admin permission required)");
       setSavedForm(form);
       setOrg((p) => (p ? { ...p, ...data.organization } : p));
+      clearOrgCurrentCache();
       window.dispatchEvent(new Event("orgBrandingUpdated"));
       toast.success("Branding and interface settings updated successfully!");
     } catch (err) {

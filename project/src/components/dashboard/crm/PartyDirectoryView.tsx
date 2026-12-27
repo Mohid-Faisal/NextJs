@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import { Check, Download, FileText, Upload } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -8,14 +9,15 @@ import {
   type BulkImportTemplate, type DataTableAction, type DataTableColumn, type HeaderStatTabItem,
 } from "@/components/dashboard";
 import type { ColumnOption } from "@/components/TableViewOptions";
-import DeleteDialog from "@/components/DeleteDialog";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useApiQuery, useTableState, type QueryParams } from "@/hooks";
-import { downloadCsvTemplate, type ExportCell } from "@/lib/exportReports";
+import type { ExportCell } from "@/lib/exportReports";
 import { parseDateInputAsLocalDate, toDatetimeLocalValue } from "@/lib/noteFormats";
+
+const DeleteDialog = dynamic(() => import("@/components/DeleteDialog"), { ssr: false });
 
 export interface PartyDirectoryRecord {
   id: number;
@@ -225,17 +227,17 @@ export function PartyDirectoryView<
         }}
       />
 
-      <Dialog open={Boolean(deleteTarget)} onOpenChange={(o) => !o && setDeleteTarget(null)}>
-        <DialogContent className="max-w-md w-full">
-          {deleteTarget && (
+      {deleteTarget && (
+        <Dialog open={Boolean(deleteTarget)} onOpenChange={(o) => !o && setDeleteTarget(null)}>
+          <DialogContent className="max-w-md w-full">
             <DeleteDialog
               entityType={entity} entityId={deleteTarget.id} entityIds={deleteTarget.ids}
               onDelete={() => { table.clearSelection(); setDeleteTarget(null); void refetch(); }}
               onClose={() => setDeleteTarget(null)}
             />
-          )}
-        </DialogContent>
-      </Dialog>
+          </DialogContent>
+        </Dialog>
+      )}
 
       {startingBalance && (
         <FormDialog
@@ -275,8 +277,10 @@ export function PartyDirectoryView<
           <div className="flex items-center justify-between gap-3 rounded-lg border border-blue-100 dark:border-blue-900/40 bg-blue-50/50 dark:bg-blue-950/20 px-3.5 py-2.5 text-xs">
             <span className="flex items-center gap-2 font-medium"><FileText className="h-4 w-4 text-blue-600 shrink-0" />Download the template to see the required format.</span>
             <Button type="button" variant="outline" size="sm" className="gap-1.5 shrink-0" onClick={() => {
-              downloadCsvTemplate(importTemplate.headers, importTemplate.sampleRows, importTemplate.filename);
-              toast.success(`${importTemplate.label || title} template downloaded successfully!`);
+              void import("@/lib/exportReports").then(({ downloadCsvTemplate }) => {
+                downloadCsvTemplate(importTemplate.headers, importTemplate.sampleRows, importTemplate.filename);
+                toast.success(`${importTemplate.label || title} template downloaded successfully!`);
+              });
             }}>
               <Download className="h-3.5 w-3.5" /> Template
             </Button>

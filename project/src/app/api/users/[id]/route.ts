@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { createHandler, fail, ok } from "@/lib/api/handler";
 import { isSuperAdmin, revokeAllUserSessions } from "@/lib/core/auth";
 import { audit } from "@/lib/audit";
+import { assertTransition, normalizeUserStatus, USER_STATUS_MACHINE } from "@/lib/stateMachines";
 
 const findOrgUser = (id: number, organizationId: number) =>
   prisma.user.findFirst({ where: { id, memberships: { some: { organizationId } } } });
@@ -16,11 +17,15 @@ export const PUT = createHandler(
     if (!existing) return fail("User not found or not in your organization", 404);
 
     const { role, status, name, email } = await req.json();
+    const nextStatus = status ? String(status).toUpperCase() : undefined;
+    if (nextStatus && normalizeUserStatus(existing.status ?? "") !== null) {
+      assertTransition(USER_STATUS_MACHINE, existing.status, nextStatus, { allowSelf: true });
+    }
     const updatedUser = await prisma.user.update({
       where: { id },
       data: {
         ...(role && { role }),
-        ...(status && { status: String(status).toUpperCase() }),
+        ...(nextStatus && { status: nextStatus }),
         ...(name && { name }),
         ...(email && { email }),
       },

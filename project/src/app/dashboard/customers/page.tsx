@@ -1,18 +1,24 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { DollarSign, Eye, Inbox, Pencil, PlusCircle, Send, Trash2, Users, Wallet } from "lucide-react";
 import type { Customers } from "@prisma/client";
 import type { DataTableColumn } from "@/components/dashboard";
 import type { ColumnOption } from "@/components/TableViewOptions";
 import { BalancePill, CountPill, PartyDirectoryView } from "@/components/dashboard/crm/PartyDirectoryView";
-import { PartyForm } from "@/components/dashboard/crm/PartyFormPage";
-import AddCustomerDialog from "@/components/AddCustomerDialog";
-import ViewCustomerDialog from "@/components/ViewCustomerDialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { getStatusBadgeClass, resolveCountryName } from "@/lib/core/format";
+import { getStatusBadgeClass } from "@/lib/core/format";
+import { resolveCountryName } from "@/lib/core/geo";
 import type { QueryParams } from "@/hooks";
+
+const AddCustomerDialog = dynamic(() => import("@/components/AddCustomerDialog"), { ssr: false });
+const ViewCustomerDialog = dynamic(() => import("@/components/ViewCustomerDialog"), { ssr: false });
+const PartyForm = dynamic(
+  () => import("@/components/dashboard/crm/PartyFormPage").then((m) => m.PartyForm),
+  { ssr: false, loading: () => <div className="h-64 rounded-lg bg-slate-100/80 dark:bg-zinc-800/50 animate-pulse" /> }
+);
 
 type CustomerTab = "all" | "withBalance" | "active" | "inactive";
 type CustomerRow = Customers & { sentCount?: number; shipmentCount?: number; receivedCount?: number };
@@ -45,7 +51,7 @@ export default function CustomersPage() {
     return {};
   }, []);
 
-  const columns: DataTableColumn<CustomerRow>[] = [
+  const columns = useMemo<DataTableColumn<CustomerRow>[]>(() => [
     { id: "id", header: "ID", sortKey: "id", className: "font-bold text-[#0057FF] dark:text-sky-400 tabular-nums", cell: (c) => c.id },
     {
       id: "CompanyName", header: "Company Name", sortKey: "CompanyName", className: "font-semibold",
@@ -65,7 +71,7 @@ export default function CustomersPage() {
     { id: "receivedCount", header: "Received", cell: (c) => <CountPill icon={<Inbox className="w-3 h-3" />} count={c.receivedCount ?? 0} tone="purple" /> },
     { id: "ActiveStatus", header: "Status", sortKey: "ActiveStatus", cell: (c) => <span className={`px-2 py-0.5 rounded-full text-xs font-semibold border ${getStatusBadgeClass(c.ActiveStatus)}`}>{c.ActiveStatus}</span> },
     { id: "currentBalance", header: "Balance", sortKey: "currentBalance", className: "whitespace-nowrap", cell: (c) => <BalancePill balance={c.currentBalance} /> },
-  ];
+  ], [router]);
 
   return (
     <PartyDirectoryView<CustomerRow, CustomersResponse, CustomerTab>
@@ -99,19 +105,21 @@ export default function CustomersPage() {
       ]}
       renderExtraDialogs={({ viewing, closeView, editing, closeEdit, refetch }) => (
         <>
-          <ViewCustomerDialog customer={viewing} open={Boolean(viewing)} onOpenChange={(o) => !o && closeView()} />
-          <Dialog open={Boolean(editing)} onOpenChange={(o) => !o && closeEdit()}>
-            <DialogContent size="4xl" className="max-w-5xl w-full max-h-[90vh] overflow-y-auto">
-              <DialogHeader><DialogTitle className="text-xl font-bold">Edit Customer</DialogTitle></DialogHeader>
-              {editing && (
+          {viewing && (
+            <ViewCustomerDialog customer={viewing} open={Boolean(viewing)} onOpenChange={(o) => !o && closeView()} />
+          )}
+          {editing && (
+            <Dialog open={Boolean(editing)} onOpenChange={(o) => !o && closeEdit()}>
+              <DialogContent size="4xl" className="max-w-5xl w-full max-h-[90vh] overflow-y-auto">
+                <DialogHeader><DialogTitle className="text-xl font-bold">Edit Customer</DialogTitle></DialogHeader>
                 <PartyForm
                   key={`edit-customer-${editing.id}`} entity="customer" mode="edit" entityId={editing.id} initialData={editing}
                   compact requirePersonAndCountry={false} submitLabel="Update Customer"
                   onCancel={closeEdit} onSuccess={() => { closeEdit(); refetch(); }}
                 />
-              )}
-            </DialogContent>
-          </Dialog>
+              </DialogContent>
+            </Dialog>
+          )}
         </>
       )}
     />

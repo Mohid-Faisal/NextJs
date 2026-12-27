@@ -17,6 +17,9 @@ const nextConfig: NextConfig = {
       "date-fns",
       "framer-motion",
       "react-icons",
+      "lodash",
+      "d3-geo",
+      "topojson-client",
     ],
   },
 

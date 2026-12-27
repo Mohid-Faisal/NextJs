@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from "react";
+import { useEffect, useReducer, useRef, type ChangeEvent, type DragEvent, type ReactNode } from "react";
 import {
   CheckCircle2,
   Download,
@@ -60,6 +60,44 @@ export interface BulkImportDialogProps {
   renderResult?: (result: BulkImportSummaryResponse) => ReactNode;
 }
 
+type ImportPhase =
+  | { status: "idle"; file: File | null; dragging: boolean }
+  | { status: "uploading"; file: File }
+  | { status: "done"; file: File; result: BulkImportSummaryResponse }
+  | { status: "failed"; file: File; error: string };
+
+type ImportEvent =
+  | { type: "set_dragging"; dragging: boolean }
+  | { type: "pick_file"; file: File }
+  | { type: "upload_start" }
+  | { type: "upload_success"; result: BulkImportSummaryResponse }
+  | { type: "upload_error"; error: string }
+  | { type: "reset" };
+
+const INITIAL_IMPORT_PHASE: ImportPhase = { status: "idle", file: null, dragging: false };
+
+function importReducer(state: ImportPhase, event: ImportEvent): ImportPhase {
+  switch (event.type) {
+    case "set_dragging":
+      if (state.status === "uploading") return state;
+      if (state.status === "idle") return { ...state, dragging: event.dragging };
+      return { status: "idle", file: state.file, dragging: event.dragging };
+    case "pick_file":
+      return { status: "idle", file: event.file, dragging: false };
+    case "upload_start":
+      if (!state.file) return state;
+      return { status: "uploading", file: state.file };
+    case "upload_success":
+      if (!state.file) return state;
+      return { status: "done", file: state.file, result: event.result };
+    case "upload_error":
+      if (!state.file) return state;
+      return { status: "failed", file: state.file, error: event.error };
+    case "reset":
+      return INITIAL_IMPORT_PHASE;
+  }
+}
+
 /**
  * Reusable CSV/Excel bulk import dialog with drag-and-drop file picker,
  * downloadable CSV template, upload progress, and row-level result summary.
@@ -78,15 +116,21 @@ export function BulkImportDialog({
   renderResult,
 }: BulkImportDialogProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [file, setFile] = useState<File | null>(null);
-  const [dragging, setDragging] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [result, setResult] = useState<BulkImportSummaryResponse | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const reqSeqRef = useRef(0);
+  const [phase, dispatch] = useReducer(importReducer, INITIAL_IMPORT_PHASE);
+
+  const file = phase.file;
+  const dragging = phase.status === "idle" && phase.dragging;
+  const uploading = phase.status === "uploading";
+  const result = phase.status === "done" ? phase.result : null;
+
+  useEffect(() => () => { abortRef.current?.abort(); }, []);
 
   const resetState = () => {
-    setFile(null);
-    setResult(null);
-    setDragging(false);
+    abortRef.current?.abort();
+    reqSeqRef.current += 1;
+    dispatch({ type: "reset" });
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
@@ -100,18 +144,21 @@ export function BulkImportDialog({
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const picked = e.target.files?.[0] ?? null;
     if (picked) {
-      setFile(picked);
-      setResult(null);
+      abortRef.current?.abort();
+      reqSeqRef.current += 1;
+      dispatch({ type: "pick_file", file: picked });
     }
   };
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
-    setDragging(false);
     const dropped = e.dataTransfer.files?.[0] ?? null;
     if (dropped) {
-      setFile(dropped);
-      setResult(null);
+      abortRef.current?.abort();
+      reqSeqRef.current += 1;
+      dispatch({ type: "pick_file", file: dropped });
+    } else {
+      dispatch({ type: "set_dragging", dragging: false });
     }
   };
 
@@ -126,9 +173,14 @@ export function BulkImportDialog({
       toast.error("Please choose a file first");
       return;
     }
+    if (uploading) return;
 
-    setUploading(true);
-    setResult(null);
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const seq = ++reqSeqRef.current;
+
+    dispatch({ type: "upload_start" });
     try {
       const formData = new FormData();
       formData.append(fileFieldName, file);
@@ -138,15 +190,18 @@ export function BulkImportDialog({
         }
       }
 
-      const res = await fetch(uploadUrl, { method: "POST", body: formData });
+      const res = await fetch(uploadUrl, { method: "POST", body: formData, signal: controller.signal });
       const data: BulkImportSummaryResponse = await res.json().catch(() => ({}));
+      if (seq !== reqSeqRef.current) return;
 
       if (!res.ok) {
-        toast.error(data.error || data.message || "Import failed");
+        const msg = data.error || data.message || "Import failed";
+        toast.error(msg);
+        dispatch({ type: "upload_error", error: msg });
         return;
       }
 
-      setResult(data);
+      dispatch({ type: "upload_success", result: data });
       const imported = data.summary?.imported ?? data.imported;
       const failed = data.summary?.failed ?? data.failed ?? 0;
 
@@ -162,9 +217,11 @@ export function BulkImportDialog({
 
       onSuccess?.(data);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Import failed");
-    } finally {
-      setUploading(false);
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (seq !== reqSeqRef.current) return;
+      const msg = err instanceof Error ? err.message : "Import failed";
+      toast.error(msg);
+      dispatch({ type: "upload_error", error: msg });
     }
   };
 
@@ -198,9 +255,9 @@ export function BulkImportDialog({
           <div
             onDragOver={(e) => {
               e.preventDefault();
-              setDragging(true);
+              dispatch({ type: "set_dragging", dragging: true });
             }}
-            onDragLeave={() => setDragging(false)}
+            onDragLeave={() => dispatch({ type: "set_dragging", dragging: false })}
             onDrop={handleDrop}
             onClick={() => fileInputRef.current?.click()}
             className={cn(

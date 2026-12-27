@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useReducer, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { AlertTriangle, Check, Sparkles, Wallet, Zap } from "lucide-react";
@@ -9,10 +9,57 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { SegmentedToggle } from "@/components/dashboard/settings";
 import { formatPlanPrice } from "@/lib/planPricing";
+import { isSubscriptionInactive } from "@/lib/stateMachines";
 
 interface Usage { shipmentsThisMonth: number; maxShipmentsPerMonth: number; members: number; maxUsers: number; branches?: number; maxBranches?: number }
 interface PlanInfo { code: string; name: string; maxShipmentsPerMonth: number; maxUsers: number; features: Record<string, unknown>; subscriptionStatus: string | null; trialEndsAt: string | null }
 interface Plan { id: number; code: string; name: string; priceMonthlyUsd: number; maxUsers: number; maxShipmentsPerMonth: number; features: Record<string, unknown> }
+
+type BillingLoadState =
+  | { status: "loading" }
+  | { status: "ready"; usage: Usage | null; plan: PlanInfo | null; plans: Plan[]; role: string }
+  | { status: "error"; usage: null; plan: null; plans: Plan[]; role: string };
+
+type BillingState = {
+  load: BillingLoadState;
+  billingPeriod: "monthly" | "yearly";
+};
+
+type BillingAction =
+  | { type: "load_start" }
+  | { type: "load_success"; usage: Usage | null; plan: PlanInfo | null; plans: Plan[]; role: string }
+  | { type: "load_error" }
+  | { type: "set_period"; period: "monthly" | "yearly" };
+
+const INITIAL_BILLING_STATE: BillingState = {
+  load: { status: "loading" },
+  billingPeriod: "monthly",
+};
+
+function billingReducer(state: BillingState, action: BillingAction): BillingState {
+  switch (action.type) {
+    case "load_start":
+      return { ...state, load: { status: "loading" } };
+    case "load_success":
+      return {
+        ...state,
+        load: {
+          status: "ready",
+          usage: action.usage,
+          plan: action.plan,
+          plans: action.plans,
+          role: action.role,
+        },
+      };
+    case "load_error":
+      return {
+        ...state,
+        load: { status: "error", usage: null, plan: null, plans: [], role: "" },
+      };
+    case "set_period":
+      return { ...state, billingPeriod: action.period };
+  }
+}
 
 const MANAGE_ROLES = ["OWNER", "ADMIN"];
 const PRO_PLUS = ["Unlimited shipments", "Unlimited users", "Unlimited branches", "Remote Area Lookup included", "Finances & Reports included", "Dedicated Support", "All features enabled"];
@@ -52,60 +99,87 @@ function CircularProgress({ used, max, label }: { used: number; max: number; lab
 function BillingPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [usage, setUsage] = useState<Usage | null>(null);
-  const [plan, setPlan] = useState<PlanInfo | null>(null);
-  const [plans, setPlans] = useState<Plan[]>([]);
-  const [role, setRole] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [billingPeriod, setBillingPeriod] = useState<"monthly" | "yearly">("monthly");
+  const [state, dispatch] = useReducer(billingReducer, INITIAL_BILLING_STATE);
+  const loadAbortRef = useRef<AbortController | null>(null);
+  const loadSeqRef = useRef(0);
 
   const load = useCallback(async () => {
-    setLoading(true);
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+    const seq = ++loadSeqRef.current;
+
+    dispatch({ type: "load_start" });
     try {
-      const [uRes, pRes] = await Promise.all([fetch("/api/org/usage"), fetch("/api/plans")]);
+      const [uRes, pRes] = await Promise.all([
+        fetch("/api/org/usage", { signal: controller.signal }),
+        fetch("/api/plans", { signal: controller.signal }),
+      ]);
       const [uData, pData] = await Promise.all([uRes.json(), pRes.json()]);
+      if (seq !== loadSeqRef.current) return;
       if (!uRes.ok) throw new Error(uData.error || "Failed to load usage");
-      setUsage(uData.usage);
-      setPlan(uData.plan);
-      setRole(uData.role || "");
-      if (pRes.ok) setPlans(((pData.plans ?? []) as Plan[]).filter((p) => p.code !== "trial" && p.code !== "free"));
+      dispatch({
+        type: "load_success",
+        usage: uData.usage ?? null,
+        plan: uData.plan ?? null,
+        role: uData.role || "",
+        plans: pRes.ok ? ((pData.plans ?? []) as Plan[]).filter((p) => p.code !== "trial" && p.code !== "free") : [],
+      });
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (seq !== loadSeqRef.current) return;
       toast.error(err instanceof Error ? err.message : "Failed to load billing");
-    } finally {
-      setLoading(false);
+      dispatch({ type: "load_error" });
     }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => {
+      loadAbortRef.current?.abort();
+    };
+  }, [load]);
 
   useEffect(() => {
     const status = searchParams.get("checkout");
     const tracker = searchParams.get("tracker") || searchParams.get("beacon");
     const sig = searchParams.get("sig") || searchParams.get("signature");
+    const controller = new AbortController();
+
     if (status === "success") {
       if (tracker && sig) {
-        void fetch(`/api/signup/checkout/verify?tracker=${encodeURIComponent(tracker)}&sig=${encodeURIComponent(sig)}`)
+        void fetch(
+          `/api/signup/checkout/verify?tracker=${encodeURIComponent(tracker)}&sig=${encodeURIComponent(sig)}`,
+          { signal: controller.signal }
+        )
           .then((r) => r.json())
           .then((d) => {
+            if (controller.signal.aborted) return;
             if (d.success) toast.success("Payment successful — your plan has been activated.");
             else toast.error(d.message || "Could not verify payment session.");
             void load();
           })
-          .catch(() => toast.error("Failed to verify payment session."));
+          .catch((err) => {
+            if (err instanceof DOMException && err.name === "AbortError") return;
+            toast.error("Failed to verify payment session.");
+          });
       } else {
         toast.success("Payment submitted — refreshing billing status.");
         void load();
       }
     }
     if (status === "cancelled") toast("Checkout cancelled.");
+    return () => { controller.abort(); };
   }, [searchParams, load]);
 
-  if (loading) return <div className="p-6 text-muted-foreground">Loading…</div>;
+  if (state.load.status === "loading") return <div className="p-6 text-muted-foreground">Loading…</div>;
 
+  const { usage, plan, plans, role } = state.load;
+  const { billingPeriod } = state;
   const canManage = MANAGE_ROLES.includes(role);
   const subStatus = plan?.subscriptionStatus ?? null;
   const trialExpired = subStatus === "trialing" && Boolean(plan?.trialEndsAt && new Date(plan.trialEndsAt).getTime() < Date.now());
-  const inactive = subStatus === "past_due" || subStatus === "canceled";
+  const inactive = isSubscriptionInactive(subStatus);
 
   return (
     <div className="px-3 sm:px-4 py-2 sm:py-3 space-y-3 w-full xl:min-h-[calc(100dvh-4.5rem)] flex flex-col">
@@ -157,7 +231,7 @@ function BillingPageInner() {
         </div>
         <SegmentedToggle
           value={billingPeriod}
-          onChange={setBillingPeriod}
+          onChange={(period) => dispatch({ type: "set_period", period })}
           activeClassName="bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm"
           options={[
             { id: "monthly", label: "Monthly" },
