@@ -61,6 +61,7 @@ import {
   VendorRateDepthChart,
   ZoneCoverageChart,
 } from "./ZonesAndRatesCharts";
+import { ZoneCountryAutofillFields } from "./ZoneCountryAutofillFields";
 import type {
   RateRow,
   ZoneLookupPayload,
@@ -2004,11 +2005,11 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
 
       {/* Add / Edit Zone Dialog */}
       <Dialog open={zoneDialogOpen} onOpenChange={setZoneDialogOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{editingZone ? "Edit Zone Mapping" : "Add Zone Mapping"}</DialogTitle>
             <DialogDescription>
-              Map a destination country and ISO code to a carrier zone for a service.
+              Map a destination country, ISO/IATA code, and phone code to a carrier zone. Select from any field to auto-fill all three.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
@@ -2020,44 +2021,24 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
                 placeholder="e.g. DHL_PK"
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label className="text-xs mb-1 block">Country Code</Label>
-                <Input
-                  value={zoneForm.code}
-                  onChange={(e) => setZoneForm((p) => ({ ...p, code: e.target.value }))}
-                  placeholder="US"
-                  className="font-mono uppercase"
-                />
-              </div>
-              <div>
-                <Label className="text-xs mb-1 block">Zone</Label>
-                <Input
-                  value={zoneForm.zone}
-                  onChange={(e) => setZoneForm((p) => ({ ...p, zone: e.target.value }))}
-                  placeholder="Zone 4"
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-3 gap-3">
-              <div className="col-span-2">
-                <Label className="text-xs mb-1 block">Country Name</Label>
-                <Input
-                  value={zoneForm.country}
-                  onChange={(e) => setZoneForm((p) => ({ ...p, country: e.target.value }))}
-                  placeholder="United States"
-                />
-              </div>
-              <div>
-                <Label className="text-xs mb-1 block">Phone Code</Label>
-                <Input
-                  value={zoneForm.phoneCode}
-                  onChange={(e) => setZoneForm((p) => ({ ...p, phoneCode: e.target.value }))}
-                  placeholder="+1"
-                  className="font-mono"
-                />
-              </div>
-            </div>
+            <ZoneCountryAutofillFields
+              values={{
+                code: zoneForm.code,
+                country: zoneForm.country,
+                phoneCode: zoneForm.phoneCode,
+              }}
+              onChange={(next) => setZoneForm((p) => ({ ...p, ...next }))}
+              zoneField={
+                <div>
+                  <Label className="text-xs mb-1 block">Zone</Label>
+                  <Input
+                    value={zoneForm.zone}
+                    onChange={(e) => setZoneForm((p) => ({ ...p, zone: e.target.value }))}
+                    placeholder="Zone 4"
+                  />
+                </div>
+              }
+            />
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setZoneDialogOpen(false)}>
