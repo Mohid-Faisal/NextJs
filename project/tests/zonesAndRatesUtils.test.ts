@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   buildRateMatrix,
+  buildZoneMatrix,
   computeCoveragePct,
   deduplicateParsedZones,
   escapeCsvCell,
@@ -184,5 +185,25 @@ const deduped = deduplicateParsedZones([
 ]);
 assert.equal(deduped.unique.length, 3);
 assert.equal(deduped.skippedCount, 1);
+
+// buildZoneMatrix
+const zMatrix = buildZoneMatrix([
+  { id: 1, code: "US", country: "United States", zone: "Zone 10", service: "snwwe", isActive: true },
+  { id: 2, code: "PK", country: "Pakistan", zone: "Zone 2", service: "snwwe", isActive: false },
+  { id: 3, code: "AE", country: "United Arab Emirates", zone: "Zone 2", service: "snwwe", isActive: true },
+  { id: 4, code: "GB", country: "United Kingdom", zone: "Zone 1", service: "snwwe", isActive: true },
+]);
+assert.deepEqual(
+  zMatrix.columns.map((c) => c.zone),
+  ["Zone 1", "Zone 2", "Zone 10"]
+);
+assert.equal(zMatrix.maxRows, 2);
+assert.equal(zMatrix.totalCountries, 4);
+assert.deepEqual(
+  zMatrix.columns[1].rows.map((r) => r.code),
+  ["PK", "AE"]
+);
+assert.equal(zMatrix.columns[1].activeCount, 1);
+assert.equal(zMatrix.columns[1].inactiveCount, 1);
 
 console.log("ALL_ZONES_RATES_ASSERTIONS_PASSED");

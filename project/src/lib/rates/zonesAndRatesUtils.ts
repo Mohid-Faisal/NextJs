@@ -48,6 +48,19 @@ export interface RateMatrixRow {
   prices: Record<string, { id: number; price: number }>;
 }
 
+export interface ZoneMatrixColumn<T extends { zone: string; country: string; isActive?: boolean | null }> {
+  zone: string;
+  rows: T[];
+  activeCount: number;
+  inactiveCount: number;
+}
+
+export interface ZoneMatrix<T extends { zone: string; country: string; isActive?: boolean | null }> {
+  columns: ZoneMatrixColumn<T>[];
+  maxRows: number;
+  totalCountries: number;
+}
+
 export interface RateMatrixGroup {
   docType: string;
   zones: string[];
@@ -261,6 +274,41 @@ export function validateRateInput(
       price,
     },
   };
+}
+
+export function buildZoneMatrix<
+  T extends { zone: string; country: string; isActive?: boolean | null }
+>(rows: T[]): ZoneMatrix<T> {
+  const byZone = new Map<string, T[]>();
+  for (const row of rows) {
+    const z = String(row.zone ?? "").trim() || "Unassigned";
+    let bucket = byZone.get(z);
+    if (!bucket) {
+      bucket = [];
+      byZone.set(z, bucket);
+    }
+    bucket.push(row);
+  }
+
+  const columns: ZoneMatrixColumn<T>[] = Array.from(byZone.entries())
+    .sort(([a], [b]) => naturalZoneCompare(a, b))
+    .map(([zone, items]) => {
+      const sorted = [...items].sort((a, b) =>
+        String(a.country ?? "").localeCompare(String(b.country ?? ""), undefined, {
+          sensitivity: "base",
+        })
+      );
+      let activeCount = 0;
+      let inactiveCount = 0;
+      for (const item of sorted) {
+        if (item.isActive === false) inactiveCount += 1;
+        else activeCount += 1;
+      }
+      return { zone, rows: sorted, activeCount, inactiveCount };
+    });
+
+  const maxRows = columns.reduce((max, col) => Math.max(max, col.rows.length), 0);
+  return { columns, maxRows, totalCountries: rows.length };
 }
 
 export function buildRateMatrix(

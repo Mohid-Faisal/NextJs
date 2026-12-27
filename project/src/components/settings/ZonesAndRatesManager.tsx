@@ -51,6 +51,7 @@ import { usePermissions } from "@/components/PermissionContext";
 import { useDebouncedValue } from "@/lib/DebounceSearch";
 import {
   buildRateMatrix,
+  buildZoneMatrix,
   computeCoveragePct,
   findDuplicateZoneEntry,
   formatDuplicateZoneMessage,
@@ -58,6 +59,7 @@ import {
   formatExactNumber,
   naturalZoneCompare,
 } from "@/lib/rates/zonesAndRatesUtils";
+import { CountryFlagImg } from "@/components/ui/location-pickers";
 import {
   DocTypeDonutChart,
   VendorRateDepthChart,
@@ -181,6 +183,7 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
   const [zoneTogglingId, setZoneTogglingId] = useState<number | null>(null);
   const [zoneSearch, setZoneSearch] = useState("");
   const debouncedZoneSearch = useDebouncedValue(zoneSearch, 280);
+  const [zoneViewMode, setZoneViewMode] = useState<"table" | "matrix">("table");
   const [zoneMeta, setZoneMeta] = useState<{ filename: string | null; uploadedAt: string | null }>({
     filename: null,
     uploadedAt: null,
@@ -321,21 +324,30 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
       const limit = zonePageSize === "all" ? "200" : String(zonePageSize);
       const params = new URLSearchParams({
         service: zoneService,
-        paginated: "true",
-        page: String(zonePage),
-        limit,
-        sortField: zoneSortField,
-        sortOrder: zoneSortOrder,
         ...(zoneFilterBucket !== "all" ? { zone: zoneFilterBucket } : {}),
         ...(zoneFilterStatus !== "all" ? { status: zoneFilterStatus } : {}),
         ...(debouncedZoneSearch.trim() ? { search: debouncedZoneSearch.trim() } : {}),
+        ...(zoneViewMode === "matrix"
+          ? {}
+          : {
+              paginated: "true",
+              page: String(zonePage),
+              limit,
+              sortField: zoneSortField,
+              sortOrder: zoneSortOrder,
+            }),
       });
       const res = await fetch(`/api/zones?${params}`, { cache: "no-store" });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
-        setZoneRows(Array.isArray(data.data) ? data.data : []);
-        setZoneTotal(Number(data.total) || 0);
-        setZoneTotalPages(Math.max(1, Number(data.totalPages) || 1));
+        const fetchedRows: ZoneRow[] = Array.isArray(data.data) ? data.data : [];
+        setZoneRows(fetchedRows);
+        setZoneTotal(
+          zoneViewMode === "matrix" ? fetchedRows.length : Number(data.total) || 0
+        );
+        setZoneTotalPages(
+          zoneViewMode === "matrix" ? 1 : Math.max(1, Number(data.totalPages) || 1)
+        );
         setZoneBuckets(
           Array.isArray(data.availableZones)
             ? [...data.availableZones].sort(naturalZoneCompare)
@@ -349,6 +361,9 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
         setZoneRows([]);
         setZoneTotal(0);
         setZoneTotalPages(1);
+        if (Array.isArray(data.availableZones)) {
+          setZoneBuckets([...data.availableZones].sort(naturalZoneCompare));
+        }
         if (!res.ok) {
           toast.error(data.message || data.error || "Failed to load zone mappings");
         }
@@ -360,6 +375,7 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
     }
   }, [
     zoneService,
+    zoneViewMode,
     zonePage,
     zonePageSize,
     zoneSortField,
@@ -495,6 +511,13 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([vendor, items]) => ({ vendor, items }));
   }, [statsData?.rateLists, rateListSearch]);
+
+  const zoneMatrix = useMemo(() => {
+    if (zoneViewMode !== "matrix" || zoneRows.length === 0) {
+      return { columns: [], maxRows: 0, totalCountries: 0 };
+    }
+    return buildZoneMatrix(zoneRows);
+  }, [zoneViewMode, zoneRows]);
 
   const matrixGroups = useMemo(() => {
     if (rateViewMode !== "matrix" || rateRows.length === 0) return [];
@@ -646,13 +669,13 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
   );
 
   // Add / Edit Zone
-  const openAddZone = () => {
+  const openAddZone = (prefillZone?: string) => {
     setEditingZone(null);
     setZoneForm({
       service: zoneServiceDisplay || zoneService || serviceModes[0]?.name || "",
       code: "",
       country: "",
-      zone: "",
+      zone: prefillZone ?? (zoneFilterBucket !== "all" ? zoneFilterBucket : ""),
       phoneCode: "",
       isActive: true,
     });
@@ -1353,6 +1376,31 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="inline-flex rounded-lg border border-border p-0.5 bg-slate-50 dark:bg-zinc-900">
+                    <button
+                      type="button"
+                      onClick={() => setZoneViewMode("table")}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                        zoneViewMode === "table"
+                          ? "bg-white dark:bg-zinc-800 shadow-xs text-slate-900 dark:text-white"
+                          : "text-muted-foreground"
+                      }`}
+                    >
+                      <Table2 className="w-3 h-3" /> Table
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setZoneViewMode("matrix")}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                        zoneViewMode === "matrix"
+                          ? "bg-white dark:bg-zinc-800 shadow-xs text-slate-900 dark:text-white"
+                          : "text-muted-foreground"
+                      }`}
+                    >
+                      <Grid3X3 className="w-3 h-3" /> Matrix
+                    </button>
+                  </div>
+
                   <Button
                     variant="outline"
                     size="sm"
@@ -1363,7 +1411,7 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
                   </Button>
                   <Button
                     size="sm"
-                    onClick={openAddZone}
+                    onClick={() => openAddZone()}
                     className="h-8 px-2.5 text-xs font-semibold rounded-lg bg-[#0057FF] hover:bg-[#0046CC] text-white gap-1"
                   >
                     <PlusCircle className="w-3.5 h-3.5" /> Add Zone
@@ -1391,6 +1439,118 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
                 <div className="py-14 text-center text-xs text-muted-foreground">
                   Select a service from the grid above to inspect, edit, or export its zone mappings.
                 </div>
+              ) : zoneViewMode === "matrix" ? (
+                zonesLoading ? (
+                  <div className="py-14 text-center text-xs text-muted-foreground">
+                    Loading zone matrix…
+                  </div>
+                ) : zoneMatrix.columns.length === 0 ? (
+                  <div className="py-14 text-center text-xs text-muted-foreground">
+                    No zone mappings found for {zoneServiceDisplay || zoneService}.
+                  </div>
+                ) : (
+                  <div className="p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-xs font-bold text-slate-900 dark:text-white">
+                        {zoneServiceDisplay || zoneService}
+                      </h4>
+                      <span className="text-[11px] text-muted-foreground">
+                        {formatExactNumber(zoneMatrix.totalCountries)} countries × {zoneMatrix.columns.length} zones · Click a country to edit
+                      </span>
+                    </div>
+                    <div className="overflow-x-auto border border-border rounded-xl max-h-[520px]">
+                      <table className="w-full text-left text-[11px] border-separate border-spacing-0">
+                        <thead className="sticky top-0 bg-slate-100 dark:bg-zinc-900 z-10">
+                          <tr>
+                            {zoneMatrix.columns.map((col) => (
+                              <th
+                                key={col.zone}
+                                className="px-2.5 py-2 font-bold text-slate-700 dark:text-slate-200 border-b border-r last:border-r-0 border-border align-top min-w-[168px] whitespace-nowrap"
+                              >
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <span
+                                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${zoneBadgeClass(col.zone)}`}
+                                  >
+                                    {col.zone}
+                                  </span>
+                                  <div className="inline-flex items-center gap-1">
+                                    <span
+                                      className="text-[10px] font-semibold text-muted-foreground tabular-nums"
+                                      title={`${col.activeCount} active · ${col.inactiveCount} inactive`}
+                                    >
+                                      {col.rows.length}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => openAddZone(col.zone)}
+                                      className="inline-flex items-center justify-center w-5 h-5 rounded hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-slate-500 hover:text-[#0057FF] cursor-pointer"
+                                      title={`Add country to ${col.zone}`}
+                                    >
+                                      <PlusCircle className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                </div>
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {Array.from({ length: zoneMatrix.maxRows }).map((_, rowIdx) => (
+                            <tr key={rowIdx}>
+                              {zoneMatrix.columns.map((col) => {
+                                const entry = col.rows[rowIdx];
+                                if (!entry) {
+                                  return (
+                                    <td
+                                      key={col.zone}
+                                      className="px-2.5 py-1.5 border-b border-r last:border-r-0 border-border/40 text-muted-foreground/30 text-center"
+                                    >
+                                      —
+                                    </td>
+                                  );
+                                }
+                                const entryActive = entry.isActive !== false;
+                                return (
+                                  <td
+                                    key={col.zone}
+                                    className="px-2 py-1 border-b border-r last:border-r-0 border-border/50 align-middle"
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditZone(entry)}
+                                      title={`${entry.country} (${entry.code})${entry.phoneCode ? ` · ${entry.phoneCode}` : ""} · ${entryActive ? "Active" : "Inactive"} — Click to edit`}
+                                      className={`w-full flex items-center gap-1.5 px-1.5 py-1 rounded-md text-left hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer ${
+                                        !entryActive ? "opacity-60" : ""
+                                      }`}
+                                    >
+                                      <CountryFlagImg
+                                        isoCode={entry.code}
+                                        name={entry.country}
+                                        className="w-4 h-2.5 object-cover rounded-[2px] border border-slate-200 dark:border-zinc-700 shrink-0"
+                                      />
+                                      <span className="flex-1 min-w-0 truncate font-medium text-slate-800 dark:text-slate-100">
+                                        {entry.country}
+                                      </span>
+                                      <span className="font-mono text-[10px] text-muted-foreground shrink-0">
+                                        {entry.code}
+                                      </span>
+                                      <span
+                                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                          entryActive ? "bg-emerald-500" : "bg-slate-400"
+                                        }`}
+                                        aria-label={entryActive ? "Active" : "Inactive"}
+                                      />
+                                    </button>
+                                  </td>
+                                );
+                              })}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )
               ) : (
                 <>
                   <div className="overflow-x-auto">
