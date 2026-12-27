@@ -579,9 +579,9 @@ export function ServicesAndStatusesView() {
           ),
         ].join("\n")
       : [
-          ["Service", "Code", "Mode", "Currency", "Status", "Shipments", "Zones", "Rates", "Vendors"].join(","),
+          ["Service", "Code", "Mode", "Status", "Shipments", "Zones", "Rates", "Vendors"].join(","),
           ...data.services.map((sv) =>
-            [sv.name, sv.code ?? "", sv.mode ?? "", sv.currency ?? "", sv.status ?? "Active", sv.shipmentCount ?? 0, sv.zoneCount ?? 0, sv.rateCount ?? 0, sv.vendorCount ?? 0]
+            [sv.name, sv.code ?? "", sv.mode ?? "", sv.status ?? "Active", sv.shipmentCount ?? 0, sv.zoneCount ?? 0, sv.rateCount ?? 0, sv.vendorCount ?? 0]
               .map(escapeCsvCell)
               .join(",")
           ),
@@ -1092,7 +1092,6 @@ export function ServicesAndStatusesView() {
                       <th className="px-3.5 py-2">Service Name</th>
                       <th className="px-3 py-2">Code</th>
                       <th className="px-3 py-2">Mode</th>
-                      <th className="px-3 py-2">Currency</th>
                       <th className="px-3 py-2 text-right">Shipments</th>
                       <th className="px-3 py-2 text-right">Zones</th>
                       <th className="px-3 py-2 text-right">Rates</th>
@@ -1104,7 +1103,7 @@ export function ServicesAndStatusesView() {
                   <tbody className="divide-y divide-border/60">
                     {filteredServices.length === 0 ? (
                       <tr>
-                        <td colSpan={10} className="py-10 text-center text-xs text-muted-foreground">
+                        <td colSpan={9} className="py-10 text-center text-xs text-muted-foreground">
                           No shipping services match your filter.
                         </td>
                       </tr>
@@ -1114,7 +1113,6 @@ export function ServicesAndStatusesView() {
                           <td className="px-3.5 py-2 font-bold text-[#0057FF] dark:text-sky-400">{sv.name}</td>
                           <td className="px-3 py-2 font-mono text-muted-foreground">{sv.code || toSlugCode(sv.name)}</td>
                           <td className="px-3 py-2"><Badge variant="outline" className="text-[10px]">{sv.mode || "Air"}</Badge></td>
-                          <td className="px-3 py-2 font-mono font-bold">{sv.currency || "USD"}</td>
                           <td className="px-3 py-2 text-right tabular-nums">{formatExactNumber(sv.shipmentCount)}</td>
                           <td className="px-3 py-2 text-right tabular-nums">{formatExactNumber(sv.zoneCount)}</td>
                           <td className="px-3 py-2 text-right tabular-nums">{formatExactNumber(sv.rateCount)}</td>
