@@ -56,6 +56,7 @@ import {
   buildZoneMatrix,
   computeCoveragePct,
   findDuplicateZoneEntry,
+  findMissingZoneCountries,
   formatDuplicateZoneMessage,
   formatExactCurrency,
   formatExactNumber,
@@ -194,6 +195,15 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
   const [shiftDialogOpen, setShiftDialogOpen] = useState(false);
   const [restoreDialogOpen, setRestoreDialogOpen] = useState(false);
   const [shiftInitialZone, setShiftInitialZone] = useState<string>("all");
+  const [missingZoneRecovery, setMissingZoneRecovery] = useState<{
+    service: string;
+    targetZone: string;
+    sourceService: string;
+    sourceDisplay: string;
+    entries: ZoneRow[];
+  } | null>(null);
+  const [quickRestoring, setQuickRestoring] = useState(false);
+  const [dismissedRecoveryKey, setDismissedRecoveryKey] = useState<string | null>(null);
   const [draggedZoneEntry, setDraggedZoneEntry] = useState<ZoneRow | null>(null);
   const [dragOverZone, setDragOverZone] = useState<string | null>(null);
   const [shiftingEntryId, setShiftingEntryId] = useState<number | null>(null);
@@ -680,6 +690,119 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
       ),
     [otherServiceZones, zoneForm.code, zoneForm.country, zoneForm.service, editingZone?.id]
   );
+
+  // Detect a missing "A" split zone (e.g. Zone 10A when Zone 10B exists) with a sibling service backup
+  useEffect(() => {
+    if (activeTab !== "zones" || !zoneService || zoneBuckets.length === 0) {
+      setMissingZoneRecovery(null);
+      return;
+    }
+    const lowerSet = new Set(zoneBuckets.map((z) => z.trim().toLowerCase()));
+    let missingName = "";
+    for (const z of zoneBuckets) {
+      const m = z.trim().match(/^(.*?\d+)B$/i);
+      if (m) {
+        const candidate = `${m[1]}A`;
+        if (!lowerSet.has(candidate.toLowerCase())) {
+          missingName = candidate;
+          break;
+        }
+      }
+    }
+    if (!missingName) {
+      setMissingZoneRecovery(null);
+      return;
+    }
+    const svcLower = zoneService.toLowerCase();
+    const prefix = svcLower.split("_")[0];
+    const currentStat = (statsData?.zoneServices ?? []).find(
+      (s) => s.service.toLowerCase() === svcLower
+    );
+    const sibling = (statsData?.zoneServices ?? [])
+      .filter(
+        (s) =>
+          s.uploaded &&
+          s.count > 0 &&
+          s.service.toLowerCase() !== svcLower &&
+          s.service.toLowerCase().startsWith(prefix) &&
+          (!currentStat || s.countries > currentStat.countries)
+      )
+      .sort((a, b) => b.countries - a.countries)[0];
+    if (!sibling) {
+      setMissingZoneRecovery(null);
+      return;
+    }
+
+    let cancelled = false;
+    Promise.all([
+      fetch(`/api/zones?service=${encodeURIComponent(zoneService)}`, { cache: "no-store" }).then((r) =>
+        r.json()
+      ),
+      fetch(`/api/zones?service=${encodeURIComponent(sibling.service)}`, { cache: "no-store" }).then((r) =>
+        r.json()
+      ),
+    ])
+      .then(([targetJson, sourceJson]) => {
+        if (cancelled) return;
+        const tRows: ZoneRow[] = Array.isArray(targetJson?.data) ? targetJson.data : [];
+        const sRows: ZoneRow[] = Array.isArray(sourceJson?.data) ? sourceJson.data : [];
+        const missing = findMissingZoneCountries(tRows, sRows);
+        if (missing.length === 0) {
+          setMissingZoneRecovery(null);
+          return;
+        }
+        setMissingZoneRecovery({
+          service: zoneService,
+          targetZone: missingName,
+          sourceService: sibling.service,
+          sourceDisplay: sibling.displayName,
+          entries: missing,
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setMissingZoneRecovery(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, zoneService, zoneBuckets, statsData?.zoneServices]);
+
+  const handleQuickRestoreMissingZone = async () => {
+    if (!missingZoneRecovery) return;
+    setQuickRestoring(true);
+    try {
+      const res = await fetch("/api/zones/entries/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          service: missingZoneRecovery.service,
+          targetZone: missingZoneRecovery.targetZone,
+          entries: missingZoneRecovery.entries.map((e) => ({
+            code: e.code,
+            country: e.country,
+            phoneCode: e.phoneCode ?? "",
+            zone: missingZoneRecovery.targetZone,
+            isActive: true,
+          })),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        toast.error(json.message || json.error || "Failed to restore missing zone");
+        return;
+      }
+      toast.success(
+        json.message ||
+          `Restored ${missingZoneRecovery.entries.length} countries to ${missingZoneRecovery.targetZone}`
+      );
+      setMissingZoneRecovery(null);
+      await Promise.all([loadStats(), fetchZones()]);
+    } catch {
+      toast.error("Failed to restore missing zone");
+    } finally {
+      setQuickRestoring(false);
+    }
+  };
 
   // Add / Edit Zone
   const openAddZone = (prefillZone?: string) => {
@@ -1573,6 +1696,58 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
                   )}
                 </div>
               </div>
+
+              {missingZoneRecovery &&
+                missingZoneRecovery.service.toLowerCase() === zoneService.toLowerCase() &&
+                dismissedRecoveryKey !==
+                  `${missingZoneRecovery.service}::${missingZoneRecovery.targetZone}` && (
+                  <div className="px-3.5 py-2.5 border-b border-amber-200 dark:border-amber-900 bg-amber-50/90 dark:bg-amber-950/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="text-amber-900 dark:text-amber-200">
+                      <span className="font-bold">{missingZoneRecovery.targetZone}</span> appears
+                      missing from{" "}
+                      <span className="font-semibold">{zoneServiceDisplay || zoneService}</span> —{" "}
+                      <span className="font-semibold">
+                        {missingZoneRecovery.entries.length}
+                      </span>{" "}
+                      missing {missingZoneRecovery.entries.length === 1 ? "country" : "countries"}{" "}
+                      found in{" "}
+                      <span className="font-semibold">{missingZoneRecovery.sourceDisplay}</span>.
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        disabled={quickRestoring}
+                        onClick={() => void handleQuickRestoreMissingZone()}
+                        className="h-7 px-2.5 text-[11px] font-semibold bg-[#0057FF] hover:bg-[#0046CC] text-white gap-1"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        {quickRestoring
+                          ? "Restoring…"
+                          : `Restore ${missingZoneRecovery.entries.length} to ${missingZoneRecovery.targetZone}`}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setRestoreDialogOpen(true)}
+                        className="h-7 px-2.5 text-[11px]"
+                      >
+                        Review List
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          setDismissedRecoveryKey(
+                            `${missingZoneRecovery.service}::${missingZoneRecovery.targetZone}`
+                          )
+                        }
+                        className="h-7 px-2 text-[11px] text-amber-800 dark:text-amber-300"
+                      >
+                        Dismiss
+                      </Button>
+                    </div>
+                  </div>
+                )}
 
               {!zoneService ? (
                 <div className="py-14 text-center text-xs text-muted-foreground">
