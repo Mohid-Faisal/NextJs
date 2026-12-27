@@ -3,10 +3,17 @@ import { prisma } from "@/lib/prisma";
 import { createHandler } from "@/lib/api/handler";
 import { orgWhere } from "@/lib/core/tenant";
 import { escapeCsvCell } from "@/lib/rates/zonesAndRatesUtils";
+import {
+  ensureZoneIsActiveColumn,
+  normalizeZoneActive,
+  ZONE_SELECT_BASE,
+  ZONE_SELECT_WITH_ACTIVE,
+} from "@/lib/rates/zoneSchemaGuard";
 
 export const GET = createHandler(
   { errorMessage: "Failed to export zone mappings" },
   async ({ session, searchParams }) => {
+    const hasIsActive = await ensureZoneIsActiveColumn();
     const service = (searchParams.get("service") || "").trim().toLowerCase();
     const zone = (searchParams.get("zone") || "").trim();
     const status = (searchParams.get("status") || "").trim().toLowerCase();
@@ -15,9 +22,9 @@ export const GET = createHandler(
     const where = orgWhere(session, {
       ...(service ? { service } : {}),
       ...(zone ? { zone } : {}),
-      ...(status === "active"
+      ...(hasIsActive && status === "active"
         ? { isActive: true }
-        : status === "inactive"
+        : hasIsActive && status === "inactive"
           ? { isActive: false }
           : {}),
       ...(search
@@ -32,11 +39,26 @@ export const GET = createHandler(
         : {}),
     });
 
-    const rows = await prisma.zone.findMany({
-      where,
-      orderBy: [{ service: "asc" }, { zone: "asc" }, { country: "asc" }],
-      take: 25000,
-    });
+    const rows =
+      !hasIsActive && status === "inactive"
+        ? []
+        : hasIsActive
+          ? (
+              await prisma.zone.findMany({
+                where,
+                select: ZONE_SELECT_WITH_ACTIVE,
+                orderBy: [{ service: "asc" }, { zone: "asc" }, { country: "asc" }],
+                take: 25000,
+              })
+            ).map(normalizeZoneActive)
+          : (
+              await prisma.zone.findMany({
+                where,
+                select: ZONE_SELECT_BASE,
+                orderBy: [{ service: "asc" }, { zone: "asc" }, { country: "asc" }],
+                take: 25000,
+              })
+            ).map(normalizeZoneActive);
 
     const header = ["Service", "Code", "Country", "Zone", "Phone Code", "Status"].join(",");
     const body = rows

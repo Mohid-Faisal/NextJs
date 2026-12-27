@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { createHandler, fail } from "@/lib/api/handler";
 import { orgWhere } from "@/lib/core/tenant";
+import { ZONE_SELECT_BASE } from "@/lib/rates/zoneSchemaGuard";
 
 const msgFail = (message: string, status: number) => fail(message, status, { message });
 
@@ -19,6 +20,7 @@ export const GET = createHandler(
 
     const zoneData = await prisma.zone.findMany({
       where: orgWhere(session, { service: service.toLowerCase() }),
+      select: ZONE_SELECT_BASE,
     });
     if (zoneData.length === 0) return msgFail("No zone data found for this service", 404);
 

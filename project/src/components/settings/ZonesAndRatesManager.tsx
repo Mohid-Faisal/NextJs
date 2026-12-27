@@ -331,8 +331,8 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
         ...(debouncedZoneSearch.trim() ? { search: debouncedZoneSearch.trim() } : {}),
       });
       const res = await fetch(`/api/zones?${params}`, { cache: "no-store" });
-      const data = await res.json();
-      if (data.success) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
         setZoneRows(Array.isArray(data.data) ? data.data : []);
         setZoneTotal(Number(data.total) || 0);
         setZoneTotalPages(Math.max(1, Number(data.totalPages) || 1));
@@ -349,6 +349,9 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
         setZoneRows([]);
         setZoneTotal(0);
         setZoneTotalPages(1);
+        if (!res.ok) {
+          toast.error(data.message || data.error || "Failed to load zone mappings");
+        }
       }
     } catch {
       toast.error("Failed to load zone mappings");

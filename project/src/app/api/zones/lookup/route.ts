@@ -2,10 +2,17 @@ import { prisma } from "@/lib/prisma";
 import { createHandler, ok } from "@/lib/api/handler";
 import { orgWhere } from "@/lib/core/tenant";
 import { matchZoneQuery } from "@/lib/rates/zonesAndRatesUtils";
+import {
+  ensureZoneIsActiveColumn,
+  normalizeZoneActive,
+  ZONE_SELECT_BASE,
+  ZONE_SELECT_WITH_ACTIVE,
+} from "@/lib/rates/zoneSchemaGuard";
 
 export const GET = createHandler(
   { errorMessage: "Failed to run zone & rate lookup" },
   async ({ session, searchParams }) => {
+    const hasIsActive = await ensureZoneIsActiveColumn();
     const query = (searchParams.get("q") || "").trim();
     const serviceFilter = (searchParams.get("service") || "").trim().toLowerCase();
     const vendorFilter = (searchParams.get("vendor") || "").trim();
@@ -24,18 +31,31 @@ export const GET = createHandler(
       });
     }
 
-    const candidates = await prisma.zone.findMany({
-      where: orgWhere(session, {
-        ...(serviceFilter ? { service: serviceFilter } : {}),
-        OR: [
-          { country: { contains: query } },
-          { code: { contains: query } },
-          { phoneCode: { contains: query } },
-        ],
-      }),
-      orderBy: [{ service: "asc" }, { country: "asc" }],
-      take: 200,
+    const lookupWhere = orgWhere(session, {
+      ...(serviceFilter ? { service: serviceFilter } : {}),
+      OR: [
+        { country: { contains: query } },
+        { code: { contains: query } },
+        { phoneCode: { contains: query } },
+      ],
     });
+    const candidates = hasIsActive
+      ? (
+          await prisma.zone.findMany({
+            where: lookupWhere,
+            select: ZONE_SELECT_WITH_ACTIVE,
+            orderBy: [{ service: "asc" }, { country: "asc" }],
+            take: 200,
+          })
+        ).map(normalizeZoneActive)
+      : (
+          await prisma.zone.findMany({
+            where: lookupWhere,
+            select: ZONE_SELECT_BASE,
+            orderBy: [{ service: "asc" }, { country: "asc" }],
+            take: 200,
+          })
+        ).map(normalizeZoneActive);
 
     const zoneMatches = matchZoneQuery(candidates, query).slice(0, 60);
 

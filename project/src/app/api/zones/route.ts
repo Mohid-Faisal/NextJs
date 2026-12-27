@@ -3,6 +3,12 @@ import { createHandler, ok } from "@/lib/api/handler";
 import { orgWhere } from "@/lib/core/tenant";
 import { isExcelMime, parseZonesWorkbook, upsertRateFilename } from "@/lib/rates/parser";
 import { deduplicateParsedZones } from "@/lib/rates/zonesAndRatesUtils";
+import {
+  ensureZoneIsActiveColumn,
+  normalizeZoneActive,
+  ZONE_SELECT_BASE,
+  ZONE_SELECT_WITH_ACTIVE,
+} from "@/lib/rates/zoneSchemaGuard";
 
 export const POST = createHandler({ errorMessage: "Error processing file" }, async ({ req, session }) => {
   const formData = await req.formData();
@@ -12,12 +18,19 @@ export const POST = createHandler({ errorMessage: "Error processing file" }, asy
   if (!isExcelMime(file)) return ok({ success: false, message: "Invalid file type. Please upload an Excel file." }, 400);
 
   const svc = service.toLowerCase();
-  const rawParsedZones = await parseZonesWorkbook(Buffer.from(await file.arrayBuffer()), service);
+  const [rawParsedZones, hasIsActive] = await Promise.all([
+    parseZonesWorkbook(Buffer.from(await file.arrayBuffer()), service),
+    ensureZoneIsActiveColumn(),
+  ]);
   const { unique: parsedZones, skippedCount } = deduplicateParsedZones(rawParsedZones);
 
   await prisma.zone.deleteMany({ where: orgWhere(session, { service: svc }) });
   await prisma.zone.createMany({
-    data: parsedZones.map((z) => ({ ...z, isActive: true, organizationId: session.organizationId })),
+    data: parsedZones.map((z) => ({
+      ...z,
+      organizationId: session.organizationId,
+      ...(hasIsActive ? { isActive: true } : {}),
+    })),
     skipDuplicates: true,
   });
 
@@ -47,6 +60,7 @@ export const GET = createHandler(async ({ session, searchParams }) => {
   const service = searchParams.get("service");
   if (!service) return ok({ success: false, message: "Service not specified", data: [] });
 
+  const hasIsActive = await ensureZoneIsActiveColumn();
   const svc = service.toLowerCase();
   const paginated = searchParams.get("paginated") === "true";
   const zoneFilter = (searchParams.get("zone") || "").trim();
@@ -56,9 +70,9 @@ export const GET = createHandler(async ({ session, searchParams }) => {
   const where = orgWhere(session, {
     service: svc,
     ...(zoneFilter && zoneFilter !== "all" ? { zone: zoneFilter } : {}),
-    ...(statusFilter === "active"
+    ...(hasIsActive && statusFilter === "active"
       ? { isActive: true }
-      : statusFilter === "inactive"
+      : hasIsActive && statusFilter === "inactive"
         ? { isActive: false }
         : {}),
     ...(search
@@ -85,6 +99,26 @@ export const GET = createHandler(async ({ session, searchParams }) => {
   const filename = fileRes?.filename ?? null;
   const availableZoneBuckets = distinctZones.map((z) => z.zone).filter(Boolean);
 
+  if (!hasIsActive && statusFilter === "inactive") {
+    if (paginated) {
+      const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+      const limit = Math.min(200, Math.max(1, parseInt(searchParams.get("limit") || "25", 10) || 25));
+      return ok({
+        success: true,
+        data: [],
+        vendors,
+        availableZones: availableZoneBuckets,
+        uploadedAt,
+        filename,
+        total: 0,
+        page,
+        limit,
+        totalPages: 1,
+      });
+    }
+    return ok({ success: false, message: "No zones found for service", data: [], availableZones: availableZoneBuckets });
+  }
+
   if (paginated) {
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
     const limit = Math.min(200, Math.max(1, parseInt(searchParams.get("limit") || "25", 10) || 25));
@@ -98,17 +132,30 @@ export const GET = createHandler(async ({ session, searchParams }) => {
           ? { zone: sortOrder }
           : requestedSort === "phoneCode"
             ? { phoneCode: sortOrder }
-            : requestedSort === "isActive"
+            : hasIsActive && requestedSort === "isActive"
               ? { isActive: sortOrder }
               : { country: sortOrder };
 
     const [zones, total] = await Promise.all([
-      prisma.zone.findMany({
-        where,
-        orderBy,
-        skip,
-        take: limit,
-      }),
+      hasIsActive
+        ? prisma.zone
+            .findMany({
+              where,
+              select: ZONE_SELECT_WITH_ACTIVE,
+              orderBy,
+              skip,
+              take: limit,
+            })
+            .then((rows) => rows.map(normalizeZoneActive))
+        : prisma.zone
+            .findMany({
+              where,
+              select: ZONE_SELECT_BASE,
+              orderBy,
+              skip,
+              take: limit,
+            })
+            .then((rows) => rows.map(normalizeZoneActive)),
       prisma.zone.count({ where }),
     ]);
 
@@ -126,7 +173,9 @@ export const GET = createHandler(async ({ session, searchParams }) => {
     });
   }
 
-  const zones = await prisma.zone.findMany({ where });
+  const zones = hasIsActive
+    ? (await prisma.zone.findMany({ where, select: ZONE_SELECT_WITH_ACTIVE })).map(normalizeZoneActive)
+    : (await prisma.zone.findMany({ where, select: ZONE_SELECT_BASE })).map(normalizeZoneActive);
   if (zones.length === 0) return ok({ success: false, message: "No zones found for service", data: [], availableZones: availableZoneBuckets });
 
   return ok({

@@ -13,6 +13,7 @@ import { orgData, orgWhere } from "@/lib/core/tenant";
 import type { SessionPayload } from "@/lib/core/auth";
 import { createHandler, fail, HttpError, ok, verifyCallerPassword, type RateLimitOption } from "@/lib/api/handler";
 import { checkBranchLimit } from "@/lib/billing/usage";
+import { ensureZoneIsActiveColumn } from "@/lib/rates/zoneSchemaGuard";
 import { lookupVendorRate } from "@/lib/server/ledger";
 
 export interface RemoteAreaEntry {
@@ -454,9 +455,10 @@ export async function calculateMultiVendorRates(
   const weightNumber = volume > Number(weight) ? Math.ceil(volume) : parseFloat(String(weight));
   if (Number.isNaN(weightNumber) || weightNumber <= 0) return { status: 400, payload: { error: "Weight must be a valid positive number." } };
 
+  const hasIsActive = await ensureZoneIsActiveColumn();
   const [fixedCharge, zoneRows, vendorServices, allDbRates] = await Promise.all([
     prisma.fixedCharge.findFirst({ where: orgWhere(session, { weight: weightNumber }), orderBy: { weight: "asc" } }),
-    prisma.zone.findMany({ where: orgWhere(session, { country: { contains: String(destination) }, isActive: true }), select: { zone: true, country: true, service: true } }),
+    prisma.zone.findMany({ where: orgWhere(session, { country: { contains: String(destination) }, ...(hasIsActive ? { isActive: true } : {}) }), select: { zone: true, country: true, service: true } }),
     prisma.vendorservice.findMany({ where: orgWhere(session) }),
     prisma.rate.findMany({ where: orgWhere(session, { docType: String(docType), weight: { gte: weightNumber } }), orderBy: { weight: "asc" } }),
   ]);
