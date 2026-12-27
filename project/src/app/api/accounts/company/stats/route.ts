@@ -1,7 +1,6 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { createHandler, ok } from "@/lib/api/handler";
-import { orgWhere } from "@/lib/core/tenant";
-import { money } from "@/lib/core/format";
 
 export const GET = createHandler(
   { permission: "view_revenue", errorMessage: "Failed to fetch company statistics" },
@@ -9,41 +8,36 @@ export const GET = createHandler(
     const startDate = searchParams.get("startDate");
     const endDate = searchParams.get("endDate");
     const now = new Date();
-    const dateFilter =
+    const gte = startDate && endDate ? new Date(startDate) : new Date(now.getFullYear(), now.getMonth(), 1);
+    const lte =
       startDate && endDate
-        ? { createdAt: { gte: new Date(startDate), lte: new Date(endDate) } }
-        : {
-            createdAt: {
-              gte: new Date(now.getFullYear(), now.getMonth(), 1),
-              lte: new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59),
-            },
-          };
+        ? new Date(endDate)
+        : new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+    const dateFilter = { createdAt: { gte, lte } };
 
-    const sumFor = (or: any[]) =>
-      prisma.payment
-        .aggregate({ where: orgWhere(session, { ...dateFilter, OR: or }), _sum: { amount: true } })
-        .then((r) => money(r._sum.amount));
+    type StatsRow = {
+      cashIn: unknown;
+      cashOut: unknown;
+      bankIn: unknown;
+      bankOut: unknown;
+    };
 
-    const [cashIn, cashOut, bankIn, bankOut] = await Promise.all([
-      sumFor([
-        { mode: "CASH", transactionType: "INCOME" },
-        { transactionType: "TRANSFER", description: { contains: "Bank to Cash" } },
-      ]),
-      sumFor([
-        { mode: "CASH", transactionType: "EXPENSE" },
-        { mode: "CASH", transactionType: "ADJUSTMENT" },
-        { transactionType: "TRANSFER", description: { contains: "Cash to Bank" } },
-      ]),
-      sumFor([
-        { mode: "BANK_TRANSFER", transactionType: "INCOME" },
-        { transactionType: "TRANSFER", description: { contains: "Cash to Bank" } },
-      ]),
-      sumFor([
-        { mode: "BANK_TRANSFER", transactionType: "EXPENSE" },
-        { mode: "BANK_TRANSFER", transactionType: "ADJUSTMENT" },
-        { transactionType: "TRANSFER", description: { contains: "Bank to Cash" } },
-      ]),
-    ]);
+    const [row] = await prisma.$queryRaw<StatsRow[]>(Prisma.sql`
+      SELECT
+        COALESCE(SUM(CASE WHEN (mode = 'CASH' AND transactionType = 'INCOME') OR (transactionType = 'TRANSFER' AND description LIKE '%Bank to Cash%') THEN amount ELSE 0 END), 0) AS cashIn,
+        COALESCE(SUM(CASE WHEN (mode = 'CASH' AND transactionType IN ('EXPENSE', 'ADJUSTMENT')) OR (transactionType = 'TRANSFER' AND description LIKE '%Cash to Bank%') THEN amount ELSE 0 END), 0) AS cashOut,
+        COALESCE(SUM(CASE WHEN (mode = 'BANK_TRANSFER' AND transactionType = 'INCOME') OR (transactionType = 'TRANSFER' AND description LIKE '%Cash to Bank%') THEN amount ELSE 0 END), 0) AS bankIn,
+        COALESCE(SUM(CASE WHEN (mode = 'BANK_TRANSFER' AND transactionType IN ('EXPENSE', 'ADJUSTMENT')) OR (transactionType = 'TRANSFER' AND description LIKE '%Bank to Cash%') THEN amount ELSE 0 END), 0) AS bankOut
+      FROM \`Payment\`
+      WHERE organizationId = ${session.organizationId}
+        AND createdAt >= ${gte}
+        AND createdAt <= ${lte}
+    `);
+
+    const cashIn = Number(row?.cashIn) || 0;
+    const cashOut = Number(row?.cashOut) || 0;
+    const bankIn = Number(row?.bankIn) || 0;
+    const bankOut = Number(row?.bankOut) || 0;
 
     return ok({
       success: true,

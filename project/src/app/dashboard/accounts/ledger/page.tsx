@@ -23,8 +23,8 @@ export default function LedgerPage() {
   const [selectedParty, setSelectedParty] = useState<LedgerParty | null>(null);
   const table = useTableState<SortField>({ initialPageSize: 10, initialSortField: "createdAt", initialSortOrder: "desc" });
 
-  const { data: customersRes, loading: lc } = useApiQuery<{ customers?: LedgerParty[] }>("/api/customers");
-  const { data: vendorsRes, loading: lv } = useApiQuery<{ vendors?: LedgerParty[] }>("/api/vendors");
+  const { data: customersRes, loading: lc } = useApiQuery<{ customers?: LedgerParty[] }>("/api/customers", undefined, { staleTimeMs: 2 * 60_000 });
+  const { data: vendorsRes, loading: lv } = useApiQuery<{ vendors?: LedgerParty[] }>("/api/vendors", undefined, { staleTimeMs: 2 * 60_000 });
 
   const parties = useMemo(() => {
     const raw = activeTab === "customers" ? (customersRes?.customers ?? []) : (vendorsRes?.vendors ?? []);
@@ -37,7 +37,7 @@ export default function LedgerPage() {
     () => ({ page: table.page, limit: typeof table.pageSize === "number" ? table.pageSize : 10, search: table.debouncedSearch || undefined, sortField: table.sortField, sortOrder: table.sortOrder }),
     [table.page, table.pageSize, table.debouncedSearch, table.sortField, table.sortOrder]
   );
-  const { data: txRes, loading: loadingTx } = useApiQuery<{ transactions?: PartyTransaction[]; total?: number }>(txUrl, txParams, { enabled: Boolean(selectedParty) });
+  const { data: txRes, loading: loadingTx } = useApiQuery<{ transactions?: PartyTransaction[]; total?: number }>(txUrl, txParams, { enabled: Boolean(selectedParty), staleTimeMs: 30_000 });
 
   const transactions = txRes?.transactions ?? [];
   const totalTx = txRes?.total ?? transactions.length;

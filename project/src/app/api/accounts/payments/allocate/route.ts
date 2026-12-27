@@ -3,7 +3,7 @@ import { createHandler, HttpError, ok } from "@/lib/api/handler";
 import { findOrgInvoiceByNumber, orgWhere } from "@/lib/core/tenant";
 import { money } from "@/lib/core/format";
 import { parseDateInputAsLocalDate } from "@/lib/noteFormats";
-import { allocateExcessPayment, calculateInvoicePaymentStatus } from "@/lib/accounts/invoicePayments";
+import { allocateExcessPayment, calculateInvoicesPaymentStatuses } from "@/lib/accounts/invoicePayments";
 
 const OUTSTANDING = ["Unpaid", "Partial", "Overdue", "Pending"];
 
@@ -84,13 +84,12 @@ export const GET = createHandler(
       include: isCustomer ? { customer: true } : { vendor: true },
     });
 
-    const enriched = await Promise.all(
-      invoices.map(async (inv) => {
-        const totalAmount = money(inv.totalAmount);
-        const st = await calculateInvoicePaymentStatus(prisma, inv.invoiceNumber, totalAmount, session.organizationId, inv.id);
-        return { ...inv, totalAmount, remainingAmount: st.remainingAmount };
-      })
-    );
+    const statusMap = await calculateInvoicesPaymentStatuses(prisma, invoices, session.organizationId);
+    const enriched = invoices.map((inv) => {
+      const totalAmount = money(inv.totalAmount);
+      const remainingAmount = statusMap.get(inv.id)?.remainingAmount ?? totalAmount;
+      return { ...inv, totalAmount, remainingAmount };
+    });
 
     return ok({ success: true, outstandingInvoices: enriched.filter((i) => i.remainingAmount > 0) });
   }

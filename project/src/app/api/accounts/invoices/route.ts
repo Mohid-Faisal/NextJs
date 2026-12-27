@@ -7,6 +7,12 @@ import { parseDateInputAsLocalDate } from "@/lib/noteFormats";
 import { calculateInvoicesPaymentStatuses } from "@/lib/accounts/invoicePayments";
 import { addCustomerTransaction, addVendorTransaction, createJournalEntryForTransaction } from "@/lib/server/ledger";
 
+const COUNTRY_SEARCH_INDEX = Country.getAllCountries().map((c) => ({
+  isoCode: c.isoCode,
+  nameLower: c.name.toLowerCase(),
+  isoLower: c.isoCode.toLowerCase(),
+}));
+
 export const GET = createHandler(
   { permission: "view_revenue", errorMessage: "Failed to fetch invoices" },
   async ({ session, searchParams }) => {
@@ -29,8 +35,8 @@ export const GET = createHandler(
     if (search) {
       const searchLower = search.toLowerCase().trim();
       const matchingCountryCodes = searchLower
-        ? Country.getAllCountries()
-            .filter((c) => c.name.toLowerCase().includes(searchLower) || c.isoCode.toLowerCase().includes(searchLower))
+        ? COUNTRY_SEARCH_INDEX
+            .filter((c) => c.nameLower.includes(searchLower) || c.isoLower.includes(searchLower))
             .map((c) => c.isoCode)
         : [];
       const searchNum = parseFloat(search);
@@ -63,7 +69,30 @@ export const GET = createHandler(
     const [invoices, total, totalAmountResult, statusCountsRows] = await Promise.all([
       prisma.invoice.findMany({
         where,
-        include: { customer: true, vendor: true, shipment: true },
+        select: {
+          id: true,
+          invoiceNumber: true,
+          invoiceDate: true,
+          receiptNumber: true,
+          trackingNumber: true,
+          destination: true,
+          dayWeek: true,
+          weight: true,
+          profile: true,
+          fscCharges: true,
+          discount: true,
+          status: true,
+          totalAmount: true,
+          currency: true,
+          customerId: true,
+          vendorId: true,
+          shipmentId: true,
+          createdAt: true,
+          updatedAt: true,
+          customer: { select: { id: true, CompanyName: true, PersonName: true } },
+          vendor: { select: { id: true, CompanyName: true, PersonName: true } },
+          shipment: { select: { id: true, trackingId: true, shipmentDate: true } },
+        },
         orderBy,
         skip,
         take: pageSize,

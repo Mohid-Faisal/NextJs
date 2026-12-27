@@ -1,8 +1,8 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { audit } from "@/lib/audit";
 import { createHandler, HttpError, ok } from "@/lib/api/handler";
 import { nextJournalEntryNumber, orgWhere } from "@/lib/core/tenant";
-import { money } from "@/lib/core/format";
 
 export const POST = createHandler(
   { permission: "view_revenue", errorMessage: "Failed to create closing entry" },
@@ -18,12 +18,27 @@ export const POST = createHandler(
       return ok({ success: true, message: "Closing entry already exists for this period", data: existingClosing });
     }
 
-    const [accounts, journalEntries] = await Promise.all([
+    const endDateTime = new Date(`${endDate}T23:59:59.999Z`);
+    type RawCloseRow = { accountId: number | bigint; category: string; totalDebit: unknown; totalCredit: unknown };
+
+    const [accounts, rawBalances] = await Promise.all([
       prisma.chartOfAccount.findMany({ where: orgWhere(session, { category: { in: ["Revenue", "Expense", "Equity"] } }) }),
-      prisma.journalEntry.findMany({
-        where: orgWhere(session, { date: { lte: new Date(`${endDate}T23:59:59.999Z`) }, isPosted: true }),
-        include: { lines: { include: { account: true } } },
-      }),
+      prisma.$queryRaw<RawCloseRow[]>(Prisma.sql`
+        SELECT
+          l.accountId AS accountId,
+          c.category AS category,
+          COALESCE(SUM(l.debitAmount), 0) AS totalDebit,
+          COALESCE(SUM(l.creditAmount), 0) AS totalCredit
+        FROM \`JournalEntryLine\` l
+        INNER JOIN \`JournalEntry\` j ON j.id = l.journalEntryId
+        INNER JOIN \`ChartOfAccount\` c ON c.id = l.accountId
+        WHERE j.organizationId = ${session.organizationId}
+          AND c.organizationId = ${session.organizationId}
+          AND j.isPosted = 1
+          AND j.date <= ${endDateTime}
+          AND c.category IN ('Revenue', 'Expense')
+        GROUP BY l.accountId, c.category
+      `),
     ]);
 
     const revenueAccounts = accounts.filter((a) => a.category === "Revenue");
@@ -35,16 +50,14 @@ export const POST = createHandler(
 
     const revenueBalances = new Map<number, number>(revenueAccounts.map((a) => [a.id, 0]));
     const expenseBalances = new Map<number, number>(expenseAccounts.map((a) => [a.id, 0]));
-    for (const entry of journalEntries) {
-      for (const line of entry.lines) {
-        if (!line.account) continue;
-        const d = money(line.debitAmount);
-        const c = money(line.creditAmount);
-        if (line.account.category === "Revenue") {
-          revenueBalances.set(line.account.id, (revenueBalances.get(line.account.id) || 0) + (c - d));
-        } else if (line.account.category === "Expense") {
-          expenseBalances.set(line.account.id, (expenseBalances.get(line.account.id) || 0) + (d - c));
-        }
+    for (const row of rawBalances) {
+      const accountId = Number(row.accountId);
+      const d = Number(row.totalDebit) || 0;
+      const c = Number(row.totalCredit) || 0;
+      if (row.category === "Revenue") {
+        revenueBalances.set(accountId, (revenueBalances.get(accountId) || 0) + (c - d));
+      } else if (row.category === "Expense") {
+        expenseBalances.set(accountId, (expenseBalances.get(accountId) || 0) + (d - c));
       }
     }
 

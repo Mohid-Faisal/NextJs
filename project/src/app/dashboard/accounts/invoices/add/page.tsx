@@ -66,6 +66,7 @@ export default function AddInvoicePage() {
     { limit: "all" },
     {
       initialData: [],
+      staleTimeMs: 5 * 60_000,
       select: (raw: unknown) =>
         ((raw as { customers?: PartyOption[] })?.customers ?? []),
     }
@@ -76,6 +77,7 @@ export default function AddInvoicePage() {
     { limit: "all" },
     {
       initialData: [],
+      staleTimeMs: 5 * 60_000,
       select: (raw: unknown) =>
         ((raw as { vendors?: PartyOption[] })?.vendors ?? []),
     }
