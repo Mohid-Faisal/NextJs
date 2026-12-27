@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { Input } from "@/components/ui/input";
@@ -16,6 +16,7 @@ import {
   AlertTriangle, ArrowRight, Mail, Package, FileText, RotateCcw,
 } from "lucide-react";
 import { toast } from "sonner";
+import { asyncError, asyncIdle, asyncLoading, asyncSuccess, type AsyncState } from "@/lib/stateMachines";
 
 type RateEntry = { zone: number; weight: number; price: number; vendor: string; service: string; originalPrice: number };
 type TopRate = { rank: number; zone: number; country: string; service: string; bestRate: { weight: number; price: number; vendor: string; originalPrice: number } };
@@ -94,45 +95,67 @@ const makeInitialForm = (publicView: boolean) => ({
 
 export default function RateCalculatorContent({ publicView = false }: { publicView?: boolean }) {
   const [form, setForm] = useState(() => makeInitialForm(publicView));
-  const [results, setResults] = useState<RateResults | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [calcState, setCalcState] = useState<AsyncState<RateResults, string>>(asyncIdle);
   const [showFixedCharges, setShowFixedCharges] = useState(true);
   const [tierTab, setTierTab] = useState<ServiceTier>("express");
   const [infoModalOpen, setInfoModalOpen] = useState(false);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const reqSeqRef = useRef(0);
+
+  useEffect(() => () => { abortRef.current?.abort(); }, []);
+
+  const results = calcState.status === "success" ? calcState.data : null;
+  const error = calcState.status === "error" ? calcState.error : null;
+  const loading = calcState.status === "loading";
 
   const handleNumberChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = Math.max(0, Number(e.target.value)).toString();
     setForm((prev) => ({ ...prev, [e.target.name]: val }));
   };
 
-  const handleReset = () => { setForm(makeInitialForm(publicView)); setResults(null); setError(null); };
+  const handleReset = () => {
+    abortRef.current?.abort();
+    reqSeqRef.current += 1;
+    setForm(makeInitialForm(publicView));
+    setCalcState(asyncIdle());
+  };
 
   const handleCalculate = async () => {
     const { weight, length, width, height, origin, destination, originZip, destinationZip, docType, profitPercentage } = form;
     const w = parseFloat(weight), l = parseFloat(length || "0"), wd = parseFloat(width || "0"), h = parseFloat(height || "0");
     const profit = publicView ? 5 : parseFloat(profitPercentage || "0");
-    const fail = (msg: string) => { setError(msg); toast.error(msg); setResults(null); };
+    const fail = (msg: string) => {
+      abortRef.current?.abort();
+      reqSeqRef.current += 1;
+      setCalcState(asyncError(msg));
+      toast.error(msg);
+    };
     if ([w, l, wd, h].some((v) => isNaN(v) || v < 0)) return fail("Please enter valid non-negative numbers for all dimensions and weight.");
     if (!origin || !destination || !docType) return fail("Please fill in all required fields: Origin, Destination, and Document Type.");
     if (!publicView && (isNaN(profit) || profit < 0)) return fail("Please enter a valid profit percentage (0 or greater).");
 
-    setError(null);
-    setLoading(true);
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const seq = ++reqSeqRef.current;
+
+    setCalcState(asyncLoading());
     try {
       const res = await fetch("/api/rate-calc", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({ origin, destination, originZip, destinationZip, weight: w, docType, height: h, width: wd, length: l, profitPercentage: publicView ? 5 : profit }),
       });
       const data = await res.json();
-      if (!res.ok) { setError(data.error || "No matching rate found."); setResults(null); }
-      else setResults(data);
-    } catch {
-      setError("Something went wrong while fetching rates.");
-      setResults(null);
-    } finally {
-      setLoading(false);
+      if (seq !== reqSeqRef.current) return;
+      if (!res.ok) setCalcState(asyncError(data.error || "No matching rate found."));
+      else setCalcState(asyncSuccess(data as RateResults));
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (seq !== reqSeqRef.current) return;
+      setCalcState(asyncError("Something went wrong while fetching rates."));
     }
   };
 

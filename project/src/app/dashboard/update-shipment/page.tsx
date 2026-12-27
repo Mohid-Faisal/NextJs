@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,6 +19,18 @@ interface FormState {
   trackingId: string; senderName: string; recipientName: string;
   destination: string; invoiceStatus: string; totalCost: string; status: string;
 }
+
+type LookupState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "found"; shipment: ShipmentRecord; form: FormState }
+  | { status: "not_found" };
+
+type LookupAction =
+  | { type: "search_start" }
+  | { type: "found"; shipment: ShipmentRecord }
+  | { type: "not_found" }
+  | { type: "update_field"; name: keyof FormState; value: string };
 
 const EMPTY_FORM: FormState = { trackingId: "", senderName: "", recipientName: "", destination: "", invoiceStatus: "", totalCost: "", status: "" };
 const TEXT_FIELDS: Array<{ label: string; name: keyof FormState; type?: string }> = [
@@ -39,23 +51,46 @@ const toForm = (s: ShipmentRecord): FormState => ({
   totalCost: s.totalCost != null ? String(s.totalCost) : "", status: s.status || "",
 });
 
+function lookupReducer(state: LookupState, action: LookupAction): LookupState {
+  switch (action.type) {
+    case "search_start":
+      return { status: "loading" };
+    case "found":
+      return { status: "found", shipment: action.shipment, form: toForm(action.shipment) };
+    case "not_found":
+      return { status: "not_found" };
+    case "update_field":
+      if (state.status !== "found") return state;
+      return { ...state, form: { ...state.form, [action.name]: action.value } };
+  }
+}
+
 function UpdateShipmentContent() {
   const idParam = useSearchParams().get("id");
   const [searchTerm, setSearchTerm] = useState("");
-  const [shipment, setShipment] = useState<ShipmentRecord | null>(null);
-  const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  const [lookup, dispatch] = useReducer(lookupReducer, { status: "idle" });
+  const abortRef = useRef<AbortController | null>(null);
+  const reqSeqRef = useRef(0);
 
   useEffect(() => {
     if (!idParam) return;
-    let active = true;
-    fetch(`/api/shipments/${encodeURIComponent(idParam)}`)
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const seq = ++reqSeqRef.current;
+
+    fetch(`/api/shipments/${encodeURIComponent(idParam)}`, { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { shipment?: ShipmentRecord } | null) => {
-        if (active && data?.shipment) { setShipment(data.shipment); setForm(toForm(data.shipment)); }
+        if (seq !== reqSeqRef.current) return;
+        if (data?.shipment) dispatch({ type: "found", shipment: data.shipment });
       })
       .catch(() => {});
-    return () => { active = false; };
+
+    return () => { controller.abort(); };
   }, [idParam]);
+
+  useEffect(() => () => { abortRef.current?.abort(); }, []);
 
   const updateMutation = useApiMutation<Record<string, unknown>, { success?: boolean; message?: string }>(
     "/api/update-shipment",
@@ -72,18 +107,37 @@ function UpdateShipmentContent() {
   const handleSearch = async () => {
     const q = searchTerm.trim();
     if (!q) return;
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const seq = ++reqSeqRef.current;
+
+    dispatch({ type: "search_start" });
     try {
-      const res = await fetch(`/api/shipments?search=${encodeURIComponent(q)}`);
+      const res = await fetch(`/api/shipments?search=${encodeURIComponent(q)}`, { signal: controller.signal });
       const data = (await res.json()) as { shipments?: ShipmentRecord[] };
+      if (seq !== reqSeqRef.current) return;
       const match = data.shipments?.[0];
-      if (match) { setShipment(match); setForm(toForm(match)); }
-      else { toast.error("Shipment not found"); setShipment(null); }
-    } catch { toast.error("Failed to search shipments"); }
+      if (match) dispatch({ type: "found", shipment: match });
+      else {
+        toast.error("Shipment not found");
+        dispatch({ type: "not_found" });
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (seq !== reqSeqRef.current) return;
+      toast.error("Failed to search shipments");
+      dispatch({ type: "not_found" });
+    }
   };
+
+  const shipment = lookup.status === "found" ? lookup.shipment : null;
+  const form = lookup.status === "found" ? lookup.form : EMPTY_FORM;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!shipment?.id) return;
+    if (!shipment?.id || updateMutation.loading) return;
     const payload: Record<string, unknown> = { id: shipment.id };
     for (const [k, v] of Object.entries(form)) if (v !== "") payload[k] = v;
     await updateMutation.mutate(payload);
@@ -108,13 +162,13 @@ function UpdateShipmentContent() {
               {TEXT_FIELDS.map((field) => (
                 <div key={field.name} className="flex flex-col space-y-2">
                   <Label htmlFor={field.name}>{field.label}</Label>
-                  <Input id={field.name} name={field.name} type={field.type || "text"} value={form[field.name]} onChange={(e) => setForm((f) => ({ ...f, [field.name]: e.target.value }))} />
+                  <Input id={field.name} name={field.name} type={field.type || "text"} value={form[field.name]} onChange={(e) => dispatch({ type: "update_field", name: field.name, value: e.target.value })} />
                 </div>
               ))}
               {SELECT_FIELDS.map((sf) => (
                 <div key={sf.name} className="flex flex-col space-y-2">
                   <Label>{sf.label}</Label>
-                  <Select value={form[sf.name]} onValueChange={(v) => setForm((f) => ({ ...f, [sf.name]: v }))}>
+                  <Select value={form[sf.name]} onValueChange={(v) => dispatch({ type: "update_field", name: sf.name, value: v })}>
                     <SelectTrigger className="w-full"><SelectValue placeholder={sf.ph} /></SelectTrigger>
                     <SelectContent>{sf.options.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}</SelectContent>
                   </Select>
