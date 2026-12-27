@@ -7,7 +7,7 @@ import {
   Users, Package, Settings, BarChart2, ShoppingCart, LayoutGrid, Globe, Truck, Plus,
   DollarSign, ChevronDown, ChevronUp, User, Building2, Search, FileText, FileCode,
   CreditCard, Book, BookOpen, ClipboardList, TrendingUp, Mail, Wallet,
-  ArrowDownCircle, ArrowUpCircle, UserCheck, Crown, Palette, PieChart, ShieldCheck, KeyRound,
+  ArrowDownCircle, ArrowUpCircle, UserCheck, Crown, Palette, PieChart, ShieldCheck, KeyRound, Sliders,
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { usePermissions } from "@/components/PermissionContext";
@@ -42,6 +42,7 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
       pathname.startsWith("/dashboard/settings/branding") || pathname.startsWith("/dashboard/settings/api-keys") ||
       pathname.startsWith("/dashboard/settings/manage-") ||
       pathname.startsWith("/dashboard/settings/remote-area-lookup") || pathname.startsWith("/dashboard/settings/hscodes") ||
+      pathname.startsWith("/dashboard/settings/services-statuses") ||
       pathname.startsWith("/dashboard/saas/carriers"),
   });
 
@@ -314,11 +315,12 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
             ]
           )}
 
-          {(isSuperAdmin || hasPermission("view_config") || hasPermission("manage_statuses") || hasPermission("manage_billing") || hasPermission("view_map") || hasPermission("manage_hscodes")) && renderGroup(
+          {(isSuperAdmin || hasPermission("view_config") || hasPermission("manage_statuses") || hasPermission("manage_services") || hasPermission("manage_billing") || hasPermission("view_map") || hasPermission("manage_hscodes")) && renderGroup(
             "settings", "Configuration", Settings,
-            pathname.startsWith("/dashboard/shipment-settings") || pathname === "/dashboard/settings" || pathname.startsWith("/dashboard/settings/api-keys") || pathname.startsWith("/dashboard/saas/carriers"),
+            pathname.startsWith("/dashboard/shipment-settings") || pathname === "/dashboard/settings" || pathname.startsWith("/dashboard/settings/api-keys") || pathname.startsWith("/dashboard/settings/services-statuses") || pathname.startsWith("/dashboard/saas/carriers"),
             [
               { href: "/dashboard/settings", label: "Settings", icon: Settings },
+              { href: "/dashboard/settings/services-statuses", label: "Services & Statuses", icon: Sliders, visible: hasPermission("manage_statuses") || hasPermission("manage_services") || hasPermission("view_config") },
               { href: "/dashboard/settings/branding", label: "Branding & Interface", icon: Palette, visible: hasPermission("view_config") },
               ...(isSuperAdmin ? [{ href: "/dashboard/saas/carriers", label: "Integrations", icon: Truck }] : []),
               { href: "/dashboard/settings/api-keys", label: "API Keys & Docs", icon: KeyRound, visible: hasPermission("view_config") },

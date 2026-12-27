@@ -1,96 +1,46 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import {
-  Briefcase,
-  Building,
+  ArrowRight,
   Check,
-  Clock,
   CreditCard,
   Hash,
-  Layers,
   Lock,
-  Package,
-  Plus,
   Sliders,
-  Truck,
   type LucideIcon,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { DashboardLoading, FormDialog, PageHeader } from "@/components/dashboard";
-import { Field, SelectField, SettingsCrudTable, type SettingsCrudColumn } from "@/components/dashboard/settings";
+import { DashboardLoading, PageHeader } from "@/components/dashboard";
+import { Field, SelectField } from "@/components/dashboard/settings";
 
-type TabId = "statuses" | "services" | "billing" | "bookingNumbering";
-type ServiceSubTab = "services" | "shippingModes" | "deliveryTimes" | "packagingTypes" | "vendorServices" | "agencies" | "offices";
-type GenericSubTab = Exclude<ServiceSubTab, "services" | "vendorServices">;
-type GenericModalType = "shippingMode" | "deliveryTime" | "packagingType" | "agency" | "office";
-type ModalType = "status" | "service" | "vendorService" | GenericModalType;
+type TabId = "billing" | "bookingNumbering";
 
-interface SettingRow {
-  id: number | string;
-  name: string;
-  code?: string;
-  icon?: string;
-  color?: string;
-  order?: number;
-  status?: string;
-  mode?: string;
-  currency?: string;
+interface BillingSettings {
+  currency: string;
+  tax: string;
+  paymentTerms: string;
+  invoiceFooter: string;
+  invoiceDesign: string;
 }
-interface VendorServiceItem { id: number | string; vendor: string; service: string }
-interface BillingSettings { currency: string; tax: string; paymentTerms: string; invoiceFooter: string; invoiceDesign: string }
-interface BookingNumbering { prefix: string; suffix: string; padding: number; nextNumber: number; reset: string }
-
-interface SettingsData {
-  statuses: SettingRow[];
-  services: SettingRow[];
-  shippingModes: SettingRow[];
-  deliveryTimes: SettingRow[];
-  packagingTypes: SettingRow[];
-  agencies: SettingRow[];
-  offices: SettingRow[];
-  vendorServices: VendorServiceItem[];
-  vendors: Array<{ id: number | string; CompanyName: string }>;
+interface BookingNumbering {
+  prefix: string;
+  suffix: string;
+  padding: number;
+  nextNumber: number;
+  reset: string;
 }
-
-const EMPTY_DATA: SettingsData = {
-  statuses: [], services: [], shippingModes: [], deliveryTimes: [],
-  packagingTypes: [], agencies: [], offices: [], vendorServices: [], vendors: [],
-};
 
 const TABS: Array<{ id: TabId; label: string; description: string; icon: LucideIcon }> = [
-  { id: "statuses", label: "Shipment Statuses", description: "Manage shipment statuses, icons and colors", icon: Sliders },
-  { id: "services", label: "Services", description: "Manage air, land, sea and custom services", icon: Truck },
   { id: "billing", label: "Billing", description: "Manage currency, tax, invoice design", icon: CreditCard },
   { id: "bookingNumbering", label: "Booking Numbers", description: "Prefix, padding and next number for booking numbers", icon: Hash },
 ];
-
-const SUBTABS: Array<{ id: ServiceSubTab; label: string; icon: LucideIcon }> = [
-  { id: "services", label: "Services (Standard)", icon: Truck },
-  { id: "shippingModes", label: "Shipping Modes", icon: Layers },
-  { id: "deliveryTimes", label: "Delivery Times", icon: Clock },
-  { id: "packagingTypes", label: "Packaging Types", icon: Package },
-  { id: "vendorServices", label: "Vendor Services", icon: Briefcase },
-  { id: "agencies", label: "Branches", icon: Building },
-  { id: "offices", label: "Offices", icon: Building },
-];
-
-const GENERIC_META: Record<GenericSubTab, { modal: GenericModalType; title: string; desc: string; add: string; nameCol: string; codeCol: string; explicitCode?: boolean }> = {
-  shippingModes: { modal: "shippingMode", title: "Shipping Modes", desc: "Manage shipping modes for your shipments.", add: "Add Shipping Mode", nameCol: "Mode Name", codeCol: "Code" },
-  deliveryTimes: { modal: "deliveryTime", title: "Delivery Times", desc: "Manage delivery transit time frames.", add: "Add Delivery Time", nameCol: "Time Frame", codeCol: "Code" },
-  packagingTypes: { modal: "packagingType", title: "Packaging Types", desc: "Manage packaging options (e.g., box, envelope).", add: "Add Packaging Type", nameCol: "Packaging Name", codeCol: "Code" },
-  agencies: { modal: "agency", title: "Branches", desc: "Manage regional offices or agent branches.", add: "Add Branch", nameCol: "Branch Name", codeCol: "Short Code", explicitCode: true },
-  offices: { modal: "office", title: "Offices", desc: "Manage localized drop-off and pickup centers.", add: "Add Office", nameCol: "Office Name", codeCol: "Short Code", explicitCode: true },
-};
-
-const GENERIC_LABELS: Record<GenericModalType, string> = {
-  shippingMode: "Shipping Mode", deliveryTime: "Delivery Time", packagingType: "Packaging Type", agency: "Branch", office: "Office",
-};
 
 const BILLING_CURRENCIES = [
   "USD - United States Dollar ($)", "PKR - Pakistani Rupee (Rs)", "EUR - Euro (€)",
@@ -102,67 +52,50 @@ const INVOICE_DESIGNS = [
   { id: "EXPRESS RED", label: "Express Red", brand: "PSS EXPRESS", active: "border-red-500 bg-red-500/5", badge: "bg-red-500", card: "bg-red-950/90", div: "border-red-900/50", total: "text-[#FCA5A5]" },
 ];
 
-const toCode = (name: string) => name.toLowerCase().replace(/ /g, "_");
-const safeJson = async <T,>(res: Response, fallback: T): Promise<T> => (res.ok ? res.json().catch(() => fallback) : fallback);
-
-function StatusPill({ status }: { status?: string }) {
-  const active = !status || status === "Active";
-  return (
-    <span className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${active ? "bg-green-50 text-green-700 border-green-200/50" : "bg-red-50 text-red-700 border-red-200/50"}`}>
-      {status || "Active"}
-    </span>
-  );
-}
+const safeJson = async <T,>(res: Response, fallback: T): Promise<T> =>
+  res.ok ? res.json().catch(() => fallback) : fallback;
 
 function SettingsPageInner() {
+  const router = useRouter();
   const searchParams = useSearchParams();
-  const [activeTab, setActiveTab] = useState<TabId>("statuses");
-  const [subTab, setSubTab] = useState<ServiceSubTab>("services");
-  const [statusSearch, setStatusSearch] = useState("");
-  const [servicesSearch, setServicesSearch] = useState("");
-  const [data, setData] = useState<SettingsData>(EMPTY_DATA);
-  const [billing, setBilling] = useState<BillingSettings>({
-    currency: "USD - United States Dollar ($)", tax: "0%", paymentTerms: "Payment is due upon receipt.",
-    invoiceFooter: "Thank you for your business.", invoiceDesign: "MODERN PURPLE",
-  });
-  const [booking, setBooking] = useState<BookingNumbering>({ prefix: "BK", suffix: "", padding: 8, nextNumber: 1, reset: "Never" });
-
-  const [openModal, setOpenModal] = useState<ModalType | null>(null);
-  const [editingId, setEditingId] = useState<number | string | null>(null);
+  const [activeTab, setActiveTab] = useState<TabId>("billing");
   const [saving, setSaving] = useState(false);
-  const [statusForm, setStatusForm] = useState({ name: "", code: "", color: "#4F46E5", order: 0, status: "Active" });
-  const [serviceForm, setServiceForm] = useState({ name: "", code: "", mode: "Air", currency: "USD", status: "Active" });
-  const [genericForm, setGenericForm] = useState({ name: "", code: "" });
-  const [vendorSvcForm, setVendorSvcForm] = useState({ vendor: "", service: "" });
+  const [billing, setBilling] = useState<BillingSettings>({
+    currency: "USD - United States Dollar ($)",
+    tax: "0%",
+    paymentTerms: "Payment is due upon receipt.",
+    invoiceFooter: "Thank you for your business.",
+    invoiceDesign: "MODERN PURPLE",
+  });
+  const [booking, setBooking] = useState<BookingNumbering>({
+    prefix: "BK",
+    suffix: "",
+    padding: 8,
+    nextNumber: 1,
+    reset: "Never",
+  });
 
   useEffect(() => {
-    const t = searchParams.get("tab") as TabId | null;
-    if (t && TABS.some((x) => x.id === t)) setActiveTab(t);
-  }, [searchParams]);
+    const t = searchParams.get("tab");
+    if (t === "statuses" || t === "services") {
+      router.replace(`/dashboard/settings/services-statuses?tab=${t}`);
+      return;
+    }
+    if (t === "billing" || t === "bookingNumbering") {
+      setActiveTab(t);
+    }
+  }, [searchParams, router]);
 
   const loadAll = useCallback(async () => {
     try {
-      const urls = [
-        "/api/settings/deliveryStatus", "/api/settings/serviceMode", "/api/settings/shippingMode",
-        "/api/settings/deliveryTime", "/api/settings/packagingType", "/api/settings/vendorService",
-        "/api/vendors", "/api/agencies", "/api/offices",
-        "/api/settings/custom?key=settings_billing", "/api/settings/custom?key=settings_booking_numbering",
-      ];
-      const resList = await Promise.all(urls.map((u) => fetch(u)));
-      const [st, sv, sm, dt, pt, vs, v, a, o, b, bk] = await Promise.all([
-        safeJson<SettingRow[]>(resList[0], []), safeJson<SettingRow[]>(resList[1], []),
-        safeJson<SettingRow[]>(resList[2], []), safeJson<SettingRow[]>(resList[3], []),
-        safeJson<SettingRow[]>(resList[4], []), safeJson<VendorServiceItem[]>(resList[5], []),
-        safeJson<{ vendors?: SettingsData["vendors"] }>(resList[6], {}), safeJson<SettingRow[]>(resList[7], []),
-        safeJson<SettingRow[]>(resList[8], []), safeJson<{ value?: string }>(resList[9], {}),
-        safeJson<{ value?: string }>(resList[10], {}),
+      const [bRes, bkRes] = await Promise.all([
+        fetch("/api/settings/custom?key=settings_billing"),
+        fetch("/api/settings/custom?key=settings_booking_numbering"),
       ]);
-      setData({
-        statuses: Array.isArray(st) ? st : [], services: Array.isArray(sv) ? sv : [],
-        shippingModes: Array.isArray(sm) ? sm : [], deliveryTimes: Array.isArray(dt) ? dt : [],
-        packagingTypes: Array.isArray(pt) ? pt : [], vendorServices: Array.isArray(vs) ? vs : [],
-        vendors: v.vendors || [], agencies: Array.isArray(a) ? a : [], offices: Array.isArray(o) ? o : [],
-      });
+      const [b, bk] = await Promise.all([
+        safeJson<{ value?: string }>(bRes, {}),
+        safeJson<{ value?: string }>(bkRes, {}),
+      ]);
       if (b.value) setBilling(JSON.parse(b.value) as BillingSettings);
       if (bk.value) setBooking(JSON.parse(bk.value) as BookingNumbering);
     } catch {
@@ -170,105 +103,58 @@ function SettingsPageInner() {
     }
   }, []);
 
-  useEffect(() => { void loadAll(); }, [loadAll]);
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
 
-  const sendRequest = async (url: string, method: "POST" | "PUT" | "DELETE", body: unknown, okMsg: string, errMsg: string) => {
+  const saveCustomKey = async (key: string, val: unknown, okMsg: string, errMsg: string) => {
     setSaving(true);
     try {
-      const res = await fetch(url, {
-        method,
-        ...(body !== undefined ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
+      const res = await fetch("/api/settings/custom", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key, value: JSON.stringify(val) }),
       });
       if (res.ok) {
         toast.success(okMsg);
-        setOpenModal(null);
-        setEditingId(null);
-        await loadAll();
       } else {
         const err = await res.json().catch(() => ({}));
         toast.error(err.error || errMsg);
       }
     } catch {
-      toast.error("Something went wrong");
+      toast.error(errMsg);
     } finally {
       setSaving(false);
     }
   };
 
-  const handleSaveModal = async () => {
-    if (!openModal) return;
-    if (openModal === "status") {
-      if (!statusForm.name.trim() || !statusForm.code.trim()) return void toast.error("Please fill in status name and code");
-      return sendRequest("/api/settings/deliveryStatus", editingId ? "PUT" : "POST", editingId ? { id: editingId, ...statusForm } : statusForm, editingId ? "Status updated" : "Status created", "Operation failed");
-    }
-    if (openModal === "service") {
-      if (!serviceForm.name.trim() || !serviceForm.code.trim()) return void toast.error("Please fill in service name and code");
-      return sendRequest("/api/settings/serviceMode", editingId ? "PUT" : "POST", editingId ? { id: editingId, ...serviceForm } : serviceForm, editingId ? "Service updated" : "Service created", "Operation failed");
-    }
-    if (openModal === "vendorService") {
-      if (!vendorSvcForm.vendor || !vendorSvcForm.service) return void toast.error("Please select both vendor and service");
-      return sendRequest("/api/settings/vendorService", "POST", vendorSvcForm, "Vendor service configuration added", "Failed to add vendor service");
-    }
-    if (!genericForm.name.trim()) return void toast.error("Name is required");
-    const isBranch = openModal === "agency" || openModal === "office";
-    const plural = openModal === "agency" ? "agencies" : "offices";
-    const url = isBranch ? (editingId ? `/api/${plural}/${editingId}` : `/api/${plural}`) : `/api/settings/${openModal}`;
-    const payload = isBranch ? { code: genericForm.code || toCode(genericForm.name), name: genericForm.name } : { name: genericForm.name };
-    return sendRequest(url, editingId ? "PUT" : "POST", editingId ? { id: editingId, ...payload } : payload, "Saved successfully", "Failed to save");
-  };
-
-  const handleDelete = async (type: string, id: number | string) => {
-    if (!window.confirm("Are you sure you want to delete this setting?")) return;
-    const url = type === "agency" ? `/api/agencies/${id}` : type === "office" ? `/api/offices/${id}` : `/api/settings/${type}?id=${id}`;
-    await sendRequest(url, "DELETE", undefined, "Deleted successfully", "Failed to delete item");
-  };
-
-  const saveCustomKey = (key: string, val: unknown, okMsg: string, errMsg: string) =>
-    sendRequest("/api/settings/custom", "POST", { key, value: JSON.stringify(val) }, okMsg, errMsg);
-
-  const filteredStatuses = useMemo(
-    () => data.statuses.filter((s) => s.name.toLowerCase().includes(statusSearch.toLowerCase()) || (s.code || "").toLowerCase().includes(statusSearch.toLowerCase())),
-    [data.statuses, statusSearch]
-  );
-  const filteredServices = useMemo(
-    () => data.services.filter((s) => s.name.toLowerCase().includes(servicesSearch.toLowerCase())),
-    [data.services, servicesSearch]
-  );
-  const groupedVendorServices = useMemo(() => {
-    const g: Record<string, VendorServiceItem[]> = {};
-    data.vendorServices.forEach((item) => (g[item.vendor] ??= []).push(item));
-    return Object.entries(g);
-  }, [data.vendorServices]);
-
-  const statusColumns: SettingsCrudColumn<SettingRow>[] = [
-    {
-      id: "name", header: "Status Name", className: "px-5 py-4 font-medium",
-      cell: (s) => {
-        const c = s.color || "#4F46E5";
-        return <span className="px-3 py-1.5 rounded-full text-xs font-semibold" style={{ backgroundColor: `${c}15`, color: c, border: `1px solid ${c}30` }}>{s.name}</span>;
-      },
-    },
-    { id: "code", header: "Code", cell: (s) => <code className="bg-gray-100 dark:bg-zinc-800 px-2 py-1 rounded text-xs font-mono">{s.code || toCode(s.name)}</code> },
-    { id: "icon", header: "Icon", className: "px-5 py-4 font-mono text-xs text-muted-foreground", cell: (s) => s.icon || "Clock" },
-    { id: "color", header: "Color", cell: (s) => <div className="flex items-center gap-2"><div className="w-4 h-4 rounded-md border" style={{ backgroundColor: s.color || "#4F46E5" }} /><span className="text-xs text-muted-foreground font-mono">{s.color || "#4F46E5"}</span></div> },
-    { id: "order", header: "Order", className: "px-5 py-4 font-mono", cell: (s) => s.order ?? 0 },
-    { id: "status", header: "Status", cell: (s) => <StatusPill status={s.status} /> },
-  ];
-
-  const serviceColumns: SettingsCrudColumn<SettingRow>[] = [
-    { id: "name", header: "Service Name", className: "px-5 py-4 font-semibold text-blue-600 dark:text-blue-400", cell: (s) => s.name },
-    { id: "code", header: "Code", className: "px-5 py-4 font-mono text-xs text-muted-foreground", cell: (s) => s.code || toCode(s.name) },
-    { id: "mode", header: "Mode", className: "px-5 py-4 font-medium", cell: (s) => s.mode || "Air" },
-    { id: "currency", header: "Currency", className: "px-5 py-4 font-mono font-bold", cell: (s) => s.currency || "USD" },
-    { id: "status", header: "Status", cell: (s) => <StatusPill status={s.status} /> },
-  ];
-
-  const isGenericModal = openModal !== null && openModal in GENERIC_LABELS;
   const bookingPreview = `${booking.prefix || ""}${String(booking.nextNumber || 1).padStart(Number(booking.padding) || 0, "0")}${booking.suffix || ""}`;
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 xl:p-10 w-full min-w-0 max-w-full overflow-x-hidden bg-gray-50 dark:bg-zinc-950 min-h-[calc(100vh-64px)] text-sm">
-      <PageHeader title="Settings" description="Manage your organization preferences and system configuration." />
+    <div className="p-4 sm:p-6 lg:p-8 xl:p-10 w-full min-w-0 max-w-full overflow-x-hidden bg-gray-50 dark:bg-zinc-950 min-h-[calc(100vh-64px)] text-sm space-y-5">
+      <PageHeader title="Settings" description="Manage your organization billing preferences and booking sequence." />
+
+      <Link
+        href="/dashboard/settings/services-statuses"
+        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/70 dark:bg-indigo-950/30 px-4 py-3 hover:bg-indigo-100/70 dark:hover:bg-indigo-950/50 transition-colors"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-lg bg-[#0057FF] text-white flex items-center justify-center shrink-0">
+            <Sliders className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-slate-900 dark:text-white leading-tight">
+              Services &amp; Shipment Statuses moved to its own Configuration page
+            </p>
+            <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 truncate">
+              Manage delivery statuses, services, vendor mappings, modes, transit times, packaging, branches, and offices with live analytics.
+            </p>
+          </div>
+        </div>
+        <span className="inline-flex items-center gap-1 text-xs font-bold text-[#0057FF] shrink-0">
+          Open page <ArrowRight className="w-3.5 h-3.5" />
+        </span>
+      </Link>
 
       <div className="flex flex-col lg:flex-row gap-8 items-start">
         <div className="w-full lg:w-72 shrink-0 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-xl p-3 space-y-1 shadow-sm">
@@ -294,118 +180,6 @@ function SettingsPageInner() {
         </div>
 
         <div className="flex-1 w-full min-w-0">
-          {activeTab === "statuses" && (
-            <SettingsCrudTable
-              title="Shipment Statuses"
-              description="Manage shipment statuses with custom icons and colors."
-              addLabel="Add Status"
-              onAdd={() => { setEditingId(null); setStatusForm({ name: "", code: "", color: "#4F46E5", order: data.statuses.length, status: "Active" }); setOpenModal("status"); }}
-              items={filteredStatuses}
-              columns={statusColumns}
-              search={statusSearch}
-              onSearchChange={setStatusSearch}
-              searchPlaceholder="Search statuses..."
-              onEdit={(s) => { setEditingId(s.id); setStatusForm({ name: s.name, code: s.code || "", color: s.color || "#4F46E5", order: s.order || 0, status: s.status || "Active" }); setOpenModal("status"); }}
-              onDelete={(s) => void handleDelete("deliveryStatus", s.id)}
-            />
-          )}
-
-          {activeTab === "services" && (
-            <Card className="shadow-sm border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 rounded-xl">
-              <div className="border-b border-gray-100 dark:border-zinc-800 px-5 pt-4 flex flex-wrap gap-2">
-                {SUBTABS.map(({ id, label, icon: SubIcon }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setSubTab(id)}
-                    className={`flex items-center gap-1.5 px-4 py-3 border-b-2 text-sm font-semibold -mb-px transition-all ${
-                      subTab === id ? "border-[#4F46E5] text-[#4F46E5]" : "border-transparent text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    <SubIcon className="w-4 h-4" />{label}
-                  </button>
-                ))}
-              </div>
-              <CardContent className="pt-6">
-                {subTab === "services" && (
-                  <SettingsCrudTable
-                    embedded
-                    title="Services Configuration"
-                    description="Manage shipping services by mode: air, sea, land."
-                    addLabel="Add Service"
-                    onAdd={() => { setEditingId(null); setServiceForm({ name: "", code: "", mode: "Air", currency: "USD", status: "Active" }); setOpenModal("service"); }}
-                    items={filteredServices}
-                    columns={serviceColumns}
-                    search={servicesSearch}
-                    onSearchChange={setServicesSearch}
-                    searchPlaceholder="Search services..."
-                    onEdit={(s) => { setEditingId(s.id); setServiceForm({ name: s.name, code: s.code || "", mode: s.mode || "Air", currency: s.currency || "USD", status: s.status || "Active" }); setOpenModal("service"); }}
-                    onDelete={(s) => void handleDelete("serviceMode", s.id)}
-                  />
-                )}
-
-                {subTab !== "services" && subTab !== "vendorServices" && (() => {
-                  const m = GENERIC_META[subTab];
-                  return (
-                    <SettingsCrudTable
-                      embedded
-                      title={m.title}
-                      description={m.desc}
-                      addLabel={m.add}
-                      onAdd={() => { setEditingId(null); setGenericForm({ name: "", code: "" }); setOpenModal(m.modal); }}
-                      items={data[subTab]}
-                      columns={[
-                        { id: "name", header: m.nameCol, className: "px-5 py-4 font-semibold text-gray-900 dark:text-white", cell: (i) => i.name },
-                        { id: "code", header: m.codeCol, cell: (i) => <code className="bg-gray-100 dark:bg-zinc-800 px-2 py-1 rounded text-xs font-mono">{m.explicitCode ? i.code : toCode(i.name)}</code> },
-                      ]}
-                      onEdit={(i) => { setEditingId(i.id); setGenericForm({ name: i.name, code: m.explicitCode ? i.code || "" : "" }); setOpenModal(m.modal); }}
-                      onDelete={(i) => void handleDelete(m.modal, i.id)}
-                    />
-                  );
-                })()}
-
-                {subTab === "vendorServices" && (
-                  <div>
-                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
-                      <div>
-                        <h3 className="text-xl font-bold">Vendor Services</h3>
-                        <p className="text-sm text-muted-foreground mt-0.5">Map services to specific vendors.</p>
-                      </div>
-                      <Button type="button" onClick={() => { setVendorSvcForm({ vendor: "", service: "" }); setOpenModal("vendorService"); }} className="bg-[#4F46E5] hover:bg-[#4338CA] text-white gap-1.5 font-semibold">
-                        <Plus className="w-4 h-4" />Add Vendor Service
-                      </Button>
-                    </div>
-                    <div className="overflow-x-auto border border-gray-100 dark:border-zinc-800 rounded-xl">
-                      <table className="w-full text-left border-collapse">
-                        <thead>
-                          <tr className="bg-gray-50 dark:bg-zinc-800/40 text-xs font-bold text-gray-500 border-b border-gray-100 dark:border-zinc-800">
-                            <th className="px-5 py-3.5">Vendor Name</th>
-                            <th className="px-5 py-3.5">Mapped Services</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-100 dark:divide-zinc-800 text-sm">
-                          {groupedVendorServices.map(([vendorName, list]) => (
-                            <tr key={vendorName} className="hover:bg-gray-50/50 dark:hover:bg-zinc-800/20">
-                              <td className="px-5 py-4 font-bold">{vendorName}</td>
-                              <td className="px-5 py-4 flex flex-wrap gap-2">
-                                {list.map((svc) => (
-                                  <span key={svc.id} className="inline-flex items-center gap-1 px-3 py-1.5 bg-indigo-50 text-indigo-700 text-xs font-semibold rounded-full border border-indigo-200/40">
-                                    {svc.service}
-                                    <button type="button" onClick={() => void handleDelete("vendorService", svc.id)} className="text-red-500 hover:text-red-700 ml-1.5 font-bold">×</button>
-                                  </span>
-                                ))}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          )}
-
           {activeTab === "billing" && (
             <form onSubmit={(e) => { e.preventDefault(); void saveCustomKey("settings_billing", billing, "Billing and currency configuration saved!", "Failed to save billing settings"); }} className="space-y-6">
               <Card className="shadow-sm border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 rounded-xl">
@@ -489,62 +263,6 @@ function SettingsPageInner() {
           )}
         </div>
       </div>
-
-      <FormDialog
-        open={openModal !== null}
-        onOpenChange={(o) => !o && setOpenModal(null)}
-        title={
-          openModal === "status" ? (editingId ? "Edit Status" : "Add Status") :
-          openModal === "service" ? (editingId ? "Edit Service" : "Add Service") :
-          openModal === "vendorService" ? "Add Vendor Service Mapping" :
-          `${editingId ? "Edit" : "Add"} ${isGenericModal ? GENERIC_LABELS[openModal as GenericModalType] : ""}`
-        }
-        onSubmit={handleSaveModal}
-        submitting={saving}
-        maxWidthClass="sm:max-w-md"
-      >
-        {openModal === "status" && (
-          <>
-            <Field label="Status Name"><Input value={statusForm.name} onChange={(e) => setStatusForm((p) => ({ ...p, name: e.target.value, code: toCode(e.target.value) }))} placeholder="e.g. Pending" /></Field>
-            <Field label="Code"><Input value={statusForm.code} onChange={(e) => setStatusForm((p) => ({ ...p, code: e.target.value }))} placeholder="e.g. pending" className="font-mono" /></Field>
-            <Field label="Color Hex">
-              <div className="flex gap-3">
-                <input type="color" value={statusForm.color} onChange={(e) => setStatusForm((p) => ({ ...p, color: e.target.value }))} className="w-10 h-10 border rounded-lg cursor-pointer shrink-0" />
-                <Input value={statusForm.color} onChange={(e) => setStatusForm((p) => ({ ...p, color: e.target.value }))} className="font-mono" />
-              </div>
-            </Field>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Sort Order"><Input type="number" value={statusForm.order} onChange={(e) => setStatusForm((p) => ({ ...p, order: parseInt(e.target.value, 10) || 0 }))} /></Field>
-              <SelectField label="Status" value={statusForm.status} onValueChange={(status) => setStatusForm((p) => ({ ...p, status }))} options={["Active", "Inactive"]} />
-            </div>
-          </>
-        )}
-        {openModal === "service" && (
-          <>
-            <Field label="Service Name"><Input value={serviceForm.name} onChange={(e) => setServiceForm((p) => ({ ...p, name: e.target.value, code: toCode(e.target.value) }))} placeholder="e.g. Express Air" /></Field>
-            <Field label="Code"><Input value={serviceForm.code} onChange={(e) => setServiceForm((p) => ({ ...p, code: e.target.value }))} placeholder="e.g. express_air" className="font-mono" /></Field>
-            <div className="grid grid-cols-2 gap-3">
-              <SelectField label="Mode" value={serviceForm.mode} onValueChange={(mode) => setServiceForm((p) => ({ ...p, mode }))} options={["Air", "Land", "Sea"]} />
-              <Field label="Currency"><Input value={serviceForm.currency} onChange={(e) => setServiceForm((p) => ({ ...p, currency: e.target.value }))} placeholder="USD" /></Field>
-            </div>
-            <SelectField label="Status" value={serviceForm.status} onValueChange={(status) => setServiceForm((p) => ({ ...p, status }))} options={["Active", "Inactive"]} />
-          </>
-        )}
-        {isGenericModal && (
-          <>
-            {(openModal === "agency" || openModal === "office") && (
-              <Field label="Code / Short Code"><Input value={genericForm.code} onChange={(e) => setGenericForm((p) => ({ ...p, code: e.target.value }))} placeholder="e.g. KHI" className="font-mono" /></Field>
-            )}
-            <Field label="Name"><Input value={genericForm.name} onChange={(e) => setGenericForm((p) => ({ ...p, name: e.target.value }))} placeholder="e.g. Standard" /></Field>
-          </>
-        )}
-        {openModal === "vendorService" && (
-          <>
-            <SelectField label="Vendor" value={vendorSvcForm.vendor} onValueChange={(vendor) => setVendorSvcForm((p) => ({ ...p, vendor }))} placeholder="Select Vendor" options={data.vendors.map((v) => v.CompanyName)} />
-            <SelectField label="Service" value={vendorSvcForm.service} onValueChange={(service) => setVendorSvcForm((p) => ({ ...p, service }))} placeholder="Select Service" options={data.services.map((s) => s.name)} />
-          </>
-        )}
-      </FormDialog>
     </div>
   );
 }
