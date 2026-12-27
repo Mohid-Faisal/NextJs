@@ -75,8 +75,10 @@ function SearchablePicker({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [highlightedIndex, setHighlightedIndex] = useState(0);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   const selectedOption = useMemo(
     () => options.find((opt) => opt.value.toLowerCase() === value.trim().toLowerCase()) ?? null,
@@ -85,8 +87,30 @@ function SearchablePicker({
 
   const filteredOptions = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return (q ? options.filter((opt) => opt.searchText.includes(q)) : options).slice(0, 250);
+    if (!q) return options.slice(0, 250);
+    const matched = options.filter((opt) => opt.searchText.includes(q));
+    matched.sort((a, b) => {
+      const aLabel = a.label.toLowerCase();
+      const bLabel = b.label.toLowerCase();
+      const aVal = a.value.toLowerCase();
+      const bVal = b.value.toLowerCase();
+      const rank = (label: string, val: string) =>
+        val === q || label === q ? 0 : label.startsWith(q) ? 1 : val.startsWith(q) ? 2 : 3;
+      const diff = rank(aLabel, aVal) - rank(bLabel, bVal);
+      if (diff !== 0) return diff;
+      return aLabel.localeCompare(bLabel);
+    });
+    return matched.slice(0, 250);
   }, [options, query]);
+
+  const selectOption = (opt: OptionItem) => {
+    if (onSelectOption) onSelectOption(opt);
+    else onValueChange(opt.value);
+    setOpen(false);
+    setQuery("");
+    setHighlightedIndex(0);
+    onQueryChange?.("");
+  };
 
   useEffect(() => {
     onOpenChange?.(open);
@@ -102,8 +126,53 @@ function SearchablePicker({
     return () => { document.removeEventListener("mousedown", onOutside); document.removeEventListener("keydown", onKey); };
   }, [open]);
 
+  useEffect(() => {
+    if (!open || !listRef.current) return;
+    const item = listRef.current.querySelector<HTMLElement>(
+      `[data-picker-option-index="${highlightedIndex}"]`
+    );
+    item?.scrollIntoView({ block: "nearest" });
+  }, [open, highlightedIndex, filteredOptions.length]);
+
   const trimmedQuery = query.trim();
   const hasExactMatch = trimmedQuery.length > 0 && filteredOptions.some((opt) => opt.value.toLowerCase() === trimmedQuery.toLowerCase());
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (filteredOptions.length === 0) return;
+      setHighlightedIndex((prev) => (prev + 1) % filteredOptions.length);
+      return;
+    }
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (filteredOptions.length === 0) return;
+      setHighlightedIndex((prev) => (prev - 1 + filteredOptions.length) % filteredOptions.length);
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (filteredOptions.length > 0) {
+        const chosen = filteredOptions[Math.min(highlightedIndex, filteredOptions.length - 1)];
+        if (chosen) {
+          selectOption(chosen);
+          return;
+        }
+      }
+      if (allowCustom && trimmedQuery.length > 0) {
+        onValueChange(trimmedQuery);
+        setOpen(false);
+        setQuery("");
+        setHighlightedIndex(0);
+      }
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+    }
+  };
 
   return (
     <div ref={containerRef} className={`relative ${className}`}>
@@ -112,7 +181,28 @@ function SearchablePicker({
         disabled={disabled}
         onMouseEnter={onTriggerInteract}
         onFocus={onTriggerInteract}
-        onClick={() => { if (!disabled) { setOpen((p) => !p); setQuery(""); } }}
+        onClick={() => {
+          if (disabled) return;
+          setOpen((prev) => {
+            const next = !prev;
+            if (next) {
+              setQuery("");
+              const existingIdx = value
+                ? options.findIndex((opt) => opt.value.toLowerCase() === value.trim().toLowerCase())
+                : -1;
+              setHighlightedIndex(existingIdx >= 0 ? existingIdx : 0);
+            }
+            return next;
+          });
+        }}
+        onKeyDown={(e) => {
+          if (!open && (e.key === "ArrowDown" || e.key === "ArrowUp") && !disabled) {
+            e.preventDefault();
+            setQuery("");
+            setHighlightedIndex(0);
+            setOpen(true);
+          }
+        }}
         aria-expanded={open}
         className={`w-full h-9 px-3 rounded-md border border-input bg-background text-sm flex items-center justify-between gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${triggerClassName}`}
       >
@@ -133,35 +223,43 @@ function SearchablePicker({
                 ref={searchInputRef}
                 type="text"
                 value={query}
-                onChange={(e) => { setQuery(e.target.value); onQueryChange?.(e.target.value); }}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setHighlightedIndex(0);
+                  onQueryChange?.(e.target.value);
+                }}
+                onKeyDown={handleSearchKeyDown}
                 placeholder={searchPlaceholder}
                 className="w-full h-8 pl-8 pr-2.5 rounded-lg border border-blue-200 dark:border-zinc-700 bg-[#F8FBFF] dark:bg-zinc-950 text-xs text-[#0B1F3A] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0057FF]/30"
               />
             </div>
           </div>
-          <div className="max-h-60 overflow-y-auto divide-y divide-slate-100/80 dark:divide-zinc-800/70">
+          <div ref={listRef} role="listbox" className="max-h-60 overflow-y-auto divide-y divide-slate-100/80 dark:divide-zinc-800/70">
             {allowCustom && trimmedQuery.length > 0 && !hasExactMatch && (
-              <button type="button" onClick={() => { onValueChange(trimmedQuery); setOpen(false); setQuery(""); }} className="w-full px-3 py-2 text-left text-xs font-semibold text-[#0057FF] dark:text-sky-400 hover:bg-blue-50 dark:hover:bg-zinc-800 cursor-pointer">
+              <button type="button" onClick={() => { onValueChange(trimmedQuery); setOpen(false); setQuery(""); setHighlightedIndex(0); }} className="w-full px-3 py-2 text-left text-xs font-semibold text-[#0057FF] dark:text-sky-400 hover:bg-blue-50 dark:hover:bg-zinc-800 cursor-pointer">
                 Use &ldquo;{trimmedQuery}&rdquo;
               </button>
             )}
             {filteredOptions.length === 0 ? (
               <div className="px-3 py-4 text-center text-xs text-slate-400">{emptyText}</div>
-            ) : filteredOptions.map((opt) => {
+            ) : filteredOptions.map((opt, idx) => {
               const isSelected = selectedOption?.key === opt.key;
+              const isHighlighted = idx === highlightedIndex;
               return (
                 <button
                   key={opt.key}
                   type="button"
-                  onClick={() => {
-                    if (onSelectOption) onSelectOption(opt);
-                    else onValueChange(opt.value);
-                    setOpen(false);
-                    setQuery("");
-                    onQueryChange?.("");
-                  }}
+                  role="option"
+                  aria-selected={isSelected}
+                  data-picker-option-index={idx}
+                  onMouseEnter={() => setHighlightedIndex(idx)}
+                  onClick={() => selectOption(opt)}
                   className={`w-full px-3 py-2 text-left text-xs sm:text-sm flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                    isSelected ? "bg-blue-50 dark:bg-blue-950/50 text-[#0057FF] dark:text-sky-300 font-semibold" : "text-[#0B1F3A] dark:text-slate-200 hover:bg-[#F5F9FF] dark:hover:bg-zinc-800"
+                    isHighlighted
+                      ? "bg-[#EFF6FF] dark:bg-zinc-800 text-[#0B1F3A] dark:text-white"
+                      : isSelected
+                        ? "bg-blue-50 dark:bg-blue-950/50 text-[#0057FF] dark:text-sky-300 font-semibold"
+                        : "text-[#0B1F3A] dark:text-slate-200 hover:bg-[#F5F9FF] dark:hover:bg-zinc-800"
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">{opt.icon}<span className="truncate">{opt.label}</span></span>
@@ -332,9 +430,11 @@ export function CountryCityPostalGroup({
 }) {
   const [countryOpen, setCountryOpen] = useState(false);
   const [countrySearch, setCountrySearch] = useState("");
+  const [countryHighlightedIdx, setCountryHighlightedIdx] = useState(0);
   const [cityOpen, setCityOpen] = useState(false);
   const [suggestions, setSuggestions] = useState<CityPostalEntry[]>([]);
   const countryRef = useRef<HTMLDivElement>(null);
+  const countryListRef = useRef<HTMLDivElement>(null);
   const cityRef = useRef<HTMLDivElement>(null);
 
   const selectedCountry = useMemo(
@@ -379,8 +479,28 @@ export function CountryCityPostalGroup({
 
   const filteredCountries = useMemo(() => {
     const q = countrySearch.trim().toLowerCase();
-    return q ? ALL_COUNTRIES.filter((c) => c.name.toLowerCase().includes(q) || c.isoCode.toLowerCase().includes(q)) : ALL_COUNTRIES;
+    if (!q) return ALL_COUNTRIES;
+    return ALL_COUNTRIES
+      .filter((c) => c.name.toLowerCase().includes(q) || c.isoCode.toLowerCase().includes(q))
+      .sort((a, b) => {
+        const rank = (c: (typeof ALL_COUNTRIES)[number]) =>
+          c.isoCode.toLowerCase() === q || c.name.toLowerCase() === q
+            ? 0
+            : c.name.toLowerCase().startsWith(q)
+              ? 1
+              : 2;
+        const diff = rank(a) - rank(b);
+        return diff !== 0 ? diff : a.name.localeCompare(b.name);
+      });
   }, [countrySearch]);
+
+  useEffect(() => {
+    if (!countryOpen || !countryListRef.current) return;
+    const item = countryListRef.current.querySelector<HTMLElement>(
+      `[data-country-idx="${countryHighlightedIdx}"]`
+    );
+    item?.scrollIntoView({ block: "nearest" });
+  }, [countryOpen, countryHighlightedIdx, filteredCountries.length]);
 
   const fieldCls = (focused: boolean) =>
     `h-[54px] rounded-lg border px-3 flex flex-col justify-center transition-colors ${
@@ -395,7 +515,19 @@ export function CountryCityPostalGroup({
     <div ref={countryRef} className="relative">
       <button
         type="button"
-        onClick={() => { setCountrySearch(""); setCountryOpen((o) => !o); }}
+        onClick={() => {
+          setCountrySearch("");
+          setCountryHighlightedIdx(0);
+          setCountryOpen((o) => !o);
+        }}
+        onKeyDown={(e) => {
+          if (!countryOpen && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+            e.preventDefault();
+            setCountrySearch("");
+            setCountryHighlightedIdx(0);
+            setCountryOpen(true);
+          }
+        }}
         className={`w-full text-left h-[54px] rounded-lg border bg-white dark:bg-slate-950 px-3 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
           countryOpen ? "border-[#0057FF] ring-1 ring-[#0057FF]/30" : "border-gray-300 dark:border-slate-600"
         }`}
@@ -416,20 +548,72 @@ export function CountryCityPostalGroup({
       {countryOpen && (
         <div className="absolute left-0 right-0 top-full mt-1 z-50 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 shadow-lg overflow-hidden">
           <div className="p-2 border-b border-slate-200 dark:border-slate-700">
-            <input type="text" autoFocus value={countrySearch} onChange={(e) => setCountrySearch(e.target.value)} placeholder="Search country or territory..." className="w-full px-2.5 py-1.5 text-sm rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#0057FF]" />
+            <input
+              type="text"
+              autoFocus
+              value={countrySearch}
+              onChange={(e) => {
+                setCountrySearch(e.target.value);
+                setCountryHighlightedIdx(0);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  if (filteredCountries.length > 0) {
+                    setCountryHighlightedIdx((p) => (p + 1) % filteredCountries.length);
+                  }
+                } else if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  if (filteredCountries.length > 0) {
+                    setCountryHighlightedIdx((p) => (p - 1 + filteredCountries.length) % filteredCountries.length);
+                  }
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  const chosen = filteredCountries[Math.min(countryHighlightedIdx, filteredCountries.length - 1)];
+                  if (chosen) {
+                    const optVal = valueType === "isoCode" ? chosen.isoCode : chosen.name;
+                    onCountryChange(optVal);
+                    setCountryOpen(false);
+                    setCountrySearch("");
+                    setCountryHighlightedIdx(0);
+                  }
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setCountryOpen(false);
+                  setCountrySearch("");
+                }
+              }}
+              placeholder="Search country or territory..."
+              className="w-full px-2.5 py-1.5 text-sm rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#0057FF]"
+            />
           </div>
-          <div className="max-h-56 overflow-y-auto">
+          <div ref={countryListRef} role="listbox" className="max-h-56 overflow-y-auto">
             {filteredCountries.length === 0 ? (
               <div className="px-3 py-2.5 text-sm text-slate-400">No country found</div>
-            ) : filteredCountries.map((c) => {
+            ) : filteredCountries.map((c, idx) => {
               const optVal = valueType === "isoCode" ? c.isoCode : c.name;
+              const isHighlighted = idx === countryHighlightedIdx;
               return (
                 <button
                   key={c.isoCode}
                   type="button"
-                  onClick={() => { onCountryChange(optVal); setCountryOpen(false); setCountrySearch(""); }}
-                  className={`w-full text-left px-3 py-2 text-sm flex items-center gap-2.5 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer ${
-                    country === optVal ? "bg-emerald-50/70 dark:bg-emerald-950/30 font-semibold text-slate-900 dark:text-white" : "text-slate-800 dark:text-slate-200"
+                  role="option"
+                  aria-selected={country === optVal}
+                  data-country-idx={idx}
+                  onMouseEnter={() => setCountryHighlightedIdx(idx)}
+                  onClick={() => {
+                    onCountryChange(optVal);
+                    setCountryOpen(false);
+                    setCountrySearch("");
+                    setCountryHighlightedIdx(0);
+                  }}
+                  className={`w-full text-left px-3 py-2 text-sm flex items-center gap-2.5 transition-colors cursor-pointer ${
+                    isHighlighted
+                      ? "bg-[#EFF6FF] dark:bg-slate-800 text-slate-900 dark:text-white"
+                      : country === optVal
+                        ? "bg-emerald-50/70 dark:bg-emerald-950/30 font-semibold text-slate-900 dark:text-white"
+                        : "text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                   }`}
                 >
                   <CountryFlagImg isoCode={c.isoCode} name={c.name} className="w-5 h-3.5 object-cover rounded-sm inline-block" />
