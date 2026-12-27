@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { getEffectiveExpiry, parsePlanFeatures } from "@/lib/planPricing";
+import { isSubscriptionInactive } from "@/lib/stateMachines";
 
 export const DEFAULT_ORG_ID = 1;
 
@@ -175,7 +176,7 @@ export async function checkShipmentLimit(organizationId: number): Promise<LimitC
   if (!plan) return UNLIMITED_OK();
   if (isTrialActive(plan)) return UNLIMITED_OK(plan.code);
 
-  if (plan.subscriptionStatus === "past_due" || plan.subscriptionStatus === "canceled") {
+  if (isSubscriptionInactive(plan.subscriptionStatus)) {
     return {
       allowed: false, reason: "subscription_inactive",
       message: "Your subscription is inactive. Please update billing to continue creating shipments.",

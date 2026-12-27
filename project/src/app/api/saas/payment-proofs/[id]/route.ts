@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { createHandler, fail, ok } from "@/lib/api/handler";
 import { audit } from "@/lib/audit";
+import { assertTransition, PAYMENT_PROOF_STATUS_MACHINE } from "@/lib/stateMachines";
 
 export const PATCH = createHandler(
   { auth: "superAdmin", parseIdParam: "id", errorMessage: "Failed to update payment proof" },
@@ -19,7 +20,7 @@ export const PATCH = createHandler(
       },
     });
     if (!proof) return fail("Payment proof not found", 404);
-    if (proof.status !== "pending") return fail(`This payment proof is already ${proof.status}`, 400);
+    assertTransition(PAYMENT_PROOF_STATUS_MACHINE, proof.status, status);
 
     if (status === "approved") {
       const activeMonths = Number.isFinite(months) && months > 0 ? Math.floor(months) : 1;

@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Calendar, MapPin, Phone, Mail, Building, User, Globe } from "lucide-react";
-import { resolveCountryName } from "@/lib/core/format";
+import { resolveCountryName } from "@/lib/core/geo";
 
 export interface PartyDetailRecord {
   id: number;

@@ -22,7 +22,7 @@ import type { ShipmentCardsViewProps } from "@/components/dashboard/shipments/Sh
 import {
   STANDARD_PERIOD_OPTIONS, useApiMutation, useApiQuery, usePeriodFilter, useTableState, type DashboardPeriod,
 } from "@/hooks";
-import { resolveCountryName } from "@/lib/core/format";
+import { resolveCountryName } from "@/lib/core/geo";
 
 const DeleteDialog = dynamic(() => import("@/components/DeleteDialog"), { ssr: false });
 const BulkImportDialog = dynamic(

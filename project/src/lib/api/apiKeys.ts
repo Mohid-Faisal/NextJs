@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { rateLimit } from "@/lib/rateLimit";
 import { DEFAULT_ORG_ID, getOrgPlan } from "@/lib/billing/usage";
+import { isSubscriptionInactive } from "@/lib/stateMachines";
 
 export const API_KEY_PREFIX = "pss_live_";
 export const DEFAULT_SCOPES = ["tracking:read"] as const;
@@ -212,7 +213,7 @@ export async function authenticateApiKey(
   if (record.organizationId !== DEFAULT_ORG_ID) {
     const plan = await checkPlan(record.organizationId);
     if (plan) {
-      if (plan.subscriptionStatus === "past_due" || plan.subscriptionStatus === "canceled") {
+      if (isSubscriptionInactive(plan.subscriptionStatus)) {
         return {
           ok: false,
           response: v1Error(

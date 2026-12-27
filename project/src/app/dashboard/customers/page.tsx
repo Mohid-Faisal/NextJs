@@ -9,7 +9,8 @@ import type { DataTableColumn } from "@/components/dashboard";
 import type { ColumnOption } from "@/components/TableViewOptions";
 import { BalancePill, CountPill, PartyDirectoryView } from "@/components/dashboard/crm/PartyDirectoryView";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { getStatusBadgeClass, resolveCountryName } from "@/lib/core/format";
+import { getStatusBadgeClass } from "@/lib/core/format";
+import { resolveCountryName } from "@/lib/core/geo";
 import type { QueryParams } from "@/hooks";
 
 const AddCustomerDialog = dynamic(() => import("@/components/AddCustomerDialog"), { ssr: false });

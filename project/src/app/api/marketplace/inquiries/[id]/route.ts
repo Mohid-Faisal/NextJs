@@ -15,6 +15,7 @@ import {
   setMarketplaceCookie,
   snapshotForContext,
 } from "@/lib/marketplace/store";
+import { assertTransition, isValidState, MARKETPLACE_INQUIRY_MACHINE } from "@/lib/stateMachines";
 
 const updateInquirySchema = z.object({
   customerType: z.enum(["B2B", "B2C"]).optional(),
@@ -70,6 +71,12 @@ export const PATCH = withMarketplaceAuth(
     if (parsed.error) return parsed.error;
 
     const input = parsed.data;
+    if (
+      input.status !== undefined &&
+      isValidState(MARKETPLACE_INQUIRY_MACHINE, owned.inquiry.status)
+    ) {
+      assertTransition(MARKETPLACE_INQUIRY_MACHINE, owned.inquiry.status, input.status, { allowSelf: true });
+    }
     const nullableKeys = new Set([
       "companyName", "customerPhone", "originPostalCode", "destinationPostalCode", "targetDate", "expiresAt",
     ]);

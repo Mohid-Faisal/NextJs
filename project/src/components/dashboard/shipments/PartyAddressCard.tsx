@@ -8,7 +8,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CitySelect, CountryFlagSelect, StateSelect } from "@/components/ui/location-pickers";
-import { resolveCountryName } from "@/lib/core/format";
+import { resolveCountryName } from "@/lib/core/geo";
 import type { Party } from "./ShipmentFormHelpers";
 
 const AddCustomerDialog = dynamic(() => import("@/components/AddCustomerDialog"), { ssr: false });

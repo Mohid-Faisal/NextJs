@@ -3,6 +3,7 @@ import { createHandler, ok } from "@/lib/api/handler";
 import { orgWhere } from "@/lib/core/tenant";
 import { money, round2 } from "@/lib/core/format";
 import { getAccountingLockDate, referencesOverlap } from "@/lib/accounts/accountingGuards";
+import { OUTSTANDING_INVOICE_STATUSES } from "@/lib/stateMachines";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SUMMARY_CACHE_TTL_MS = 120_000;
@@ -165,7 +166,7 @@ export const GET = createHandler(
         where: orgWhere(session, {
           profile: "Vendor",
           vendorId: { not: null },
-          status: { in: ["Unpaid", "Partial", "Overdue", "Pending"] },
+          status: { in: [...OUTSTANDING_INVOICE_STATUSES] },
           totalAmount: { gt: 0 },
         }),
         _count: { _all: true },
@@ -176,7 +177,7 @@ export const GET = createHandler(
         where: orgWhere(session, {
           profile: "Customer",
           customerId: { not: null },
-          status: { in: ["Unpaid", "Partial", "Overdue", "Pending"] },
+          status: { in: [...OUTSTANDING_INVOICE_STATUSES] },
           totalAmount: { gt: 0 },
         }),
         _count: { _all: true },

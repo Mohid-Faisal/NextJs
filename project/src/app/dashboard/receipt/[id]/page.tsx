@@ -9,7 +9,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { useApiQuery } from '@/hooks';
 import { readCachedBranding } from '@/lib/branding';
-import { resolveCountryName, resolveStateName } from '@/lib/core/format';
+import { resolveCountryName, resolveStateName } from '@/lib/core/geo';
 import { printDocumentHtml } from '@/lib/reportPrint';
 import { parseShipmentPackages, WAYBILL_PREVIEW_CSS, WAYBILL_PRINT_CSS } from '@/components/dashboard/shipments/WaybillStyles';
 

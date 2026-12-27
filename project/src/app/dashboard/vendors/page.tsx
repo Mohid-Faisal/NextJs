@@ -9,7 +9,7 @@ import type { DataTableColumn } from "@/components/dashboard";
 import type { ColumnOption } from "@/components/TableViewOptions";
 import { BalancePill, PartyDirectoryView } from "@/components/dashboard/crm/PartyDirectoryView";
 import { Button } from "@/components/ui/button";
-import { resolveCountryName } from "@/lib/core/format";
+import { resolveCountryName } from "@/lib/core/geo";
 
 const ViewVendorDialog = dynamic(() => import("@/components/ViewVendorDialog"), { ssr: false });
 

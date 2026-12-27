@@ -10,7 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { DataTableColumn } from "@/components/dashboard";
-import { formatMoney, getInitials, getStatusBadgeClass, resolveCountryName } from "@/lib/core/format";
+import { formatMoney, getInitials, getStatusBadgeClass } from "@/lib/core/format";
+import { resolveCountryName } from "@/lib/core/geo";
 import { parseDateInputAsLocalDate, toDatetimeLocalValue } from "@/lib/noteFormats";
 import { getTrackingUrl } from "@/lib/tracking-links";
 

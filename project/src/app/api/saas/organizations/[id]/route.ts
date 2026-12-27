@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { createHandler, fail, ok, verifyCallerPassword } from "@/lib/api/handler";
+import { assertTransition, isValidState, ORGANIZATION_STATUS_MACHINE } from "@/lib/stateMachines";
 
 const ALLOWED_STATUSES = ["active", "trial", "suspended"] as const;
 
@@ -14,8 +15,12 @@ export const PATCH = createHandler(
     if (status === "suspended" && id === callerOrgId) {
       return fail("You cannot suspend your own organization.", 400);
     }
-    if (!(await prisma.organization.findUnique({ where: { id }, select: { id: true } }))) {
+    const existing = await prisma.organization.findUnique({ where: { id }, select: { id: true, status: true } });
+    if (!existing) {
       return fail("Organization not found", 404);
+    }
+    if (isValidState(ORGANIZATION_STATUS_MACHINE, existing.status)) {
+      assertTransition(ORGANIZATION_STATUS_MACHINE, existing.status, status, { allowSelf: true });
     }
     const updated = await prisma.organization.update({
       where: { id },

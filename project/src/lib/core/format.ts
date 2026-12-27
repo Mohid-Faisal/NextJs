@@ -1,6 +1,5 @@
 import { type ClassValue, clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
-import { Country, State } from "country-state-city";
 import { isValid, parse } from "date-fns";
 import { enUS } from "date-fns/locale";
 
@@ -380,31 +379,6 @@ export function monthLabel(key: string): string {
 export function pctChange(current: number, previous: number | null): number | null {
   if (previous === null || Math.abs(previous) < 0.005) return null;
   return round2(((current - previous) / Math.abs(previous)) * 100);
-}
-
-export function resolveCountryName(codeOrName: string | null | undefined): string {
-  if (!codeOrName) return "";
-  const trimmed = codeOrName.trim();
-  if (!trimmed) return "";
-  if (trimmed.length === 2) {
-    const country = Country.getCountryByCode(trimmed.toUpperCase());
-    if (country) return country.name;
-  }
-  return trimmed;
-}
-
-export function resolveStateName(
-  stateCode: string | null | undefined,
-  countryCode?: string | null
-): string {
-  if (!stateCode) return "";
-  const trimmed = stateCode.trim();
-  if (!countryCode) return trimmed;
-  const state = State.getStateByCodeAndCountry(
-    trimmed.toUpperCase(),
-    countryCode.trim().toUpperCase()
-  );
-  return state ? state.name : trimmed;
 }
 
 export function normalizeZoneKey(raw: string | number | null | undefined): string {

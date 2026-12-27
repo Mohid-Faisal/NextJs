@@ -6,10 +6,17 @@ import {
   isVendorDebitNoteReference,
   parseDateInputAsLocalDate,
 } from "@/lib/noteFormats";
+import {
+  assertTransition,
+  EXCLUDED_INVOICE_STATUSES,
+  INVOICE_STATUS_MACHINE,
+  isValidState,
+  OUTSTANDING_INVOICE_STATUSES,
+} from "@/lib/stateMachines";
 
 export type PlannedAllocation = { invoiceId: number; invoiceNumber: string; amount: number };
 
-const OUTSTANDING_STATUSES = ["Unpaid", "Partial", "Overdue", "Pending"];
+const OUTSTANDING_STATUSES = [...OUTSTANDING_INVOICE_STATUSES];
 
 function requireOrgId(organizationId: number | undefined | null): number {
   if (organizationId == null || !Number.isFinite(organizationId)) {
@@ -77,8 +84,15 @@ async function paidTotalsForInvoices(
   return totals;
 }
 
-async function refreshInvoiceStatus(prisma: any, organizationId: number, inv: { id: number; invoiceNumber: string; totalAmount: unknown }) {
+async function refreshInvoiceStatus(
+  prisma: any,
+  organizationId: number,
+  inv: { id: number; invoiceNumber: string; totalAmount: unknown; status?: string | null }
+) {
   const st = await calculateInvoicePaymentStatus(prisma, inv.invoiceNumber, money(inv.totalAmount), organizationId, inv.id);
+  if (inv.status && isValidState(INVOICE_STATUS_MACHINE, inv.status)) {
+    assertTransition(INVOICE_STATUS_MACHINE, inv.status, st.status, { allowSelf: true });
+  }
   await prisma.invoice.update({ where: invoiceKey(organizationId, inv.invoiceNumber), data: { status: st.status } });
   return st;
 }
@@ -423,7 +437,7 @@ export async function reallocatePaymentAcrossInvoices(prisma: any, organizationI
     if (!payment.invoice) return;
     const primary = await tx.invoice.findUnique({
       where: invoiceKey(orgId, payment.invoice),
-      select: { id: true, invoiceNumber: true, totalAmount: true, customerId: true, vendorId: true },
+      select: { id: true, invoiceNumber: true, totalAmount: true, customerId: true, vendorId: true, status: true },
     });
     if (!primary) return;
 
@@ -627,8 +641,8 @@ export async function syncPartyInvoiceStatuses(
   const [rawInvoices, rawPayments] = await Promise.all([
     prisma.invoice.findMany({
       where: isVendor
-        ? { organizationId: orgId, vendorId: partyId, profile: "Vendor", status: { notIn: ["Cancelled", "Pending Cost"] } }
-        : { organizationId: orgId, customerId: partyId, profile: "Customer", status: { notIn: ["Cancelled", "Pending Cost"] } },
+        ? { organizationId: orgId, vendorId: partyId, profile: "Vendor", status: { notIn: [...EXCLUDED_INVOICE_STATUSES] } }
+        : { organizationId: orgId, customerId: partyId, profile: "Customer", status: { notIn: [...EXCLUDED_INVOICE_STATUSES] } },
       select: {
         id: true,
         invoiceNumber: true,

@@ -9,7 +9,7 @@ import type { Recipients } from "@prisma/client";
 import type { ColumnOption } from "@/components/TableViewOptions";
 import { CountPill, PartyDirectoryView } from "@/components/dashboard/crm/PartyDirectoryView";
 import { Button } from "@/components/ui/button";
-import { resolveCountryName } from "@/lib/core/format";
+import { resolveCountryName } from "@/lib/core/geo";
 import type { QueryParams } from "@/hooks";
 
 const ViewRecipientDialog = dynamic(() => import("@/components/ViewRecipientDialog"), { ssr: false });

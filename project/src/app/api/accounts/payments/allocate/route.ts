@@ -4,8 +4,9 @@ import { findOrgInvoiceByNumber, orgWhere } from "@/lib/core/tenant";
 import { money } from "@/lib/core/format";
 import { parseDateInputAsLocalDate } from "@/lib/noteFormats";
 import { allocateExcessPayment, calculateInvoicesPaymentStatuses } from "@/lib/accounts/invoicePayments";
+import { OUTSTANDING_INVOICE_STATUSES } from "@/lib/stateMachines";
 
-const OUTSTANDING = ["Unpaid", "Partial", "Overdue", "Pending"];
+const OUTSTANDING = [...OUTSTANDING_INVOICE_STATUSES];
 
 export const POST = createHandler(
   { permission: "manage_billing", errorMessage: "Failed to allocate payment" },

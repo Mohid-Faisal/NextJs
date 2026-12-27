@@ -3,6 +3,11 @@ import { createHandler, HttpError, ok } from "@/lib/api/handler";
 import { findOrgJournalEntry, nextJournalEntryNumber, orgData, orgWhere } from "@/lib/core/tenant";
 import { parseListPaging } from "@/lib/core/format";
 import { parseDateInputAsLocalDate } from "@/lib/noteFormats";
+import {
+  assertTransition,
+  JOURNAL_ENTRY_STATUS_MACHINE,
+  toJournalEntryState,
+} from "@/lib/stateMachines";
 
 export const GET = createHandler(
   { permission: "view_revenue", errorMessage: "Failed to fetch journal entries" },
@@ -140,7 +145,7 @@ export const PUT = createHandler(
 
     const entry = await findOrgJournalEntry(session, parseInt(String(entryId), 10), { lines: true });
     if (!entry) throw new HttpError(404, "Journal entry not found");
-    if (entry.isPosted) throw new HttpError(400, "Journal entry is already posted");
+    assertTransition(JOURNAL_ENTRY_STATUS_MACHINE, toJournalEntryState(entry.isPosted), "POSTED");
 
     await prisma.journalEntry.update({ where: { id: entry.id }, data: { isPosted: true, postedAt: new Date() } });
     return ok({ success: true, message: "Journal entry posted successfully" });

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { defaultAccounts } from "@/lib/accounts/defaultAccounts";
 import { computePlanAmountPkr, getLocalPricingContextForCurrency, parsePlanFeatures } from "@/lib/planPricing";
 import { PLAN_SELECTION_COOKIE, verifyPlanSelectionToken } from "@/lib/core/auth";
+import { assertTransition, PAYMENT_PROOF_STATUS_MACHINE } from "@/lib/stateMachines";
 
 export type SafepayEnvironment = "sandbox" | "production";
 export type SafepayConfig = {
@@ -150,6 +151,7 @@ export async function activateOrganizationFromSafepay(
   const proof = await prisma.paymentProof.findFirst({ where: { referenceId: tracker, method: "SAFEPAY" } });
   if (!proof) return { activated: false };
   if (proof.status === "approved") return { activated: true, alreadyApproved: true, organizationId: proof.organizationId };
+  assertTransition(PAYMENT_PROOF_STATUS_MACHINE, proof.status, "approved");
 
   let isYearly = false;
   if (proof.notes) {

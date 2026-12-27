@@ -13,6 +13,12 @@ import {
   snapshotForContext,
 } from "@/lib/marketplace/store";
 import { absoluteUrl } from "@/lib/seo";
+import {
+  assertTransition,
+  isValidState,
+  MARKETPLACE_INQUIRY_MACHINE,
+  MARKETPLACE_QUOTE_MACHINE,
+} from "@/lib/stateMachines";
 
 const awardSchema = z.object({
   quoteId: z.coerce.number().int().positive(),
@@ -38,6 +44,19 @@ export const POST = withMarketplaceAuth(
 
     const targetQuote = inquiry.quotes.find((q) => q.id === parsed.data.quoteId);
     if (!targetQuote) return fail("Selected quote does not belong to this inquiry.", 404);
+
+    if (isValidState(MARKETPLACE_INQUIRY_MACHINE, inquiry.status)) {
+      assertTransition(MARKETPLACE_INQUIRY_MACHINE, inquiry.status, "AWARDED");
+    }
+    if (isValidState(MARKETPLACE_QUOTE_MACHINE, targetQuote.status)) {
+      assertTransition(MARKETPLACE_QUOTE_MACHINE, targetQuote.status, "ACCEPTED");
+    }
+    for (const q of inquiry.quotes) {
+      if (q.id === targetQuote.id) continue;
+      if (isValidState(MARKETPLACE_QUOTE_MACHINE, q.status)) {
+        assertTransition(MARKETPLACE_QUOTE_MACHINE, q.status, "DECLINED", { allowSelf: true });
+      }
+    }
 
     await prisma.$transaction([
       prisma.marketplaceQuote.updateMany({ where: { inquiryId: ctx.id, id: { not: targetQuote.id } }, data: { status: "DECLINED" } }),
