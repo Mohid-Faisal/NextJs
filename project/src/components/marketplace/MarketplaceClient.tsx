@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   BarChart3, Clock, Globe2, Languages, Lock, Moon, Package, Send,
@@ -9,20 +10,55 @@ import {
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
 import { BackCloseButton } from "@/components/ui/back-close-button";
-import { SUPPORTED_CURRENCIES, type MarketplaceSnapshot, type PublicInquiry, type PublicVendor } from "@/lib/marketplace/types";
+import { CARGO_TYPES, SUPPORTED_CURRENCIES, type MarketplaceSnapshot, type PublicInquiry, type PublicVendor } from "@/lib/marketplace/types";
 import { getDefaultUsdRates } from "@/lib/marketplace/currency";
 import { GLOBAL_TIMEZONES } from "@/lib/marketplace/international";
 import { MARKETPLACE_LANGUAGES, getMarketplaceDirection, getMarketplaceTranslations, type MarketplaceLocale } from "@/lib/marketplace/i18n";
-import MarketplaceAdminPanel from "./MarketplaceAdminPanel";
-import MarketplaceDashboard from "./MarketplaceDashboard";
 import MarketplaceNotificationCenter from "./MarketplaceNotificationCenter";
-import MarketplaceProviderDirectory from "./MarketplaceProviderDirectory";
 import MarketplaceRfqBoard from "./MarketplaceRfqBoard";
-import {
-  PostInquiryForm, RegisterVendorForm, createInitialRfqForm,
-  type PendingVerification, type RfqFormState, type VerifiedPayload,
-} from "./MarketplaceForms";
-import { DirectMessageModal, mktFetch } from "./shared";
+import type { PendingVerification, RfqFormState, VerifiedPayload } from "./MarketplaceForms";
+import { mktFetch } from "./shared";
+
+const TabFallback = () => (
+  <div className="rounded-2xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 min-h-[360px] animate-pulse" />
+);
+
+const MarketplaceAdminPanel = dynamic(() => import("./MarketplaceAdminPanel"), {
+  ssr: false,
+  loading: TabFallback,
+});
+const MarketplaceDashboard = dynamic(() => import("./MarketplaceDashboard"), {
+  ssr: false,
+  loading: TabFallback,
+});
+const MarketplaceProviderDirectory = dynamic(() => import("./MarketplaceProviderDirectory"), {
+  ssr: false,
+  loading: TabFallback,
+});
+const PostInquiryForm = dynamic(() => import("./MarketplaceForms").then((m) => m.PostInquiryForm), {
+  ssr: false,
+  loading: TabFallback,
+});
+const RegisterVendorForm = dynamic(() => import("./MarketplaceForms").then((m) => m.RegisterVendorForm), {
+  ssr: false,
+  loading: TabFallback,
+});
+const DirectMessageModal = dynamic(() => import("./shared").then((m) => m.DirectMessageModal), {
+  ssr: false,
+});
+
+function createInitialRfqForm(defaultName = "", defaultCompanyName = "", defaultEmail = ""): RfqFormState {
+  return {
+    customerType: "B2B", customerSegment: "B2B_ENTERPRISE", customerName: defaultName,
+    companyName: defaultCompanyName, customerEmail: defaultEmail, customerPhone: "",
+    serviceMode: "AIR_FREIGHT", cargoType: CARGO_TYPES[0], originCountry: "Pakistan", originCity: "",
+    originPostalCode: "", destinationCountry: "United Kingdom", destinationCity: "", destinationPostalCode: "",
+    pickupRequired: true, deliveryRequired: true, weightKg: "250", lengthCm: "", widthCm: "", heightCm: "",
+    volumeCbm: "", pieces: "10", incoterm: "DDP", targetDate: "", preferredDeliveryTime: "", expiresAt: "",
+    visibility: "PUBLIC", invitedVendorIds: [], insuranceRequired: false, customsRequired: false,
+    specialHandling: "", attachments: [], budgetMax: "", currency: "USD", notes: "",
+  };
+}
 
 type MarketplaceTab = "dashboard" | "board" | "vendors" | "post" | "register" | "admin";
 
@@ -291,7 +327,9 @@ export default function MarketplaceClient({
         </div>
       </section>
 
-      <DirectMessageModal vendor={directMsgVendor} onClose={() => setDirectMsgVendor(null)} defaultName={defaultName} defaultEmail={defaultEmail} defaultCompany={defaultCompanyName} />
+      {directMsgVendor && (
+        <DirectMessageModal vendor={directMsgVendor} onClose={() => setDirectMsgVendor(null)} defaultName={defaultName} defaultEmail={defaultEmail} defaultCompany={defaultCompanyName} />
+      )}
 
       <footer className="mt-auto border-t border-blue-200/70 dark:border-zinc-800 bg-white/70 dark:bg-zinc-950/90 py-6 transition-colors">
         <div className="mx-auto max-w-screen-2xl px-5 sm:px-8 lg:px-12 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 dark:text-zinc-400">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
@@ -230,33 +230,54 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: { onToggleSid
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     const loadNotifications = async () => {
       try {
-        const res = await fetch("/api/marketplace/notifications", { cache: "no-store", credentials: "include" });
+        const res = await fetch("/api/marketplace/notifications", {
+          cache: "no-store",
+          credentials: "include",
+          signal: controller.signal,
+        });
         if (!res.ok || !active) return;
         const data = await res.json();
         if (active && data) {
-          setMktNotifications({
-            unreadCount: Number(data.unreadCount ?? 0),
-            openInquiriesCount: Number(data.openInquiriesCount ?? 0),
-            items: Array.isArray(data.items) ? data.items : [],
+          const unreadCount = Number(data.unreadCount ?? 0);
+          const openInquiriesCount = Number(data.openInquiriesCount ?? 0);
+          const items = Array.isArray(data.items) ? data.items : [];
+          setMktNotifications((prev) => {
+            if (
+              prev.unreadCount === unreadCount &&
+              prev.openInquiriesCount === openInquiriesCount &&
+              prev.items.length === items.length &&
+              prev.items.every((it, idx) => it.id === items[idx]?.id)
+            ) {
+              return prev;
+            }
+            return { unreadCount, openInquiriesCount, items };
           });
         }
       } catch { /* ignore */ }
     };
     void loadNotifications();
     const id = setInterval(() => { if (document.visibilityState === "visible") void loadNotifications(); }, 60000);
-    return () => { active = false; clearInterval(id); };
+    return () => { active = false; controller.abort(); clearInterval(id); };
   }, []);
 
   useEffect(() => {
-    fetch("/api/public-tools", { cache: "no-store", credentials: "include" })
+    let active = true;
+    const controller = new AbortController();
+    fetch("/api/public-tools", { cache: "no-store", credentials: "include", signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
-      .then((data) => { if (data) setPublicToolsDisabled(Boolean(data.disabled)); })
-      .catch((e) => console.error("Failed to load public tools flag", e));
+      .then((data) => { if (active && data) setPublicToolsDisabled(Boolean(data.disabled)); })
+      .catch((e) => {
+        if (!(e instanceof Error && e.name === "AbortError")) {
+          console.error("Failed to load public tools flag", e);
+        }
+      });
+    return () => { active = false; controller.abort(); };
   }, []);
 
-  const handleTogglePublicTools = async () => {
+  const handleTogglePublicTools = useCallback(async () => {
     const prev = publicToolsDisabled;
     setPublicToolsDisabled(!prev);
     try {
@@ -267,26 +288,33 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: { onToggleSid
       if (!res.ok) { setPublicToolsDisabled(prev); console.error("Failed to update public tools flag", data?.error || res.status); return; }
       setPublicToolsDisabled(Boolean(data?.disabled));
     } catch (e) { setPublicToolsDisabled(prev); console.error("Failed to update public tools flag", e); }
-  };
+  }, [publicToolsDisabled]);
 
-  const handleLogout = async () => {
+  const handleLogout = useCallback(async () => {
     clearClientSessionCache();
     clearCachedPermissionState();
     try { await fetch("/api/logout", { method: "POST" }); } catch { /* redirect anyway */ }
     router.push("/auth/login");
-  };
+  }, [router]);
 
-  const profileMenuItems = [
-    { href: "/dashboard/settings/billing", label: "Plan & Billing", Icon: CreditCard, show: true },
-    { href: "/dashboard/profile", label: "Account information", Icon: User, show: true },
-    { href: "/dashboard/users", label: "Users, Teams & Roles", Icon: Users, show: isSuperAdmin || orgRole === "OWNER" },
-    { href: "/dashboard/account/security", label: "Security", Icon: Shield, show: true },
-    { href: "/dashboard/account/activity", label: "Account activity", Icon: Activity, show: true },
-    { href: "/dashboard/account/notifications", label: "Notification settings", Icon: Bell, show: true },
-  ];
+  const profileMenuItems = useMemo(
+    () => [
+      { href: "/dashboard/settings/billing", label: "Plan & Billing", Icon: CreditCard, show: true },
+      { href: "/dashboard/profile", label: "Account information", Icon: User, show: true },
+      { href: "/dashboard/users", label: "Users, Teams & Roles", Icon: Users, show: isSuperAdmin || orgRole === "OWNER" },
+      { href: "/dashboard/account/security", label: "Security", Icon: Shield, show: true },
+      { href: "/dashboard/account/activity", label: "Account activity", Icon: Activity, show: true },
+      { href: "/dashboard/account/notifications", label: "Notification settings", Icon: Bell, show: true },
+    ],
+    [isSuperAdmin, orgRole]
+  );
 
-  const langQuery = languageSearch.trim().toLowerCase();
-  const filteredLangs = TOP_LANGUAGES.filter((l) => !langQuery || l.name.toLowerCase().includes(langQuery) || l.nativeName.toLowerCase().includes(langQuery) || l.code.toLowerCase().includes(langQuery));
+  const filteredLangs = useMemo(() => {
+    const langQuery = languageSearch.trim().toLowerCase();
+    return TOP_LANGUAGES.filter(
+      (l) => !langQuery || l.name.toLowerCase().includes(langQuery) || l.nativeName.toLowerCase().includes(langQuery) || l.code.toLowerCase().includes(langQuery)
+    );
+  }, [languageSearch]);
 
   return (
     <header className="w-full h-16 bg-white dark:bg-card border-b border-gray-200 dark:border-zinc-700 px-6 flex items-center justify-between shadow-sm z-50 transition-all duration-300 ease-in-out">

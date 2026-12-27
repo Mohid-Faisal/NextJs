@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type ComponentType } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
   Users, Package, Settings, BarChart2, ShoppingCart, LayoutGrid, Globe, Truck, Plus,
@@ -9,7 +9,6 @@ import {
   CreditCard, Book, BookOpen, ClipboardList, TrendingUp, Mail, Wallet,
   ArrowDownCircle, ArrowUpCircle, UserCheck, Crown, Palette, PieChart, ShieldCheck, KeyRound,
 } from "lucide-react";
-import { AnimatePresence, motion } from "framer-motion";
 import { usePermissions } from "@/components/PermissionContext";
 import { getClientSession } from "@/lib/clientSession";
 
@@ -49,7 +48,7 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
   const shouldExpand = isOpen || isHovered;
   const labelCls = `whitespace-nowrap transition-all duration-200 ${shouldExpand ? "opacity-100" : "opacity-0 w-0 overflow-hidden"}`;
 
-  const isLinkActive = (href: string) => {
+  const isLinkActive = useCallback((href: string) => {
     if (href.includes("?")) {
       const [path, queryStr] = href.split("?");
       if (pathname !== path) return false;
@@ -63,7 +62,7 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
       return true;
     }
     return href === "/dashboard/settings/manage-zones" && pathname.startsWith("/dashboard/settings/manage-rate-list");
-  };
+  }, [pathname, searchParams]);
 
   useEffect(() => {
     let cancelled = false;
@@ -81,12 +80,13 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
   useEffect(() => {
     if (!isSuperAdmin) return;
     let cancelled = false;
+    const controller = new AbortController();
     const loadApprovals = async (force = false) => {
       const now = Date.now();
       if (!force && now - lastApprovalsFetchRef.current < BADGE_COOLDOWN_MS) return;
       lastApprovalsFetchRef.current = now;
       try {
-        const res = await fetch("/api/saas/pending-approvals");
+        const res = await fetch("/api/saas/pending-approvals", { signal: controller.signal });
         if (!res.ok) return;
         const data = await res.json();
         if (!cancelled) setPendingApprovalsCount(Array.isArray(data.users) ? data.users.length : 0);
@@ -97,7 +97,7 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
       if (!force && now - lastAlertsFetchRef.current < BADGE_COOLDOWN_MS) return;
       lastAlertsFetchRef.current = now;
       try {
-        const res = await fetch("/api/saas/alerts");
+        const res = await fetch("/api/saas/alerts", { signal: controller.signal });
         if (!res.ok) return;
         const data = await res.json();
         if (!cancelled) setExpiredTrialsCount(Number(data.expiredTrialsCount) || 0);
@@ -113,6 +113,7 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
     window.addEventListener("saas-alerts-updated", onAlertsUpdated);
     return () => {
       cancelled = true;
+      controller.abort();
       window.clearTimeout(timer);
       window.removeEventListener("pending-approvals-updated", onApprovalsUpdated);
       window.removeEventListener("saas-alerts-updated", onAlertsUpdated);
@@ -125,12 +126,13 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
   useEffect(() => {
     if (!canBillingOrRev || !hasAccountsFeature) return;
     let cancelled = false;
+    const controller = new AbortController();
     const loadHealth = async (force = false) => {
       const now = Date.now();
       if (!force && now - lastHealthFetchRef.current < BADGE_COOLDOWN_MS) return;
       lastHealthFetchRef.current = now;
       try {
-        const res = await fetch("/api/accounts/health?summary=true");
+        const res = await fetch("/api/accounts/health?summary=true", { signal: controller.signal });
         if (!res.ok) return;
         const data = await res.json();
         if (!cancelled) setAccountingHealthCount(Number(data.totalActionable) || 0);
@@ -143,6 +145,7 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
     window.addEventListener("accounting-health-updated", onHealthUpdated);
     return () => {
       cancelled = true;
+      controller.abort();
       window.clearTimeout(timer);
       window.removeEventListener("accounting-health-updated", onHealthUpdated);
     };
@@ -198,40 +201,49 @@ export default function Sidebar({ isOpen }: { isOpen: boolean }) {
           </div>
           {shouldExpand && (expanded ? <ChevronUp className="w-4 h-4 ml-auto" /> : <ChevronDown className="w-4 h-4 ml-auto" />)}
         </button>
-        <AnimatePresence>
-          {expanded && shouldExpand && (
-            <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="pl-10 mt-2 space-y-1">
-              {items.filter((i) => i.visible !== false).map(({ href, label: subLabel, icon: SubIcon, badgeCount }) => (
-                <Link
-                  key={href}
-                  href={href}
-                  className={`flex items-center justify-between gap-2 text-sm rounded-md px-3 py-2 transition-all ${
-                    isLinkActive(href) ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent/50"
-                  }`}
-                >
-                  <span className="flex items-center gap-3 min-w-0">
-                    <SubIcon className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{subLabel}</span>
-                  </span>
-                  {badgeCount != null && badgeCount > 0 && (
-                    <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold rounded-full bg-amber-500 text-white shrink-0">
-                      {badgeCount > 99 ? "99+" : badgeCount}
+        <div
+          className={`grid transition-[grid-template-rows,opacity] duration-200 ease-in-out ${
+            expanded && shouldExpand ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+          }`}
+        >
+          <div className="overflow-hidden">
+            {expanded && shouldExpand && (
+              <div className="pl-10 mt-2 space-y-1">
+                {items.filter((i) => i.visible !== false).map(({ href, label: subLabel, icon: SubIcon, badgeCount }) => (
+                  <Link
+                    key={href}
+                    href={href}
+                    className={`flex items-center justify-between gap-2 text-sm rounded-md px-3 py-2 transition-all ${
+                      isLinkActive(href) ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent/50"
+                    }`}
+                  >
+                    <span className="flex items-center gap-3 min-w-0">
+                      <SubIcon className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{subLabel}</span>
                     </span>
-                  )}
-                </Link>
-              ))}
-            </motion.div>
-          )}
-        </AnimatePresence>
+                    {badgeCount != null && badgeCount > 0 && (
+                      <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold rounded-full bg-amber-500 text-white shrink-0">
+                        {badgeCount > 99 ? "99+" : badgeCount}
+                      </span>
+                    )}
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     );
   };
 
-  const staticPartyLinks = [
-    { href: "/dashboard/customers", label: "Customers", icon: User, visible: hasPermission("view_customers") },
-    { href: "/dashboard/recipients", label: "Recipients", icon: Users, visible: hasPermission("view_customers") },
-    { href: "/dashboard/vendors", label: "Vendors", icon: Building2, visible: hasPermission("view_vendors") },
-  ];
+  const staticPartyLinks = useMemo(
+    () => [
+      { href: "/dashboard/customers", label: "Customers", icon: User, visible: hasPermission("view_customers") },
+      { href: "/dashboard/recipients", label: "Recipients", icon: Users, visible: hasPermission("view_customers") },
+      { href: "/dashboard/vendors", label: "Vendors", icon: Building2, visible: hasPermission("view_vendors") },
+    ],
+    [hasPermission]
+  );
 
   return (
     <aside

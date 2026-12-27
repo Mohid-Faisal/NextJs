@@ -26,6 +26,7 @@ export default function HsCodesPage() {
 
   const table = useTableState<string, number>({ initialPageSize: 10, debounceMs: 150 });
   const { data: hscodes = [], loading, refetch } = useApiQuery<HsCodeItem[]>("/api/settings/hscodes", undefined, {
+    staleTimeMs: 30_000,
     select: (d) => (Array.isArray(d) ? d : []),
     toastError: "Failed to load HS codes",
   });

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -18,7 +19,26 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { TRACKING_MILESTONES, type ChargeComponent, type ParsedPackage } from "@/lib/shipments/shipment360";
 import { parseDateInputAsLocalDate, toDatetimeLocalValue } from "@/lib/noteFormats";
-import { BenchmarkCompareChart, ChargeBreakdownDonut, LaneTrendChart, UnitEconomicsChart } from "./Shipment360Charts";
+const ChartBoxSkeleton = ({ heightClass = "h-[210px]" }: { heightClass?: string }) => (
+  <div className={`w-full ${heightClass} rounded-lg bg-slate-100/80 dark:bg-zinc-800/50 animate-pulse`} />
+);
+
+const UnitEconomicsChart = dynamic(
+  () => import("./Shipment360Charts").then((m) => m.UnitEconomicsChart),
+  { ssr: false, loading: () => <ChartBoxSkeleton heightClass="h-[220px]" /> }
+);
+const BenchmarkCompareChart = dynamic(
+  () => import("./Shipment360Charts").then((m) => m.BenchmarkCompareChart),
+  { ssr: false, loading: () => <ChartBoxSkeleton heightClass="h-[220px]" /> }
+);
+const ChargeBreakdownDonut = dynamic(
+  () => import("./Shipment360Charts").then((m) => m.ChargeBreakdownDonut),
+  { ssr: false, loading: () => <ChartBoxSkeleton heightClass="h-[220px]" /> }
+);
+const LaneTrendChart = dynamic(
+  () => import("./Shipment360Charts").then((m) => m.LaneTrendChart),
+  { ssr: false, loading: () => <ChartBoxSkeleton heightClass="h-[220px]" /> }
+);
 import {
   type Shipment360Data, type Shipment360Invoice, type Shipment360Note, type Shipment360Payment,
   type Shipment360Related, formatDateShort, formatDateTime, formatDwellHours, formatMoney,

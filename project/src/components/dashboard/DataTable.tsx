@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -128,20 +128,33 @@ export function DataTable<T, TId extends string | number = number>({
   pagination,
   className,
 }: DataTableProps<T, TId>) {
-  const activeColumns = visibleColumns
-    ? columns.filter((col) => visibleColumns[col.id] !== false)
-    : columns;
+  const activeColumns = useMemo(
+    () =>
+      visibleColumns
+        ? columns.filter((col) => visibleColumns[col.id] !== false)
+        : columns,
+    [visibleColumns, columns]
+  );
 
   const hasActionsCol =
     Boolean(rowActions) &&
     (!visibleColumns || visibleColumns.actions !== false);
-  const hasFooter = activeColumns.some((col) => col.footer !== undefined);
+  const hasFooter = useMemo(
+    () => activeColumns.some((col) => col.footer !== undefined),
+    [activeColumns]
+  );
 
-  const rowIds = data.map((row, idx) => getRowId(row, idx));
-  const allSelected =
-    selectable &&
-    rowIds.length > 0 &&
-    rowIds.every((id) => selectedIds.includes(id));
+  const rowIds = useMemo(
+    () => data.map((row, idx) => getRowId(row, idx)),
+    [data, getRowId]
+  );
+  const allSelected = useMemo(
+    () =>
+      selectable &&
+      rowIds.length > 0 &&
+      rowIds.every((id) => selectedIds.includes(id)),
+    [selectable, rowIds, selectedIds]
+  );
 
   const totalColSpan =
     activeColumns.length + (selectable ? 1 : 0) + (hasActionsCol ? 1 : 0);

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowDown,
@@ -62,22 +63,46 @@ import {
   formatExactNumber,
   naturalZoneCompare,
 } from "@/lib/rates/zonesAndRatesUtils";
-import { CountryFlagImg } from "@/components/ui/location-pickers";
-import {
-  DocTypeDonutChart,
-  VendorRateDepthChart,
-  ZoneCoverageChart,
-} from "./ZonesAndRatesCharts";
-import { ZoneCountryAutofillFields } from "./ZoneCountryAutofillFields";
-import { RenameZoneDialog } from "./RenameZoneDialog";
-import { ShiftCountriesDialog } from "./ShiftCountriesDialog";
-import { RestoreZonesDialog, saveZoneDeleteBackup } from "./RestoreZonesDialog";
+import { CountryFlagImg } from "@/components/ui/country-flag-img";
 import type {
   RateRow,
   ZoneLookupPayload,
   ZoneRow,
   ZonesAndRatesStatsPayload,
 } from "./zonesAndRatesTypes";
+
+const ZrChartSkeleton = () => (
+  <div className="rounded-xl border border-slate-200/80 dark:border-zinc-800 bg-card h-[240px] animate-pulse" />
+);
+
+const ZoneCoverageChart = dynamic(
+  () => import("./ZonesAndRatesCharts").then((m) => m.ZoneCoverageChart),
+  { ssr: false, loading: ZrChartSkeleton }
+);
+const VendorRateDepthChart = dynamic(
+  () => import("./ZonesAndRatesCharts").then((m) => m.VendorRateDepthChart),
+  { ssr: false, loading: ZrChartSkeleton }
+);
+const DocTypeDonutChart = dynamic(
+  () => import("./ZonesAndRatesCharts").then((m) => m.DocTypeDonutChart),
+  { ssr: false, loading: ZrChartSkeleton }
+);
+const ZoneCountryAutofillFields = dynamic(
+  () => import("./ZoneCountryAutofillFields").then((m) => m.ZoneCountryAutofillFields),
+  { ssr: false, loading: () => <div className="h-24 rounded-lg bg-slate-100/80 dark:bg-zinc-800/50 animate-pulse" /> }
+);
+const RenameZoneDialog = dynamic(
+  () => import("./RenameZoneDialog").then((m) => m.RenameZoneDialog),
+  { ssr: false }
+);
+const ShiftCountriesDialog = dynamic(
+  () => import("./ShiftCountriesDialog").then((m) => m.ShiftCountriesDialog),
+  { ssr: false }
+);
+const RestoreZonesDialog = dynamic(
+  () => import("./RestoreZonesDialog").then((m) => m.RestoreZonesDialog),
+  { ssr: false }
+);
 
 type TabId = "overview" | "zones" | "rates" | "lookup";
 type NamedOption = { id: string; name: string };
@@ -333,6 +358,8 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
   }, [loadStats, loadCatalogs]);
 
   // Fetch paginated zones
+  const zonesAbortRef = useRef<AbortController | null>(null);
+  const zonesGenRef = useRef(0);
   const fetchZones = useCallback(async () => {
     if (!zoneService) {
       setZoneRows([]);
@@ -342,6 +369,10 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
       setZoneMeta({ filename: null, uploadedAt: null });
       return;
     }
+    zonesAbortRef.current?.abort();
+    const controller = new AbortController();
+    zonesAbortRef.current = controller;
+    const gen = ++zonesGenRef.current;
     setZonesLoading(true);
     try {
       const limit = zonePageSize === "all" ? "200" : String(zonePageSize);
@@ -360,8 +391,12 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
               sortOrder: zoneSortOrder,
             }),
       });
-      const res = await fetch(`/api/zones?${params}`, { cache: "no-store" });
+      const res = await fetch(`/api/zones?${params}`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
       const data = await res.json().catch(() => ({}));
+      if (gen !== zonesGenRef.current) return;
       if (res.ok && data.success) {
         const fetchedRows: ZoneRow[] = Array.isArray(data.data) ? data.data : [];
         setZoneRows(fetchedRows);
@@ -391,10 +426,11 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
           toast.error(data.message || data.error || "Failed to load zone mappings");
         }
       }
-    } catch {
-      toast.error("Failed to load zone mappings");
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") return;
+      if (gen === zonesGenRef.current) toast.error("Failed to load zone mappings");
     } finally {
-      setZonesLoading(false);
+      if (gen === zonesGenRef.current) setZonesLoading(false);
     }
   }, [
     zoneService,
@@ -415,6 +451,8 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
   }, [activeTab, zoneService, fetchZones]);
 
   // Fetch paginated or matrix rates
+  const ratesAbortRef = useRef<AbortController | null>(null);
+  const ratesGenRef = useRef(0);
   const fetchRates = useCallback(async () => {
     if (!rateService) {
       setRateRows([]);
@@ -424,6 +462,10 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
       setRateZoneBuckets([]);
       return;
     }
+    ratesAbortRef.current?.abort();
+    const controller = new AbortController();
+    ratesAbortRef.current = controller;
+    const gen = ++ratesGenRef.current;
     setRatesLoading(true);
     try {
       const limit = ratePageSize === "all" ? "200" : String(ratePageSize);
@@ -442,8 +484,12 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
               sortOrder: rateSortOrder,
             }),
       });
-      const res = await fetch(`/api/rates?${params}`, { cache: "no-store" });
+      const res = await fetch(`/api/rates?${params}`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
       const data = await res.json();
+      if (gen !== ratesGenRef.current) return;
       setRateRows(Array.isArray(data.data) ? data.data : []);
       setRateTotal(Number(data.total) || 0);
       setRateTotalPages(Math.max(1, Number(data.totalPages) || 1));
@@ -455,10 +501,11 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
       setRateZoneBuckets(
         Array.isArray(data.zones) ? [...data.zones].sort(naturalZoneCompare) : []
       );
-    } catch {
-      toast.error("Failed to load rate entries");
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") return;
+      if (gen === ratesGenRef.current) toast.error("Failed to load rate entries");
     } finally {
-      setRatesLoading(false);
+      if (gen === ratesGenRef.current) setRatesLoading(false);
     }
   }, [
     rateService,
@@ -472,6 +519,13 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
     rateSortField,
     rateSortOrder,
   ]);
+
+  useEffect(() => {
+    return () => {
+      zonesAbortRef.current?.abort();
+      ratesAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (activeTab === "rates" && rateService) {
@@ -1107,6 +1161,7 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
         return;
       }
       if (pendingBackup) {
+        const { saveZoneDeleteBackup } = await import("./RestoreZonesDialog");
         saveZoneDeleteBackup(pendingBackup);
         toast.success(`${json.message || "Deleted successfully"} Saved to Restore → Recent Deletes.`);
       } else {
@@ -2843,48 +2898,54 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
       </Dialog>
 
       {/* Rename / Merge Zone Dialog */}
-      <RenameZoneDialog
-        open={renameZoneTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) setRenameZoneTarget(null);
-        }}
-        service={zoneService}
-        serviceDisplay={zoneServiceDisplay || zoneService}
-        fromZone={renameZoneTarget?.zone ?? ""}
-        sourceCount={renameZoneTarget?.count ?? 0}
-        existingZones={zoneMatrix.columns.map((c) => ({ zone: c.zone, count: c.rows.length }))}
-        zoneBadgeClass={zoneBadgeClass}
-        onRenamed={async () => {
-          setZoneFilterBucket("all");
-          await Promise.all([loadStats(), fetchZones()]);
-        }}
-      />
+      {renameZoneTarget !== null && (
+        <RenameZoneDialog
+          open={renameZoneTarget !== null}
+          onOpenChange={(open) => {
+            if (!open) setRenameZoneTarget(null);
+          }}
+          service={zoneService}
+          serviceDisplay={zoneServiceDisplay || zoneService}
+          fromZone={renameZoneTarget?.zone ?? ""}
+          sourceCount={renameZoneTarget?.count ?? 0}
+          existingZones={zoneMatrix.columns.map((c) => ({ zone: c.zone, count: c.rows.length }))}
+          zoneBadgeClass={zoneBadgeClass}
+          onRenamed={async () => {
+            setZoneFilterBucket("all");
+            await Promise.all([loadStats(), fetchZones()]);
+          }}
+        />
+      )}
 
       {/* Bulk Shift Countries Dialog */}
-      <ShiftCountriesDialog
-        open={shiftDialogOpen}
-        onOpenChange={setShiftDialogOpen}
-        service={zoneService}
-        serviceDisplay={zoneServiceDisplay || zoneService}
-        initialFromZone={shiftInitialZone}
-        zoneBadgeClass={zoneBadgeClass}
-        onShifted={async () => {
-          await Promise.all([loadStats(), fetchZones()]);
-        }}
-      />
+      {shiftDialogOpen && (
+        <ShiftCountriesDialog
+          open={shiftDialogOpen}
+          onOpenChange={setShiftDialogOpen}
+          service={zoneService}
+          serviceDisplay={zoneServiceDisplay || zoneService}
+          initialFromZone={shiftInitialZone}
+          zoneBadgeClass={zoneBadgeClass}
+          onShifted={async () => {
+            await Promise.all([loadStats(), fetchZones()]);
+          }}
+        />
+      )}
 
       {/* Restore Missing / Deleted Zone Countries Dialog */}
-      <RestoreZonesDialog
-        open={restoreDialogOpen}
-        onOpenChange={setRestoreDialogOpen}
-        service={zoneService}
-        serviceDisplay={zoneServiceDisplay || zoneService}
-        availableServices={statsData?.zoneServices ?? []}
-        zoneBadgeClass={zoneBadgeClass}
-        onRestored={async () => {
-          await Promise.all([loadStats(), fetchZones()]);
-        }}
-      />
+      {restoreDialogOpen && (
+        <RestoreZonesDialog
+          open={restoreDialogOpen}
+          onOpenChange={setRestoreDialogOpen}
+          service={zoneService}
+          serviceDisplay={zoneServiceDisplay || zoneService}
+          availableServices={statsData?.zoneServices ?? []}
+          zoneBadgeClass={zoneBadgeClass}
+          onRestored={async () => {
+            await Promise.all([loadStats(), fetchZones()]);
+          }}
+        />
+      )}
 
       {/* Add / Edit Rate Dialog */}
       <Dialog open={rateDialogOpen} onOpenChange={setRateDialogOpen}>

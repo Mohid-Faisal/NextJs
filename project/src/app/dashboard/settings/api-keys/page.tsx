@@ -134,6 +134,7 @@ export default function ApiKeysSettingsPage() {
   }, []);
 
   const { data, loading, refetch } = useApiQuery<ApiKeysResponse>("/api/settings/api-keys", undefined, {
+    staleTimeMs: 30_000,
     toastError: "Failed to load API keys (Owner/Admin role required)",
   });
 
