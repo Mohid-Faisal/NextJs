@@ -4,6 +4,7 @@ import {
   getPublicToolsFlags,
   PUBLIC_HS_CODE_KEY,
   PUBLIC_REMOTE_AREA_KEY,
+  PUBLIC_VOLUMETRIC_KEY,
 } from "@/lib/publicToolsConfig";
 
 export const GET = createHandler({ auth: "none" }, async () => {
@@ -17,6 +18,7 @@ export const POST = createHandler(
     const body = await req.json().catch(() => ({}));
     const hasRemoteArea = typeof body?.remoteAreaEnabled === "boolean";
     const hasHsCode = typeof body?.hsCodeEnabled === "boolean";
+    const hasVolumetric = typeof body?.volumetricEnabled === "boolean";
 
     if (hasRemoteArea) {
       const value = body.remoteAreaEnabled ? "true" : "false";
@@ -31,6 +33,14 @@ export const POST = createHandler(
       await prisma.appSetting.upsert({
         where: { key: PUBLIC_HS_CODE_KEY },
         create: { key: PUBLIC_HS_CODE_KEY, value },
+        update: { value },
+      });
+    }
+    if (hasVolumetric) {
+      const value = body.volumetricEnabled ? "true" : "false";
+      await prisma.appSetting.upsert({
+        where: { key: PUBLIC_VOLUMETRIC_KEY },
+        create: { key: PUBLIC_VOLUMETRIC_KEY, value },
         update: { value },
       });
     }

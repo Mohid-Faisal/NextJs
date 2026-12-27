@@ -2,26 +2,30 @@ import { prisma } from "@/lib/prisma";
 
 export const PUBLIC_REMOTE_AREA_KEY = "public_remote_area_enabled";
 export const PUBLIC_HS_CODE_KEY = "public_hs_code_enabled";
+export const PUBLIC_VOLUMETRIC_KEY = "public_volumetric_enabled";
 
 export interface PublicToolsFlags {
   remoteAreaEnabled: boolean;
   hsCodeEnabled: boolean;
+  volumetricEnabled: boolean;
 }
 
 export async function getPublicToolsFlags(): Promise<PublicToolsFlags> {
   try {
-    const [remoteAreaRow, hsCodeRow] = await Promise.all([
+    const [remoteAreaRow, hsCodeRow, volumetricRow] = await Promise.all([
       prisma.appSetting.findUnique({ where: { key: PUBLIC_REMOTE_AREA_KEY } }),
       prisma.appSetting.findUnique({ where: { key: PUBLIC_HS_CODE_KEY } }),
+      prisma.appSetting.findUnique({ where: { key: PUBLIC_VOLUMETRIC_KEY } }),
     ]);
 
     return {
       remoteAreaEnabled: remoteAreaRow?.value === "true",
       hsCodeEnabled: hsCodeRow?.value === "true",
+      volumetricEnabled: volumetricRow?.value === "true",
     };
   } catch (e) {
     console.error("getPublicToolsFlags error", e);
-    return { remoteAreaEnabled: false, hsCodeEnabled: false };
+    return { remoteAreaEnabled: false, hsCodeEnabled: false, volumetricEnabled: false };
   }
 }
 

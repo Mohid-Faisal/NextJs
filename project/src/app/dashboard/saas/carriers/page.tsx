@@ -436,7 +436,8 @@ function PublicToolsIntegrationsSection() {
   const [origin, setOrigin] = useState("");
   const [remoteAreaEnabled, setRemoteAreaEnabled] = useState(false);
   const [hsCodeEnabled, setHsCodeEnabled] = useState(false);
-  const [savingKey, setSavingKey] = useState<"remoteArea" | "hsCode" | null>(null);
+  const [volumetricEnabled, setVolumetricEnabled] = useState(false);
+  const [savingKey, setSavingKey] = useState<"remoteArea" | "hsCode" | "volumetric" | null>(null);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
@@ -448,17 +449,22 @@ function PublicToolsIntegrationsSection() {
         if (!active || !data) return;
         setRemoteAreaEnabled(Boolean(data.remoteAreaEnabled));
         setHsCodeEnabled(Boolean(data.hsCodeEnabled));
+        setVolumetricEnabled(Boolean(data.volumetricEnabled));
       })
       .catch(() => { /* ignore */ })
       .finally(() => { if (active) setLoaded(true); });
     return () => { active = false; };
   }, []);
 
-  const handleSaveTool = async (tool: "remoteArea" | "hsCode") => {
+  const handleSaveTool = async (tool: "remoteArea" | "hsCode" | "volumetric") => {
     setSavingKey(tool);
     try {
       const payload =
-        tool === "remoteArea" ? { remoteAreaEnabled } : { hsCodeEnabled };
+        tool === "remoteArea"
+          ? { remoteAreaEnabled }
+          : tool === "hsCode"
+            ? { hsCodeEnabled }
+            : { volumetricEnabled };
       const res = await fetch("/api/public-tools", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -472,9 +478,16 @@ function PublicToolsIntegrationsSection() {
       }
       setRemoteAreaEnabled(Boolean(json.remoteAreaEnabled));
       setHsCodeEnabled(Boolean(json.hsCodeEnabled));
+      setVolumetricEnabled(Boolean(json.volumetricEnabled));
       window.dispatchEvent(new Event("publicToolsUpdated"));
       toast.success(
-        `${tool === "remoteArea" ? "Remote Area Lookup" : "HS Code Checker"} configuration saved.`
+        `${
+          tool === "remoteArea"
+            ? "Remote Area Lookup"
+            : tool === "hsCode"
+              ? "HS Code Checker"
+              : "Chargeable & Volumetric Calculator"
+        } configuration saved.`
       );
     } catch {
       toast.error("Failed to save public tool configuration");
@@ -504,6 +517,16 @@ function PublicToolsIntegrationsSection() {
       enabled: hsCodeEnabled,
       setEnabled: setHsCodeEnabled,
     },
+    {
+      key: "volumetric" as const,
+      title: "Volumetric & Chargeable Calculator",
+      toggleLabel: "Enable volumetric ratio calculator",
+      description:
+        "All-in-one multi-package chargeable weight, CBM, carrier ratio comparison, and freight cost estimator.",
+      path: "/tools/volumetric-calculator",
+      enabled: volumetricEnabled,
+      setEnabled: setVolumetricEnabled,
+    },
   ];
 
   return (
@@ -518,7 +541,7 @@ function PublicToolsIntegrationsSection() {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5">
         {cards.map((tool) => (
             <div
               key={tool.key}

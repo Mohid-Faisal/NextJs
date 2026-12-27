@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { ArrowRight, ChevronDown, FileCode2, MapPin, Menu, X } from "lucide-react";
+import { ArrowRight, Calculator, ChevronDown, FileCode2, MapPin, Menu, X } from "lucide-react";
 
 const NAV_LINKS = [
   { href: "/#features", label: "Capabilities" },
@@ -17,6 +17,7 @@ const NAV_LINKS = [
 type ToolsFlags = {
   remoteAreaEnabled: boolean;
   hsCodeEnabled: boolean;
+  volumetricEnabled: boolean;
 };
 
 export default function PublicNavbar() {
@@ -29,6 +30,7 @@ export default function PublicNavbar() {
   const [toolsFlags, setToolsFlags] = useState<ToolsFlags>({
     remoteAreaEnabled: false,
     hsCodeEnabled: false,
+    volumetricEnabled: false,
   });
   const toolsRef = useRef<HTMLDivElement>(null);
 
@@ -51,6 +53,7 @@ export default function PublicNavbar() {
           setToolsFlags({
             remoteAreaEnabled: Boolean(data.remoteAreaEnabled),
             hsCodeEnabled: Boolean(data.hsCodeEnabled),
+            volumetricEnabled: Boolean(data.volumetricEnabled),
           });
         })
         .catch(() => { /* ignore */ });
@@ -104,11 +107,23 @@ export default function PublicNavbar() {
           },
         ]
       : []),
+    ...(toolsFlags.volumetricEnabled
+      ? [
+          {
+            href: "/tools/volumetric-calculator",
+            label: "Volumetric Calculator",
+            description: "Chargeable weight, CBM & ratio comparison",
+            icon: Calculator,
+            iconCls: "text-emerald-600 bg-emerald-50",
+          },
+        ]
+      : []),
   ];
 
   const isToolsActive =
     pathname.startsWith("/tools/remote-area-lookup") ||
-    pathname.startsWith("/tools/hs-code-checker");
+    pathname.startsWith("/tools/hs-code-checker") ||
+    pathname.startsWith("/tools/volumetric-calculator");
 
   const headerClass = isHome
     ? `fixed top-0 left-0 right-0 z-50 w-full transition-[background-color,border-color,box-shadow,backdrop-filter] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${

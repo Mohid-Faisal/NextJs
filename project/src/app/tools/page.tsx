@@ -8,13 +8,17 @@ import { PublicToolShell } from "@/components/shared/PublicToolShell";
 const TOOL_LINKS = [
   { href: "/rate-calculator", label: "Rate calculator", key: "always" as const },
   { href: "/tracking", label: "Shipment tracking", key: "always" as const },
-  { href: "/tools/volumetric-calculator", label: "Parcel volume calculator", key: "always" as const },
+  { href: "/tools/volumetric-calculator", label: "Chargeable & volumetric calculator", key: "volumetric" as const },
   { href: "/tools/remote-area-lookup", label: "Remote area lookup", key: "remoteArea" as const },
   { href: "/tools/hs-code-checker", label: "HS code checker", key: "hsCode" as const },
 ];
 
 export default function ToolsPage() {
-  const [flags, setFlags] = useState({ remoteAreaEnabled: true, hsCodeEnabled: true });
+  const [flags, setFlags] = useState({
+    remoteAreaEnabled: true,
+    hsCodeEnabled: true,
+    volumetricEnabled: true,
+  });
 
   useEffect(() => {
     let active = true;
@@ -25,6 +29,7 @@ export default function ToolsPage() {
         setFlags({
           remoteAreaEnabled: data.remoteAreaEnabled !== false,
           hsCodeEnabled: data.hsCodeEnabled !== false,
+          volumetricEnabled: data.volumetricEnabled !== false,
         });
       })
       .catch(() => { /* ignore */ });
@@ -34,6 +39,7 @@ export default function ToolsPage() {
   const visibleLinks = TOOL_LINKS.filter((t) => {
     if (t.key === "remoteArea") return flags.remoteAreaEnabled;
     if (t.key === "hsCode") return flags.hsCodeEnabled;
+    if (t.key === "volumetric") return flags.volumetricEnabled;
     return true;
   });
 
