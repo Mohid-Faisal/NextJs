@@ -83,6 +83,12 @@ export async function ensureZoneIsActiveColumn(): Promise<boolean> {
   return inflight;
 }
 
-export function normalizeZoneActive<T extends { isActive?: boolean | null }>(row: T) {
-  return { ...row, isActive: row.isActive !== false };
+export function normalizeZoneActive<T extends { id: number }>(
+  row: T
+): Omit<T, "isActive"> & { isActive: boolean } {
+  const maybe = row as T & { isActive?: boolean | null };
+  return {
+    ...maybe,
+    isActive: maybe.isActive !== false,
+  };
 }
