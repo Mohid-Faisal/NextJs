@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Calendar, CheckCircle2, DollarSign, TrendingDown, TrendingUp } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -59,6 +59,7 @@ export default function IncomeStatementPage() {
   const [endDate, setEndDate] = useState(initialRange.endDate);
   const [statement, setStatement] = useState<StatementState>(EMPTY_STATE);
   const [fetching, setFetching] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
 
   const slices = useMemo(() => buildComparativeSlices(periodType, startDate, endDate), [periodType, startDate, endDate]);
 
@@ -73,6 +74,9 @@ export default function IncomeStatementPage() {
 
   const loadStatement = useCallback(async () => {
     if (!startDate || !endDate) return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     setFetching(true);
     try {
       const isMonthly = ["last3month", "last6month", "year", "financialyear"].includes(periodType);
@@ -83,12 +87,13 @@ export default function IncomeStatementPage() {
         dateTo: endDate,
         groupBy,
       });
-      const res = await fetch(`/api/accounts/gl-summary?${params.toString()}`);
+      const res = await fetch(`/api/accounts/gl-summary?${params.toString()}`, { signal: controller.signal });
       const json = (await res.json()) as {
         success?: boolean;
         accounts?: ChartOfAccount[];
         aggregates?: Array<{ accountId: number; bucket: string; totalDebit: number; totalCredit: number }>;
       };
+      if (controller.signal.aborted) return;
       if (!res.ok || !json.success || !Array.isArray(json.accounts)) {
         toast.error("Failed to load account balances");
         return;
@@ -143,15 +148,19 @@ export default function IncomeStatementPage() {
         const single = summarizeIncomePeriod(buildBalancesForBucket(), "", startDate, endDate);
         setStatement({ ...single, periods: [] });
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
       toast.error("Error loading account balances");
     } finally {
-      setFetching(false);
+      if (!controller.signal.aborted) setFetching(false);
     }
   }, [periodType, startDate, endDate, slices]);
 
   useEffect(() => {
     void loadStatement();
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [loadStatement]);
 
   const reconcileMutation = useApiMutation<{ dateFrom: string; dateTo: string }, { message?: string }>(

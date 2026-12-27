@@ -110,21 +110,21 @@ export const POST = createHandler(
           isPosted: false,
         }),
       });
-      const entryLines = await Promise.all(
-        lines.map((l: any) =>
-          tx.journalEntryLine.create({
-            data: {
-              organizationId: session.organizationId,
-              journalEntryId: entry.id,
-              accountId: l.accountId,
-              debitAmount: l.debitAmount || 0,
-              creditAmount: l.creditAmount || 0,
-              description: l.description,
-              reference: l.reference,
-            },
-          })
-        )
-      );
+      await tx.journalEntryLine.createMany({
+        data: lines.map((l: any) => ({
+          organizationId: session.organizationId,
+          journalEntryId: entry.id,
+          accountId: l.accountId,
+          debitAmount: l.debitAmount || 0,
+          creditAmount: l.creditAmount || 0,
+          description: l.description,
+          reference: l.reference,
+        })),
+      });
+      const entryLines = await tx.journalEntryLine.findMany({
+        where: { journalEntryId: entry.id },
+        orderBy: { id: "asc" },
+      });
       return { ...entry, lines: entryLines };
     });
 

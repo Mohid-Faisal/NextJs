@@ -243,9 +243,11 @@ export async function createInternalPayment(session: SessionPayload, body: any) 
   if (!body.debitAccountId || !body.creditAccountId) throw httpMsgError(400, "Both debit and credit accounts are required.");
   if (body.debitAccountId === body.creditAccountId) throw httpMsgError(400, "Debit and credit accounts must be different.");
 
-  const trimmedRef = await ensureUniquePaymentReference(session, body.reference, undefined, true);
   const paymentDate = parseDateInputAsLocalDate(body.date);
-  await assertPeriodOpen(session.organizationId, paymentDate, "create payment");
+  const [trimmedRef] = await Promise.all([
+    ensureUniquePaymentReference(session, body.reference, undefined, true),
+    assertPeriodOpen(session.organizationId, paymentDate, "create payment"),
+  ]);
   const data: any = {
     transactionType: TYPE_MAP[body.transactionType] ?? body.transactionType,
     category: body.category,

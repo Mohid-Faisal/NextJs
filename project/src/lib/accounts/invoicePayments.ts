@@ -83,6 +83,38 @@ async function refreshInvoiceStatus(prisma: any, organizationId: number, inv: { 
   return st;
 }
 
+async function batchRefreshInvoiceStatuses(
+  prisma: any,
+  organizationId: number,
+  invRows: Array<{ id: number; invoiceNumber: string; totalAmount: unknown; profile?: string | null }>
+) {
+  if (invRows.length === 0) return;
+  const statusMap = await calculateInvoicesPaymentStatuses(prisma, invRows, organizationId);
+  const idsByStatus = new Map<string, number[]>();
+  for (const inv of invRows) {
+    const nextStatus = statusMap.get(inv.id)?.status;
+    if (!nextStatus) continue;
+    const list = idsByStatus.get(nextStatus) ?? [];
+    list.push(inv.id);
+    idsByStatus.set(nextStatus, list);
+  }
+  const invById = new Map(invRows.map((inv) => [inv.id, inv]));
+  await Promise.all(
+    Array.from(idsByStatus.entries()).map(([status, ids]) =>
+      typeof prisma.invoice.updateMany === "function"
+        ? prisma.invoice.updateMany({ where: { organizationId, id: { in: ids } }, data: { status } })
+        : Promise.all(
+            ids.map((id) => {
+              const inv = invById.get(id);
+              return inv
+                ? prisma.invoice.update({ where: invoiceKey(organizationId, inv.invoiceNumber), data: { status } })
+                : Promise.resolve();
+            })
+          )
+    )
+  );
+}
+
 async function persistAllocationsAndStatuses(prisma: any, organizationId: number, paymentId: number, items: PlannedAllocation[]) {
   const positive = items.filter((i) => i.amount > 0);
   if (positive.length > 0) {
@@ -90,10 +122,15 @@ async function persistAllocationsAndStatuses(prisma: any, organizationId: number
       data: positive.map((i) => ({ organizationId, paymentId, invoiceId: i.invoiceId, amount: i.amount })),
     });
   }
-  for (const invNum of new Set(items.map((i) => i.invoiceNumber))) {
-    const inv = await prisma.invoice.findUnique({ where: invoiceKey(organizationId, invNum), select: { id: true, totalAmount: true, invoiceNumber: true } });
-    if (inv) await refreshInvoiceStatus(prisma, organizationId, inv);
-  }
+  const uniqueInvNums = Array.from(new Set(items.map((i) => i.invoiceNumber)));
+  if (uniqueInvNums.length === 0) return;
+
+  const invRows: Array<{ id: number; invoiceNumber: string; totalAmount: unknown; profile?: string | null }> =
+    await prisma.invoice.findMany({
+      where: { organizationId, invoiceNumber: { in: uniqueInvNums } },
+      select: { id: true, totalAmount: true, invoiceNumber: true, profile: true },
+    });
+  await batchRefreshInvoiceStatuses(prisma, organizationId, invRows);
 }
 
 async function planExcessAllocations(
@@ -379,8 +416,8 @@ export async function reallocatePaymentAcrossInvoices(prisma: any, organizationI
     if (existingAllocs.length > 0) await tx.paymentAllocation.deleteMany({ where: { organizationId: orgId, paymentId: payment.id } });
 
     if (prevInvoiceIds.length > 0) {
-      const prevInvoices = await tx.invoice.findMany({ where: { organizationId: orgId, id: { in: prevInvoiceIds } }, select: { id: true, invoiceNumber: true, totalAmount: true } });
-      for (const inv of prevInvoices) await refreshInvoiceStatus(tx, orgId, inv);
+      const prevInvoices = await tx.invoice.findMany({ where: { organizationId: orgId, id: { in: prevInvoiceIds } }, select: { id: true, invoiceNumber: true, totalAmount: true, profile: true } });
+      await batchRefreshInvoiceStatuses(tx, orgId, prevInvoices);
     }
 
     if (!payment.invoice) return;

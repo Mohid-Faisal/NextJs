@@ -40,14 +40,13 @@ function addCountAmt(map: Map<string, { amount: number; count: number }>, key: s
   map.set(key, e);
 }
 
-function summarizeParties(rows: Array<{ id: number; CompanyName: string; PersonName: string | null; currentBalance: unknown; creditLimit: unknown }>) {
-  const positive = rows
-    .map((r) => ({ id: r.id, companyName: r.CompanyName, contactPerson: r.PersonName || "-", balance: round2(money(r.currentBalance)), creditLimit: round2(money(r.creditLimit)) }))
-    .filter((r) => r.balance > 0);
+function formatPartyRow(r: { id: number; CompanyName: string; PersonName: string | null; currentBalance: unknown; creditLimit: unknown }) {
   return {
-    total: round2(positive.reduce((s, r) => s + r.balance, 0)),
-    activeCount: positive.length,
-    top: positive.sort((a, b) => b.balance - a.balance).slice(0, 6),
+    id: r.id,
+    companyName: r.CompanyName,
+    contactPerson: r.PersonName || "-",
+    balance: round2(money(r.currentBalance)),
+    creditLimit: round2(money(r.creditLimit)),
   };
 }
 
@@ -55,17 +54,23 @@ export async function getFinancialSummary(session: SessionPayload, searchParams:
   const { period, from, to, dateFilter, prevDateFilter } = parseReportRange(searchParams, "last6month");
   const trendStart = from ?? new Date(to.getFullYear(), to.getMonth() - 11, 1, 0, 0, 0, 0);
   const orgId = session.organizationId;
-  const org = orgWhere(session);
   type RawLineSum = { accountId: number | bigint; totalDebit: unknown; totalCredit: unknown };
   type RawTrendLineSum = { accountId: number | bigint; ym: string | null; totalDebit: unknown; totalCredit: unknown };
+  type RawPayGroup = { transactionType: string; mode: string; isVendor: number | bigint; totalAmount: unknown; cnt: number | bigint };
+  type RawPrevPayGroup = { transactionType: string; totalAmount: unknown };
+  type RawTrendPayGroup = { ym: string | null; transactionType: string; totalAmount: unknown };
 
   const periodDateCond = from
     ? Prisma.sql`j.date >= ${from} AND j.date <= ${to}`
     : Prisma.sql`j.date <= ${to}`;
+  const payPeriodDateCond = from
+    ? Prisma.sql`date >= ${from} AND date <= ${to}`
+    : Prisma.sql`date <= ${to}`;
+  const positivePartyFilter = orgWhere(session, { currentBalance: { gte: 0.005 } });
 
   const [
-    accounts, periodLines, prevPeriodLines, allBalanceLines, periodPayments, prevPeriodPayments,
-    trendLines, trendPayments, customers, vendors, invoiceStatusGroups, recentPayments,
+    accounts, periodLines, prevPeriodLines, allBalanceLines, periodPaymentGroups, prevPeriodPaymentGroups,
+    trendLines, trendPaymentGroups, customerAgg, topCustomers, vendorAgg, topVendors, invoiceStatusGroups, recentPayments,
   ] = await Promise.all([
     prisma.chartOfAccount.findMany({ where: orgWhere(session, { isActive: true }), select: { id: true, code: true, accountName: true, category: true, type: true } }),
     prisma.$queryRaw<RawLineSum[]>(Prisma.sql`
@@ -91,8 +96,25 @@ export async function getFinancialSummary(session: SessionPayload, searchParams:
       WHERE j.organizationId = ${orgId} AND j.date <= ${to}
       GROUP BY l.accountId
     `),
-    prisma.payment.findMany({ where: orgWhere(session, { date: dateFilter }), select: { transactionType: true, amount: true, mode: true, toPartyType: true } }),
-    prevDateFilter ? prisma.payment.findMany({ where: orgWhere(session, { date: prevDateFilter }), select: { transactionType: true, amount: true } }) : Promise.resolve([]),
+    prisma.$queryRaw<RawPayGroup[]>(Prisma.sql`
+      SELECT
+        transactionType,
+        COALESCE(mode, 'OTHER') AS mode,
+        CASE WHEN toPartyType = 'VENDOR' THEN 1 ELSE 0 END AS isVendor,
+        COALESCE(SUM(amount), 0) AS totalAmount,
+        COUNT(*) AS cnt
+      FROM \`Payment\`
+      WHERE organizationId = ${orgId} AND ${payPeriodDateCond}
+      GROUP BY transactionType, COALESCE(mode, 'OTHER'), CASE WHEN toPartyType = 'VENDOR' THEN 1 ELSE 0 END
+    `),
+    prevDateFilter
+      ? prisma.$queryRaw<RawPrevPayGroup[]>(Prisma.sql`
+          SELECT transactionType, COALESCE(SUM(amount), 0) AS totalAmount
+          FROM \`Payment\`
+          WHERE organizationId = ${orgId} AND date >= ${prevDateFilter.gte} AND date <= ${prevDateFilter.lte}
+          GROUP BY transactionType
+        `)
+      : Promise.resolve([] as RawPrevPayGroup[]),
     prisma.$queryRaw<RawTrendLineSum[]>(Prisma.sql`
       SELECT l.accountId AS accountId, DATE_FORMAT(j.date, '%Y-%m') AS ym, COALESCE(SUM(l.debitAmount), 0) AS totalDebit, COALESCE(SUM(l.creditAmount), 0) AS totalCredit
       FROM \`JournalEntryLine\` l
@@ -100,9 +122,16 @@ export async function getFinancialSummary(session: SessionPayload, searchParams:
       WHERE j.organizationId = ${orgId} AND j.date >= ${trendStart} AND j.date <= ${to}
       GROUP BY l.accountId, DATE_FORMAT(j.date, '%Y-%m')
     `),
-    prisma.payment.findMany({ where: orgWhere(session, { date: { gte: trendStart, lte: to } }), select: { date: true, transactionType: true, amount: true } }),
-    prisma.customers.findMany({ where: org, select: { id: true, CompanyName: true, PersonName: true, currentBalance: true, creditLimit: true } }),
-    prisma.vendors.findMany({ where: org, select: { id: true, CompanyName: true, PersonName: true, currentBalance: true, creditLimit: true } }),
+    prisma.$queryRaw<RawTrendPayGroup[]>(Prisma.sql`
+      SELECT DATE_FORMAT(date, '%Y-%m') AS ym, transactionType, COALESCE(SUM(amount), 0) AS totalAmount
+      FROM \`Payment\`
+      WHERE organizationId = ${orgId} AND date >= ${trendStart} AND date <= ${to}
+      GROUP BY DATE_FORMAT(date, '%Y-%m'), transactionType
+    `),
+    prisma.customers.aggregate({ where: positivePartyFilter, _sum: { currentBalance: true }, _count: { _all: true } }),
+    prisma.customers.findMany({ where: positivePartyFilter, orderBy: { currentBalance: "desc" }, take: 6, select: { id: true, CompanyName: true, PersonName: true, currentBalance: true, creditLimit: true } }),
+    prisma.vendors.aggregate({ where: positivePartyFilter, _sum: { currentBalance: true }, _count: { _all: true } }),
+    prisma.vendors.findMany({ where: positivePartyFilter, orderBy: { currentBalance: "desc" }, take: 6, select: { id: true, CompanyName: true, PersonName: true, currentBalance: true, creditLimit: true } }),
     prisma.invoice.groupBy({ by: ["status"], where: orgWhere(session, { customerId: { not: null }, status: { not: "Cancelled" }, invoiceDate: dateFilter }), _count: { _all: true }, _sum: { totalAmount: true } }),
     prisma.payment.findMany({
       where: orgWhere(session, { date: dateFilter }),
@@ -172,18 +201,19 @@ export async function getFinancialSummary(session: SessionPayload, searchParams:
   let cashOutflow = 0;
   let vendorPaymentsTotal = 0;
   const modeTotals = new Map<string, { inflow: number; outflow: number; count: number }>();
-  for (const p of periodPayments) {
-    const amt = money(p.amount);
-    const key = p.mode || "OTHER";
+  for (const g of periodPaymentGroups) {
+    const amt = Number(g.totalAmount) || 0;
+    const cnt = Number(g.cnt) || 0;
+    const key = g.mode || "OTHER";
     const entry = modeTotals.get(key) || { inflow: 0, outflow: 0, count: 0 };
-    entry.count += 1;
-    if (p.transactionType === "INCOME") {
+    entry.count += cnt;
+    if (g.transactionType === "INCOME") {
       cashInflow += amt;
       entry.inflow += amt;
-    } else if (p.transactionType === "EXPENSE") {
+    } else if (g.transactionType === "EXPENSE") {
       cashOutflow += amt;
       entry.outflow += amt;
-      if (p.toPartyType === "VENDOR") vendorPaymentsTotal += amt;
+      if (Number(g.isVendor) === 1) vendorPaymentsTotal += amt;
     }
     modeTotals.set(key, entry);
   }
@@ -194,9 +224,10 @@ export async function getFinancialSummary(session: SessionPayload, searchParams:
   let prevNetCashFlow: number | null = prevDateFilter ? 0 : null;
   if (prevDateFilter) {
     let pNet = 0;
-    for (const p of prevPeriodPayments) {
-      if (p.transactionType === "INCOME") pNet += money(p.amount);
-      else if (p.transactionType === "EXPENSE") pNet -= money(p.amount);
+    for (const g of prevPeriodPaymentGroups) {
+      const amt = Number(g.totalAmount) || 0;
+      if (g.transactionType === "INCOME") pNet += amt;
+      else if (g.transactionType === "EXPENSE") pNet -= amt;
     }
     prevNetCashFlow = round2(pNet);
   }
@@ -213,15 +244,24 @@ export async function getFinancialSummary(session: SessionPayload, searchParams:
     if (acc.category === "Revenue") b.revenue += c - d;
     else if (acc.category === "Expense") b.expenses += d - c;
   }
-  for (const p of trendPayments) {
-    const b = monthBuckets.get(monthKey(new Date(p.date)));
+  for (const g of trendPaymentGroups) {
+    const b = g.ym ? monthBuckets.get(String(g.ym)) : undefined;
     if (!b) continue;
-    if (p.transactionType === "INCOME") b.cashInflow += money(p.amount);
-    else if (p.transactionType === "EXPENSE") b.cashOutflow += money(p.amount);
+    const amt = Number(g.totalAmount) || 0;
+    if (g.transactionType === "INCOME") b.cashInflow += amt;
+    else if (g.transactionType === "EXPENSE") b.cashOutflow += amt;
   }
 
-  const recv = summarizeParties(customers);
-  const pay = summarizeParties(vendors);
+  const recv = {
+    total: round2(money(customerAgg._sum.currentBalance)),
+    activeCount: customerAgg._count._all,
+    top: topCustomers.map(formatPartyRow),
+  };
+  const pay = {
+    total: round2(money(vendorAgg._sum.currentBalance)),
+    activeCount: vendorAgg._count._all,
+    top: topVendors.map(formatPartyRow),
+  };
   const topMap = (m: Map<string, number>, limit: number) =>
     Array.from(m.entries()).map(([name, amount]) => ({ name, amount: round2(amount) })).filter((x) => x.amount > 0).sort((a, b) => b.amount - a.amount).slice(0, limit);
 
@@ -272,22 +312,67 @@ export async function getExpensesReport(session: SessionPayload, searchParams: U
   const categoryParam = (searchParams.get("category") || "all").trim();
   const modeParam = (searchParams.get("mode") || "all").trim();
   const searchParam = (searchParams.get("search") || "").trim().toLowerCase();
-  const org = orgWhere(session);
+  const rawLimit = (searchParams.get("limit") || "").trim().toLowerCase();
+  const rawPage = searchParams.get("page");
+  const sortField = (searchParams.get("sortField") || "date").trim();
+  const sortOrder = (searchParams.get("sortOrder") || "desc").trim().toLowerCase() === "asc" ? "asc" : "desc";
+  const orgId = session.organizationId;
 
-  const [periodPayments, prevPeriodPayments, expenseAccounts, glLines] = await Promise.all([
+  const glDateCond = from
+    ? Prisma.sql`j.date >= ${from} AND j.date <= ${to}`
+    : Prisma.sql`j.date <= ${to}`;
+
+  const prevConds: Prisma.Sql[] = prevDateFilter
+    ? [
+        Prisma.sql`organizationId = ${orgId}`,
+        Prisma.sql`transactionType = 'EXPENSE'`,
+        Prisma.sql`date >= ${prevDateFilter.gte}`,
+        Prisma.sql`date <= ${prevDateFilter.lte}`,
+      ]
+    : [];
+  if (prevDateFilter) {
+    if (scopeParam === "vendor") prevConds.push(Prisma.sql`toPartyType = 'VENDOR'`);
+    else if (scopeParam === "operating") prevConds.push(Prisma.sql`toPartyType <> 'VENDOR'`);
+    if (categoryParam && categoryParam.toLowerCase() !== "all") {
+      prevConds.push(Prisma.sql`COALESCE(NULLIF(TRIM(category), ''), 'Uncategorized') = ${categoryParam}`);
+    }
+    if (modeParam && modeParam.toLowerCase() !== "all") {
+      prevConds.push(Prisma.sql`COALESCE(mode, 'OTHER') = ${modeParam}`);
+    }
+  }
+
+  type RawPrevExpenseSum = { totalAmount: unknown };
+  type RawGlExpenseRow = { accountId: number | bigint; totalDebit: unknown; totalCredit: unknown; entryCount: number | bigint };
+
+  const [periodPayments, prevSumRows, expenseAccounts, glAggRows] = await Promise.all([
     prisma.payment.findMany({
       where: orgWhere(session, { transactionType: "EXPENSE", date: dateFilter }),
       orderBy: { date: "desc" },
       select: { id: true, category: true, date: true, amount: true, fromPartyType: true, fromCustomer: true, toPartyType: true, toVendorId: true, toVendor: true, mode: true, reference: true, invoice: true, description: true },
     }),
     prevDateFilter
-      ? prisma.payment.findMany({ where: orgWhere(session, { transactionType: "EXPENSE", date: prevDateFilter }), select: { amount: true, toPartyType: true, category: true, mode: true } })
-      : Promise.resolve([]),
+      ? prisma.$queryRaw<RawPrevExpenseSum[]>(Prisma.sql`
+          SELECT COALESCE(SUM(amount), 0) AS totalAmount
+          FROM \`Payment\`
+          WHERE ${Prisma.join(prevConds, " AND ")}
+        `)
+      : Promise.resolve(null),
     prisma.chartOfAccount.findMany({ where: orgWhere(session, { category: "Expense" }), orderBy: { code: "asc" }, select: { id: true, code: true, accountName: true, type: true } }),
-    prisma.journalEntryLine.findMany({
-      where: { account: { ...org, category: "Expense" }, journalEntry: { ...org, date: dateFilter } },
-      select: { accountId: true, debitAmount: true, creditAmount: true, journalEntry: { select: { date: true } } },
-    }),
+    prisma.$queryRaw<RawGlExpenseRow[]>(Prisma.sql`
+      SELECT
+        l.accountId AS accountId,
+        COALESCE(SUM(l.debitAmount), 0) AS totalDebit,
+        COALESCE(SUM(l.creditAmount), 0) AS totalCredit,
+        COUNT(*) AS entryCount
+      FROM \`JournalEntryLine\` l
+      INNER JOIN \`JournalEntry\` j ON j.id = l.journalEntryId
+      INNER JOIN \`ChartOfAccount\` c ON c.id = l.accountId
+      WHERE j.organizationId = ${orgId}
+        AND c.organizationId = ${orgId}
+        AND c.category = 'Expense'
+        AND ${glDateCond}
+      GROUP BY l.accountId
+    `),
   ]);
 
   const categoriesSet = new Set<string>();
@@ -370,7 +455,7 @@ export async function getExpensesReport(session: SessionPayload, searchParams: U
   vendorExpenses = round2(vendorExpenses);
   const transactionCount = filtered.length;
   const averageExpense = transactionCount > 0 ? round2(totalExpenses / transactionCount) : 0;
-  const prevTotalExpenses = prevDateFilter ? round2(prevPeriodPayments.filter(matchesFacets).reduce((s, p) => s + money(p.amount), 0)) : null;
+  const prevTotalExpenses = prevSumRows ? round2(Number(prevSumRows[0]?.totalAmount) || 0) : null;
 
   const categoryBreakdown = Array.from(categoryMap.entries())
     .map(([name, s]) => ({ name, amount: round2(s.amount), count: s.count, sharePct: sharePct(s.amount, totalExpenses) }))
@@ -385,17 +470,48 @@ export async function getExpensesReport(session: SessionPayload, searchParams: U
 
   const glTotals = new Map<number, { debit: number; credit: number; entryCount: number }>();
   let glTotalExpense = 0;
-  for (const l of glLines) {
-    const d = money(l.debitAmount);
-    const c = money(l.creditAmount);
-    const e = glTotals.get(l.accountId) || { debit: 0, credit: 0, entryCount: 0 };
-    e.debit += d;
-    e.credit += c;
-    e.entryCount += 1;
-    glTotals.set(l.accountId, e);
+  for (const row of glAggRows) {
+    const accountId = Number(row.accountId);
+    const d = Number(row.totalDebit) || 0;
+    const c = Number(row.totalCredit) || 0;
+    const entryCount = Number(row.entryCount) || 0;
+    glTotals.set(accountId, { debit: d, credit: c, entryCount });
     glTotalExpense += d - c;
   }
   glTotalExpense = round2(glTotalExpense);
+
+  const mappedTransactions = filtered.map((p) => ({
+    id: p.id, date: p.date.toISOString(), category: p.category?.trim() || "Uncategorized", partyType: p.toPartyType,
+    payee: p.toPartyType === "VENDOR" ? p.toVendor?.trim() || "Unknown Vendor" : p.toVendor?.trim() && p.toPartyType !== "US" ? p.toVendor.trim() : p.fromPartyType === "CUSTOMER" ? p.fromCustomer?.trim() || "Customer" : "Direct Expense",
+    toVendorId: p.toVendorId, mode: p.mode || "OTHER", reference: p.reference || "-", invoice: p.invoice || "-",
+    description: cleanAllocationDescription(p.description || ""), amount: round2(money(p.amount)),
+  }));
+
+  mappedTransactions.sort((a, b) => {
+    let av: string | number;
+    let bv: string | number;
+    if (sortField === "amount") {
+      av = a.amount;
+      bv = b.amount;
+    } else if (sortField === "category" || sortField === "payee" || sortField === "mode") {
+      av = a[sortField].toLowerCase();
+      bv = b[sortField].toLowerCase();
+    } else {
+      av = new Date(a.date).getTime();
+      bv = new Date(b.date).getTime();
+    }
+    if (av < bv) return sortOrder === "asc" ? -1 : 1;
+    if (av > bv) return sortOrder === "asc" ? 1 : -1;
+    return 0;
+  });
+
+  const hasPaging = rawLimit !== "" && rawLimit !== "all" && rawLimit !== "none" && /^\d+$/.test(rawLimit);
+  const parsedLimit = hasPaging ? Math.max(1, Math.min(500, parseInt(rawLimit, 10))) : null;
+  const parsedPage = rawPage && /^\d+$/.test(rawPage) ? Math.max(1, parseInt(rawPage, 10)) : 1;
+  const transactions =
+    parsedLimit !== null
+      ? mappedTransactions.slice((parsedPage - 1) * parsedLimit, parsedPage * parsedLimit)
+      : mappedTransactions;
 
   return {
     period,
@@ -417,11 +533,9 @@ export async function getExpensesReport(session: SessionPayload, searchParams: U
       categories: Array.from(categoriesSet).sort((a, b) => a.localeCompare(b)),
       modes: Array.from(modesSet).sort((a, b) => a.localeCompare(b)),
     },
-    transactions: filtered.map((p) => ({
-      id: p.id, date: p.date.toISOString(), category: p.category?.trim() || "Uncategorized", partyType: p.toPartyType,
-      payee: p.toPartyType === "VENDOR" ? p.toVendor?.trim() || "Unknown Vendor" : p.toVendor?.trim() && p.toPartyType !== "US" ? p.toVendor.trim() : p.fromPartyType === "CUSTOMER" ? p.fromCustomer?.trim() || "Customer" : "Direct Expense",
-      toVendorId: p.toVendorId, mode: p.mode || "OTHER", reference: p.reference || "-", invoice: p.invoice || "-",
-      description: cleanAllocationDescription(p.description || ""), amount: round2(money(p.amount)),
-    })),
+    transactions,
+    totalTransactions: mappedTransactions.length,
+    page: parsedLimit !== null ? parsedPage : 1,
+    limit: parsedLimit ?? mappedTransactions.length,
   };
 }

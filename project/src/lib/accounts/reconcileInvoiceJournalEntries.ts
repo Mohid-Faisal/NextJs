@@ -70,14 +70,32 @@ export async function reconcileInvoiceJournalEntries(
       organizationId: orgId,
       ...(dateCond ? { OR: [{ shipment: { shipmentDate: dateCond } }, { shipment: null, invoiceDate: dateCond }] } : {}),
     },
-    include: { shipment: { select: { id: true, shipmentDate: true, trackingId: true } } },
+    select: {
+      id: true,
+      invoiceNumber: true,
+      totalAmount: true,
+      status: true,
+      profile: true,
+      vendorId: true,
+      customerId: true,
+      invoiceDate: true,
+      createdAt: true,
+      trackingNumber: true,
+      shipment: { select: { id: true, shipmentDate: true, trackingId: true } },
+    },
   });
   if (invoices.length === 0) return { created: 0, updated: 0, removed: 0 };
 
   const invoiceNumbers = invoices.map((i) => (i.invoiceNumber ?? "").trim()).filter(Boolean);
   const existingJEs = await prisma.journalEntry.findMany({
     where: { organizationId: orgId, reference: { in: invoiceNumbers } },
-    include: { lines: true },
+    select: {
+      id: true,
+      reference: true,
+      totalDebit: true,
+      date: true,
+      lines: { select: { accountId: true } },
+    },
   });
   const jeByRef = new Map(existingJEs.filter((j) => j.reference).map((j) => [j.reference!, j]));
 

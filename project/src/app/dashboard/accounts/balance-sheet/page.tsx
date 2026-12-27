@@ -33,6 +33,7 @@ export default function BalanceSheetPage() {
     balanceSheet?: BalanceSheetResult;
   }>("/api/accounts/gl-summary", summaryParams, {
     enabled: Boolean(asOfDate),
+    staleTimeMs: 30_000,
     toastError: "Failed to load account balances",
   });
 
