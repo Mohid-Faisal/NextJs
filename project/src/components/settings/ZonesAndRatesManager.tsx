@@ -52,6 +52,8 @@ import { useDebouncedValue } from "@/lib/DebounceSearch";
 import {
   buildRateMatrix,
   computeCoveragePct,
+  findDuplicateZoneEntry,
+  formatDuplicateZoneMessage,
   formatExactCurrency,
   formatExactNumber,
   naturalZoneCompare,
@@ -171,10 +173,12 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
   const [zoneTotalPages, setZoneTotalPages] = useState(1);
   const [zonePage, setZonePage] = useState(1);
   const [zonePageSize, setZonePageSize] = useState<TablePageSize>(25);
-  const [zoneSortField, setZoneSortField] = useState<"code" | "country" | "zone" | "phoneCode">("country");
+  const [zoneSortField, setZoneSortField] = useState<"code" | "country" | "zone" | "phoneCode" | "isActive">("country");
   const [zoneSortOrder, setZoneSortOrder] = useState<"asc" | "desc">("asc");
   const [zoneFilterBucket, setZoneFilterBucket] = useState("all");
+  const [zoneFilterStatus, setZoneFilterStatus] = useState<"all" | "active" | "inactive">("all");
   const [zoneBuckets, setZoneBuckets] = useState<string[]>([]);
+  const [zoneTogglingId, setZoneTogglingId] = useState<number | null>(null);
   const [zoneSearch, setZoneSearch] = useState("");
   const debouncedZoneSearch = useDebouncedValue(zoneSearch, 280);
   const [zoneMeta, setZoneMeta] = useState<{ filename: string | null; uploadedAt: string | null }>({
@@ -221,8 +225,11 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
     country: "",
     zone: "",
     phoneCode: "",
+    isActive: true,
   });
   const [zoneSaving, setZoneSaving] = useState(false);
+  const [dialogServiceZones, setDialogServiceZones] = useState<ZoneRow[]>([]);
+  const debouncedDialogService = useDebouncedValue(zoneForm.service, 220);
 
   const [rateDialogOpen, setRateDialogOpen] = useState(false);
   const [editingRate, setEditingRate] = useState<RateRow | null>(null);
@@ -320,6 +327,7 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
         sortField: zoneSortField,
         sortOrder: zoneSortOrder,
         ...(zoneFilterBucket !== "all" ? { zone: zoneFilterBucket } : {}),
+        ...(zoneFilterStatus !== "all" ? { status: zoneFilterStatus } : {}),
         ...(debouncedZoneSearch.trim() ? { search: debouncedZoneSearch.trim() } : {}),
       });
       const res = await fetch(`/api/zones?${params}`, { cache: "no-store" });
@@ -354,6 +362,7 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
     zoneSortField,
     zoneSortOrder,
     zoneFilterBucket,
+    zoneFilterStatus,
     debouncedZoneSearch,
   ]);
 
@@ -513,7 +522,7 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
     setRatePage(1);
   };
 
-  const handleZoneSort = (field: "code" | "country" | "zone" | "phoneCode") => {
+  const handleZoneSort = (field: "code" | "country" | "zone" | "phoneCode" | "isActive") => {
     if (zoneSortField === field) {
       setZoneSortOrder((o) => (o === "asc" ? "desc" : "asc"));
     } else {
@@ -548,6 +557,7 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
     const params = new URLSearchParams({
       ...(zoneService ? { service: zoneService } : {}),
       ...(zoneFilterBucket !== "all" ? { zone: zoneFilterBucket } : {}),
+      ...(zoneFilterStatus !== "all" ? { status: zoneFilterStatus } : {}),
       ...(debouncedZoneSearch.trim() ? { search: debouncedZoneSearch.trim() } : {}),
     });
     window.location.href = `/api/zones/export?${params}`;
@@ -586,6 +596,52 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
     }
   };
 
+  // Load all existing mappings (active + inactive) for the service selected in the Add/Edit dialog
+  useEffect(() => {
+    if (!zoneDialogOpen) {
+      setDialogServiceZones([]);
+      return;
+    }
+    const svc = debouncedDialogService.trim().toLowerCase();
+    if (!svc) {
+      setDialogServiceZones([]);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/zones?service=${encodeURIComponent(svc)}`, { cache: "no-store" })
+      .then((res) => res.json())
+      .then((json) => {
+        if (!cancelled) {
+          setDialogServiceZones(Array.isArray(json?.data) ? json.data : []);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setDialogServiceZones([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [zoneDialogOpen, debouncedDialogService]);
+
+  const otherServiceZones = useMemo(() => {
+    if (!editingZone) return dialogServiceZones;
+    return dialogServiceZones.filter((z) => z.id !== editingZone.id);
+  }, [dialogServiceZones, editingZone]);
+
+  const zoneDuplicateConflict = useMemo(
+    () =>
+      findDuplicateZoneEntry(
+        otherServiceZones,
+        {
+          code: zoneForm.code,
+          country: zoneForm.country,
+          service: zoneForm.service,
+        },
+        editingZone?.id
+      ),
+    [otherServiceZones, zoneForm.code, zoneForm.country, zoneForm.service, editingZone?.id]
+  );
+
   // Add / Edit Zone
   const openAddZone = () => {
     setEditingZone(null);
@@ -595,6 +651,7 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
       country: "",
       zone: "",
       phoneCode: "",
+      isActive: true,
     });
     setZoneDialogOpen(true);
   };
@@ -607,11 +664,39 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
       country: row.country,
       zone: row.zone,
       phoneCode: row.phoneCode ?? "",
+      isActive: row.isActive !== false,
     });
     setZoneDialogOpen(true);
   };
 
+  const handleToggleZoneStatus = async (row: ZoneRow) => {
+    const nextActive = row.isActive === false;
+    setZoneTogglingId(row.id);
+    try {
+      const res = await fetch(`/api/zones/entries/${row.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isActive: nextActive }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        toast.error(json.message || json.error || "Failed to update zone status");
+        return;
+      }
+      toast.success(
+        `${row.country} (${row.code}) marked as ${nextActive ? "Active" : "Inactive"}`
+      );
+      await fetchZones();
+    } finally {
+      setZoneTogglingId(null);
+    }
+  };
+
   const handleSaveZone = async () => {
+    if (zoneDuplicateConflict) {
+      toast.error(formatDuplicateZoneMessage(zoneDuplicateConflict, zoneForm.service));
+      return;
+    }
     setZoneSaving(true);
     try {
       const url = editingZone ? `/api/zones/entries/${editingZone.id}` : "/api/zones/entries";
@@ -1235,6 +1320,22 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
                       ))}
                     </SelectContent>
                   </Select>
+                  <Select
+                    value={zoneFilterStatus}
+                    onValueChange={(v) => {
+                      setZoneFilterStatus(v as "all" | "active" | "inactive");
+                      setZonePage(1);
+                    }}
+                  >
+                    <SelectTrigger className="h-8 w-32 text-xs rounded-lg">
+                      <SelectValue placeholder="All Status" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Status</SelectItem>
+                      <SelectItem value="active">Active</SelectItem>
+                      <SelectItem value="inactive">Inactive</SelectItem>
+                    </SelectContent>
+                  </Select>
                   {zoneMeta.filename && (
                     <button
                       type="button"
@@ -1299,6 +1400,7 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
                               { key: "country", label: "Country" },
                               { key: "zone", label: "Zone" },
                               { key: "phoneCode", label: "Phone Code" },
+                              { key: "isActive", label: "Status" },
                             ] as const
                           ).map((col) => (
                             <th key={col.key} className="px-3.5 py-2.5">
@@ -1318,19 +1420,26 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
                       <tbody className="divide-y divide-border/60">
                         {zonesLoading ? (
                           <tr>
-                            <td colSpan={5} className="py-10 text-center text-xs text-muted-foreground">
+                            <td colSpan={6} className="py-10 text-center text-xs text-muted-foreground">
                               Loading zone mappings…
                             </td>
                           </tr>
                         ) : zoneRows.length === 0 ? (
                           <tr>
-                            <td colSpan={5} className="py-10 text-center text-xs text-muted-foreground">
+                            <td colSpan={6} className="py-10 text-center text-xs text-muted-foreground">
                               No zone mappings found for {zoneServiceDisplay || zoneService}.
                             </td>
                           </tr>
                         ) : (
-                          zoneRows.map((row) => (
-                            <tr key={row.id} className="hover:bg-slate-50/80 dark:hover:bg-zinc-900/50">
+                          zoneRows.map((row) => {
+                            const isActive = row.isActive !== false;
+                            return (
+                            <tr
+                              key={row.id}
+                              className={`hover:bg-slate-50/80 dark:hover:bg-zinc-900/50 ${
+                                !isActive ? "opacity-65" : ""
+                              }`}
+                            >
                               <td className="px-3.5 py-2 font-mono font-semibold text-slate-700 dark:text-slate-200">
                                 {row.code}
                               </td>
@@ -1346,6 +1455,30 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
                               </td>
                               <td className="px-3.5 py-2 font-mono text-muted-foreground">
                                 {row.phoneCode || "—"}
+                              </td>
+                              <td className="px-3.5 py-2">
+                                <button
+                                  type="button"
+                                  disabled={zoneTogglingId === row.id}
+                                  onClick={() => void handleToggleZoneStatus(row)}
+                                  title={`Click to mark ${isActive ? "Inactive" : "Active"}`}
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border transition-colors cursor-pointer disabled:opacity-50 ${
+                                    isActive
+                                      ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900"
+                                      : "bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200 dark:bg-zinc-800 dark:text-slate-300 dark:border-zinc-700"
+                                  }`}
+                                >
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full ${
+                                      isActive ? "bg-emerald-500" : "bg-slate-400"
+                                    }`}
+                                  />
+                                  {zoneTogglingId === row.id
+                                    ? "…"
+                                    : isActive
+                                      ? "Active"
+                                      : "Inactive"}
+                                </button>
                               </td>
                               <td className="px-3.5 py-2 text-right whitespace-nowrap">
                                 <div className="inline-flex items-center gap-1">
@@ -1370,7 +1503,8 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
                                 </div>
                               </td>
                             </tr>
-                          ))
+                            );
+                          })
                         )}
                       </tbody>
                     </table>
@@ -1918,18 +2052,21 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
                         <th className="px-3 py-2">Country</th>
                         <th className="px-3 py-2">Code</th>
                         <th className="px-3 py-2">Zone</th>
+                        <th className="px-3 py-2">Status</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/60">
                       {lookupResult.zoneMatches.length === 0 ? (
                         <tr>
-                          <td colSpan={4} className="py-8 text-center text-xs text-muted-foreground">
+                          <td colSpan={5} className="py-8 text-center text-xs text-muted-foreground">
                             No matching zones found.
                           </td>
                         </tr>
                       ) : (
-                        lookupResult.zoneMatches.map((m) => (
-                          <tr key={m.id}>
+                        lookupResult.zoneMatches.map((m) => {
+                          const mActive = m.isActive !== false;
+                          return (
+                          <tr key={m.id} className={!mActive ? "opacity-65" : undefined}>
                             <td className="px-3 py-2 font-semibold">{m.service}</td>
                             <td className="px-3 py-2">{m.country}</td>
                             <td className="px-3 py-2 font-mono">{m.code}</td>
@@ -1940,8 +2077,20 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
                                 {m.zone}
                               </span>
                             </td>
+                            <td className="px-3 py-2">
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                  mActive
+                                    ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900"
+                                    : "bg-slate-100 text-slate-600 border-slate-300 dark:bg-zinc-800 dark:text-slate-300 dark:border-zinc-700"
+                                }`}
+                              >
+                                {mActive ? "Active" : "Inactive"}
+                              </span>
+                            </td>
                           </tr>
-                        ))
+                          );
+                        })
                       )}
                     </tbody>
                   </table>
@@ -2028,6 +2177,7 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
                 phoneCode: zoneForm.phoneCode,
               }}
               onChange={(next) => setZoneForm((p) => ({ ...p, ...next }))}
+              existingMappings={otherServiceZones}
               zoneField={
                 <div>
                   <Label className="text-xs mb-1 block">Zone</Label>
@@ -2039,13 +2189,48 @@ export function ZonesAndRatesManager({ defaultTab = "zones" }: { defaultTab?: "z
                 </div>
               }
             />
+            <div>
+              <Label className="text-xs mb-1.5 block">Status</Label>
+              <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setZoneForm((p) => ({ ...p, isActive: true }))}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                    zoneForm.isActive
+                      ? "bg-emerald-600 text-white shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Active
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setZoneForm((p) => ({ ...p, isActive: false }))}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                    !zoneForm.isActive
+                      ? "bg-slate-600 text-white shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Inactive
+                </button>
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Each country can only be assigned to one zone per service, whether Active or Inactive.
+              </p>
+            </div>
+            {zoneDuplicateConflict && (
+              <div className="rounded-lg border border-rose-200 bg-rose-50 dark:border-rose-900 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+                {formatDuplicateZoneMessage(zoneDuplicateConflict, zoneForm.service)} Edit that existing mapping to change its zone or status.
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setZoneDialogOpen(false)}>
               Cancel
             </Button>
             <Button
-              disabled={zoneSaving}
+              disabled={zoneSaving || Boolean(zoneDuplicateConflict)}
               onClick={() => void handleSaveZone()}
               className="bg-[#0057FF] hover:bg-[#0046CC] text-white"
             >

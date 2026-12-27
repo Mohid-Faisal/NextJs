@@ -456,7 +456,7 @@ export async function calculateMultiVendorRates(
 
   const [fixedCharge, zoneRows, vendorServices, allDbRates] = await Promise.all([
     prisma.fixedCharge.findFirst({ where: orgWhere(session, { weight: weightNumber }), orderBy: { weight: "asc" } }),
-    prisma.zone.findMany({ where: orgWhere(session, { country: { contains: String(destination) } }), select: { zone: true, country: true, service: true } }),
+    prisma.zone.findMany({ where: orgWhere(session, { country: { contains: String(destination) }, isActive: true }), select: { zone: true, country: true, service: true } }),
     prisma.vendorservice.findMany({ where: orgWhere(session) }),
     prisma.rate.findMany({ where: orgWhere(session, { docType: String(docType), weight: { gte: weightNumber } }), orderBy: { weight: "asc" } }),
   ]);

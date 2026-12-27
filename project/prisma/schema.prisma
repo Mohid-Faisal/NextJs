@@ -356,6 +356,7 @@ model Zone {
   zone           String
   service        String
   phoneCode      String?
+  isActive       Boolean @default(true)
 
   @@index([organizationId])
   @@index([organizationId, service])

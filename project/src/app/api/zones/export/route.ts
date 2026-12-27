@@ -9,11 +9,17 @@ export const GET = createHandler(
   async ({ session, searchParams }) => {
     const service = (searchParams.get("service") || "").trim().toLowerCase();
     const zone = (searchParams.get("zone") || "").trim();
+    const status = (searchParams.get("status") || "").trim().toLowerCase();
     const search = (searchParams.get("search") || "").trim();
 
     const where = orgWhere(session, {
       ...(service ? { service } : {}),
       ...(zone ? { zone } : {}),
+      ...(status === "active"
+        ? { isActive: true }
+        : status === "inactive"
+          ? { isActive: false }
+          : {}),
       ...(search
         ? {
             OR: [
@@ -32,10 +38,19 @@ export const GET = createHandler(
       take: 25000,
     });
 
-    const header = ["Service", "Code", "Country", "Zone", "Phone Code"].join(",");
+    const header = ["Service", "Code", "Country", "Zone", "Phone Code", "Status"].join(",");
     const body = rows
       .map((r) =>
-        [r.service, r.code, r.country, r.zone, r.phoneCode ?? ""].map(escapeCsvCell).join(",")
+        [
+          r.service,
+          r.code,
+          r.country,
+          r.zone,
+          r.phoneCode ?? "",
+          r.isActive === false ? "Inactive" : "Active",
+        ]
+          .map(escapeCsvCell)
+          .join(",")
       )
       .join("\n");
 

@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { createHandler, ok } from "@/lib/api/handler";
 import { orgWhere } from "@/lib/core/tenant";
 import { isExcelMime, parseZonesWorkbook, upsertRateFilename } from "@/lib/rates/parser";
+import { deduplicateParsedZones } from "@/lib/rates/zonesAndRatesUtils";
 
 export const POST = createHandler({ errorMessage: "Error processing file" }, async ({ req, session }) => {
   const formData = await req.formData();
@@ -11,11 +12,12 @@ export const POST = createHandler({ errorMessage: "Error processing file" }, asy
   if (!isExcelMime(file)) return ok({ success: false, message: "Invalid file type. Please upload an Excel file." }, 400);
 
   const svc = service.toLowerCase();
-  const parsedZones = await parseZonesWorkbook(Buffer.from(await file.arrayBuffer()), service);
+  const rawParsedZones = await parseZonesWorkbook(Buffer.from(await file.arrayBuffer()), service);
+  const { unique: parsedZones, skippedCount } = deduplicateParsedZones(rawParsedZones);
 
   await prisma.zone.deleteMany({ where: orgWhere(session, { service: svc }) });
   await prisma.zone.createMany({
-    data: parsedZones.map((z) => ({ ...z, organizationId: session.organizationId })),
+    data: parsedZones.map((z) => ({ ...z, isActive: true, organizationId: session.organizationId })),
     skipDuplicates: true,
   });
 
@@ -31,8 +33,12 @@ export const POST = createHandler({ errorMessage: "Error processing file" }, asy
 
   return ok({
     success: true,
-    message: `Zone list uploaded successfully for ${service}`,
+    message:
+      skippedCount > 0
+        ? `Zone list uploaded for ${service} (${skippedCount} duplicate country row${skippedCount === 1 ? "" : "s"} skipped)`
+        : `Zone list uploaded successfully for ${service}`,
     count: parsedZones.length,
+    skippedDuplicates: skippedCount,
     filename: file.name,
   });
 });
@@ -44,11 +50,17 @@ export const GET = createHandler(async ({ session, searchParams }) => {
   const svc = service.toLowerCase();
   const paginated = searchParams.get("paginated") === "true";
   const zoneFilter = (searchParams.get("zone") || "").trim();
+  const statusFilter = (searchParams.get("status") || "").trim().toLowerCase();
   const search = (searchParams.get("search") || "").trim();
 
   const where = orgWhere(session, {
     service: svc,
     ...(zoneFilter && zoneFilter !== "all" ? { zone: zoneFilter } : {}),
+    ...(statusFilter === "active"
+      ? { isActive: true }
+      : statusFilter === "inactive"
+        ? { isActive: false }
+        : {}),
     ...(search
       ? {
           OR: [
@@ -86,7 +98,9 @@ export const GET = createHandler(async ({ session, searchParams }) => {
           ? { zone: sortOrder }
           : requestedSort === "phoneCode"
             ? { phoneCode: sortOrder }
-            : { country: sortOrder };
+            : requestedSort === "isActive"
+              ? { isActive: sortOrder }
+              : { country: sortOrder };
 
     const [zones, total] = await Promise.all([
       prisma.zone.findMany({

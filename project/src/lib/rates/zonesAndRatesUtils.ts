@@ -4,6 +4,7 @@ export interface ZoneInput {
   zone?: unknown;
   service?: unknown;
   phoneCode?: unknown;
+  isActive?: unknown;
 }
 
 export interface NormalizedZoneInput {
@@ -12,6 +13,16 @@ export interface NormalizedZoneInput {
   zone: string;
   service: string;
   phoneCode: string | null;
+  isActive: boolean;
+}
+
+export interface ZoneUniquenessCandidate {
+  id?: number;
+  code: string;
+  country: string;
+  zone: string;
+  service: string;
+  isActive?: boolean | null;
 }
 
 export interface RateInput {
@@ -113,6 +124,15 @@ export function naturalZoneCompare(a: string, b: string): number {
   return sa.localeCompare(sb, undefined, { sensitivity: "base" });
 }
 
+function parseZoneActiveFlag(raw: unknown): boolean {
+  if (raw === undefined || raw === null || raw === "") return true;
+  if (typeof raw === "boolean") return raw;
+  if (typeof raw === "number") return raw !== 0;
+  const normalized = String(raw).trim().toLowerCase();
+  if (normalized === "false" || normalized === "0" || normalized === "inactive") return false;
+  return true;
+}
+
 export function validateZoneInput(
   raw: ZoneInput
 ): { ok: true; data: NormalizedZoneInput } | { ok: false; error: string } {
@@ -121,6 +141,7 @@ export function validateZoneInput(
   const zone = String(raw.zone ?? "").trim();
   const service = String(raw.service ?? "").trim().toLowerCase();
   const phoneCodeRaw = String(raw.phoneCode ?? "").trim();
+  const isActive = parseZoneActiveFlag(raw.isActive);
 
   if (!service) return { ok: false, error: "Service is required." };
   if (!country) return { ok: false, error: "Country name is required." };
@@ -139,8 +160,72 @@ export function validateZoneInput(
       zone,
       service,
       phoneCode: phoneCodeRaw || null,
+      isActive,
     },
   };
+}
+
+/**
+ * Returns the first existing zone row in the same service that already maps
+ * the same country code or country name (regardless of active/inactive status).
+ */
+export function findDuplicateZoneEntry<T extends ZoneUniquenessCandidate>(
+  existingRows: T[],
+  candidate: { code?: string | null; country?: string | null; service?: string | null },
+  excludeId?: number
+): T | null {
+  const svc = String(candidate.service ?? "").trim().toLowerCase();
+  const code = String(candidate.code ?? "").trim().toUpperCase();
+  const country = String(candidate.country ?? "").trim().toLowerCase();
+  if (!svc || (!code && !country)) return null;
+
+  for (const row of existingRows) {
+    if (excludeId !== undefined && row.id === excludeId) continue;
+    if (String(row.service ?? "").trim().toLowerCase() !== svc) continue;
+    const rowCode = String(row.code ?? "").trim().toUpperCase();
+    const rowCountry = String(row.country ?? "").trim().toLowerCase();
+    if ((code && rowCode && rowCode === code) || (country && rowCountry && rowCountry === country)) {
+      return row;
+    }
+  }
+  return null;
+}
+
+export function formatDuplicateZoneMessage(
+  duplicate: ZoneUniquenessCandidate,
+  serviceDisplay?: string
+): string {
+  const statusLabel = duplicate.isActive === false ? "Inactive" : "Active";
+  const codePart = duplicate.code ? ` (${duplicate.code})` : "";
+  const svcLabel = (serviceDisplay || duplicate.service || "").trim();
+  return `${duplicate.country}${codePart} is already assigned to ${duplicate.zone} (${statusLabel})${svcLabel ? ` for ${svcLabel}` : ""}.`;
+}
+
+export function deduplicateParsedZones<
+  T extends { code: string; country: string; service: string }
+>(entries: T[]): { unique: T[]; skippedCount: number } {
+  const seenCodes = new Set<string>();
+  const seenCountries = new Set<string>();
+  const unique: T[] = [];
+  let skippedCount = 0;
+
+  for (const entry of entries) {
+    const svc = String(entry.service ?? "").trim().toLowerCase();
+    const code = String(entry.code ?? "").trim().toUpperCase();
+    const country = String(entry.country ?? "").trim().toLowerCase();
+    const codeKey = code ? `${svc}::${code}` : "";
+    const countryKey = country ? `${svc}::${country}` : "";
+
+    if ((codeKey && seenCodes.has(codeKey)) || (countryKey && seenCountries.has(countryKey))) {
+      skippedCount += 1;
+      continue;
+    }
+    if (codeKey) seenCodes.add(codeKey);
+    if (countryKey) seenCountries.add(countryKey);
+    unique.push(entry);
+  }
+
+  return { unique, skippedCount };
 }
 
 export function validateRateInput(

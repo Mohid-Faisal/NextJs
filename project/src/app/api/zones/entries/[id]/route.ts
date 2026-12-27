@@ -1,7 +1,11 @@
 import { prisma } from "@/lib/prisma";
 import { createHandler, ok, parseIntId } from "@/lib/api/handler";
 import { orgWhere } from "@/lib/core/tenant";
-import { validateZoneInput } from "@/lib/rates/zonesAndRatesUtils";
+import {
+  findDuplicateZoneEntry,
+  formatDuplicateZoneMessage,
+  validateZoneInput,
+} from "@/lib/rates/zonesAndRatesUtils";
 
 export const PATCH = createHandler(
   { permission: "manage_statuses", errorMessage: "Failed to update zone mapping" },
@@ -19,9 +23,27 @@ export const PATCH = createHandler(
       zone: body.zone ?? existing.zone,
       service: body.service ?? existing.service,
       phoneCode: body.phoneCode !== undefined ? body.phoneCode : existing.phoneCode,
+      isActive: body.isActive !== undefined ? body.isActive : existing.isActive,
     });
     if (!validated.ok) {
       return ok({ success: false, message: validated.error }, 400);
+    }
+
+    const existingForService = await prisma.zone.findMany({
+      where: orgWhere(session, { service: validated.data.service }),
+      select: { id: true, code: true, country: true, zone: true, service: true, isActive: true },
+    });
+
+    const duplicate = findDuplicateZoneEntry(existingForService, validated.data, existing.id);
+    if (duplicate) {
+      return ok(
+        {
+          success: false,
+          message: formatDuplicateZoneMessage(duplicate, String(body.service ?? validated.data.service)),
+          duplicate,
+        },
+        409
+      );
     }
 
     const updated = await prisma.zone.update({

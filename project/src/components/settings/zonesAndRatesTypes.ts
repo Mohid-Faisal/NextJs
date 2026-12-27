@@ -6,6 +6,7 @@ export interface ZoneRow {
   zone: string;
   service: string;
   phoneCode?: string | null;
+  isActive?: boolean;
   uploadedAt?: string | null;
   filename?: string | null;
 }
@@ -77,6 +78,7 @@ export interface LookupZoneMatch {
   code: string;
   zone: string;
   phoneCode: string | null;
+  isActive?: boolean;
 }
 
 export interface LookupRateMatch {

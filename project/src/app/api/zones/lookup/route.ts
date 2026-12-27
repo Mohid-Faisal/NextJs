@@ -49,10 +49,11 @@ export const GET = createHandler(
       docType: string;
     }> = [];
 
-    if (zoneMatches.length > 0 && weight !== null && Number.isFinite(weight) && weight > 0) {
+    const activeZoneMatches = zoneMatches.filter((zm) => zm.isActive !== false);
+    if (activeZoneMatches.length > 0 && weight !== null && Number.isFinite(weight) && weight > 0) {
       // Find lowest weight slab >= requested weight per matched (service, zone)
       const uniquePairs = new Map<string, { service: string; zone: string }>();
-      for (const zm of zoneMatches) {
+      for (const zm of activeZoneMatches) {
         const key = `${zm.service.toLowerCase()}::${zm.zone.toLowerCase()}`;
         if (!uniquePairs.has(key)) uniquePairs.set(key, { service: zm.service, zone: zm.zone });
       }

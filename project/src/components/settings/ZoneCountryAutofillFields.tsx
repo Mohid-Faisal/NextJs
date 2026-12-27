@@ -22,15 +22,41 @@ export interface ZoneCountryValues {
   phoneCode: string;
 }
 
+export interface AssignedZoneInfo {
+  id?: number;
+  code: string;
+  country: string;
+  zone: string;
+  isActive?: boolean | null;
+}
+
 interface ZoneCountryAutofillFieldsProps {
   values: ZoneCountryValues;
   onChange: (next: Partial<ZoneCountryValues>) => void;
   zoneField: React.ReactNode;
+  existingMappings?: AssignedZoneInfo[];
+}
+
+function getAssignedInfo(
+  entry: CountryAutofillEntry,
+  existingMappings?: AssignedZoneInfo[]
+): AssignedZoneInfo | null {
+  if (!existingMappings || existingMappings.length === 0) return null;
+  const codeUpper = entry.code.toUpperCase();
+  const nameLower = entry.name.toLowerCase();
+  return (
+    existingMappings.find(
+      (m) =>
+        (m.code && m.code.trim().toUpperCase() === codeUpper) ||
+        (m.country && m.country.trim().toLowerCase() === nameLower)
+    ) ?? null
+  );
 }
 
 function CountryDropdown({
   options,
   selectedCode,
+  existingMappings,
   highlightedIndex,
   onHighlight,
   onSelect,
@@ -38,6 +64,7 @@ function CountryDropdown({
 }: {
   options: CountryAutofillEntry[];
   selectedCode: string | null;
+  existingMappings?: AssignedZoneInfo[];
   highlightedIndex: number;
   onHighlight: (index: number) => void;
   onSelect: (entry: CountryAutofillEntry) => void;
@@ -57,7 +84,7 @@ function CountryDropdown({
     <div
       ref={listRef}
       role="listbox"
-      className={`absolute top-full mt-1 z-[70] w-72 sm:w-80 max-w-[calc(100vw-3rem)] max-h-60 overflow-y-auto rounded-lg border border-border bg-popover text-popover-foreground shadow-xl py-1 ${
+      className={`absolute top-full mt-1 z-[70] w-80 sm:w-96 max-w-[calc(100vw-3rem)] max-h-60 overflow-y-auto rounded-lg border border-border bg-popover text-popover-foreground shadow-xl py-1 ${
         align === "right" ? "right-0" : "left-0"
       }`}
     >
@@ -69,25 +96,40 @@ function CountryDropdown({
         options.map((entry, idx) => {
           const isSelected = selectedCode === entry.code;
           const isHighlighted = idx === highlightedIndex;
+          const assigned = getAssignedInfo(entry, existingMappings);
+          const isDisabled = assigned !== null;
+          const assignedActive = assigned?.isActive !== false;
           return (
             <button
               key={entry.code}
               type="button"
               role="option"
               aria-selected={isSelected}
+              aria-disabled={isDisabled}
+              disabled={isDisabled}
               data-country-option-index={idx}
+              title={
+                isDisabled
+                  ? `Already in ${assigned.zone} (${assignedActive ? "Active" : "Inactive"})`
+                  : undefined
+              }
               onMouseDown={(e) => {
                 // Keep focus handling from dismissing the menu before click completes
                 e.preventDefault();
+                if (isDisabled) return;
                 onSelect(entry);
               }}
-              onMouseEnter={() => onHighlight(idx)}
-              className={`w-full px-3 py-2 text-left text-xs flex items-center gap-2.5 transition-colors cursor-pointer ${
-                isHighlighted
-                  ? "bg-accent text-accent-foreground"
-                  : isSelected
-                    ? "bg-blue-50/80 dark:bg-blue-950/40 text-foreground"
-                    : "text-foreground hover:bg-accent/70"
+              onMouseEnter={() => {
+                if (!isDisabled) onHighlight(idx);
+              }}
+              className={`w-full px-3 py-2 text-left text-xs flex items-center gap-2 transition-colors ${
+                isDisabled
+                  ? "opacity-55 cursor-not-allowed text-muted-foreground bg-muted/20"
+                  : isHighlighted
+                    ? "bg-accent text-accent-foreground cursor-pointer"
+                    : isSelected
+                      ? "bg-blue-50/80 dark:bg-blue-950/40 text-foreground cursor-pointer"
+                      : "text-foreground hover:bg-accent/70 cursor-pointer"
               }`}
             >
               <CountryFlagImg
@@ -96,13 +138,27 @@ function CountryDropdown({
                 className="w-5 h-3.5 object-cover rounded-[2px] border border-slate-200 dark:border-zinc-700 shrink-0"
               />
               <span className="flex-1 min-w-0 truncate font-medium">{entry.name}</span>
-              <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-muted text-muted-foreground shrink-0">
-                {entry.code}
-              </span>
-              <span className="font-mono text-[11px] text-muted-foreground min-w-[3.25rem] text-right shrink-0">
-                {entry.phoneCode || "—"}
-              </span>
-              {isSelected && (
+              {isDisabled ? (
+                <span
+                  className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap shrink-0 ${
+                    assignedActive
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900"
+                      : "bg-slate-100 text-slate-600 border-slate-200 dark:bg-zinc-800 dark:text-slate-300 dark:border-zinc-700"
+                  }`}
+                >
+                  {assigned.zone} · {assignedActive ? "Active" : "Inactive"}
+                </span>
+              ) : (
+                <>
+                  <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-muted text-muted-foreground shrink-0">
+                    {entry.code}
+                  </span>
+                  <span className="font-mono text-[11px] text-muted-foreground min-w-[3.25rem] text-right shrink-0">
+                    {entry.phoneCode || "—"}
+                  </span>
+                </>
+              )}
+              {isSelected && !isDisabled && (
                 <Check className="w-3.5 h-3.5 text-[#0057FF] dark:text-sky-400 shrink-0" />
               )}
             </button>
@@ -133,6 +189,7 @@ export function ZoneCountryAutofillFields({
   values,
   onChange,
   zoneField,
+  existingMappings,
 }: ZoneCountryAutofillFieldsProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [openField, setOpenField] = useState<CountryAutofillField | null>(null);
@@ -236,6 +293,17 @@ export function ZoneCountryAutofillFields({
     }
   };
 
+  const findNextEnabledIndex = (from: number, step: 1 | -1) => {
+    if (options.length === 0) return 0;
+    for (let i = 1; i <= options.length; i++) {
+      const idx = (from + step * i + options.length) % options.length;
+      if (!getAssignedInfo(options[idx], existingMappings)) {
+        return idx;
+      }
+    }
+    return from;
+  };
+
   const handleKeyDown = (field: CountryAutofillField, e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Escape") {
       if (openField === field) {
@@ -253,9 +321,7 @@ export function ZoneCountryAutofillFields({
         openFor(field);
         return;
       }
-      setHighlightedIndex((prev) =>
-        options.length === 0 ? 0 : (prev + 1) % options.length
-      );
+      setHighlightedIndex((prev) => findNextEnabledIndex(prev, 1));
       return;
     }
 
@@ -265,15 +331,13 @@ export function ZoneCountryAutofillFields({
         openFor(field);
         return;
       }
-      setHighlightedIndex((prev) =>
-        options.length === 0 ? 0 : (prev - 1 + options.length) % options.length
-      );
+      setHighlightedIndex((prev) => findNextEnabledIndex(prev, -1));
       return;
     }
 
     if (e.key === "Enter" && openField === field && options.length > 0) {
       const chosen = options[Math.min(highlightedIndex, options.length - 1)];
-      if (chosen) {
+      if (chosen && !getAssignedInfo(chosen, existingMappings)) {
         e.preventDefault();
         applyCountry(chosen);
       }
@@ -327,6 +391,7 @@ export function ZoneCountryAutofillFields({
             <CountryDropdown
               options={options}
               selectedCode={matchedCountry?.code ?? null}
+              existingMappings={existingMappings}
               highlightedIndex={highlightedIndex}
               onHighlight={setHighlightedIndex}
               onSelect={applyCountry}
@@ -358,6 +423,7 @@ export function ZoneCountryAutofillFields({
             <CountryDropdown
               options={options}
               selectedCode={matchedCountry?.code ?? null}
+              existingMappings={existingMappings}
               highlightedIndex={highlightedIndex}
               onHighlight={setHighlightedIndex}
               onSelect={applyCountry}
@@ -386,6 +452,7 @@ export function ZoneCountryAutofillFields({
             <CountryDropdown
               options={options}
               selectedCode={matchedCountry?.code ?? null}
+              existingMappings={existingMappings}
               highlightedIndex={highlightedIndex}
               onHighlight={setHighlightedIndex}
               onSelect={applyCountry}

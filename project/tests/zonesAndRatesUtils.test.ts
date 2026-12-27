@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import {
   buildRateMatrix,
   computeCoveragePct,
+  deduplicateParsedZones,
   escapeCsvCell,
+  findDuplicateZoneEntry,
+  formatDuplicateZoneMessage,
   formatExactCurrency,
   formatExactNumber,
   matchZoneQuery,
@@ -101,5 +104,85 @@ const rows = [
 assert.equal(matchZoneQuery(rows, "US").length, 1);
 assert.equal(matchZoneQuery(rows, "971")[0].code, "AE");
 assert.equal(matchZoneQuery(rows, "united").length, 3);
+
+// isActive parsing in validateZoneInput
+const zInactive = validateZoneInput({
+  code: "pk",
+  country: "Pakistan",
+  zone: "Zone 1",
+  service: "DHL_PK",
+  isActive: false,
+});
+assert.equal(zInactive.ok, true);
+if (zInactive.ok) {
+  assert.equal(zInactive.data.isActive, false);
+}
+const zDefaultActive = validateZoneInput({
+  code: "ae",
+  country: "United Arab Emirates",
+  zone: "Zone 2",
+  service: "DHL_PK",
+});
+assert.equal(zDefaultActive.ok, true);
+if (zDefaultActive.ok) {
+  assert.equal(zDefaultActive.data.isActive, true);
+}
+
+// findDuplicateZoneEntry enforces uniqueness across active & inactive rows per service
+const existingZoneEntries = [
+  { id: 1, code: "US", country: "United States", zone: "Zone 4", service: "dhl_pk", isActive: true },
+  { id: 2, code: "GB", country: "United Kingdom", zone: "Zone 3", service: "dhl_pk", isActive: false },
+];
+const dupByCode = findDuplicateZoneEntry(existingZoneEntries, {
+  code: "us",
+  country: "USA",
+  service: "DHL_PK",
+});
+assert.equal(dupByCode?.id, 1);
+assert.equal(
+  formatDuplicateZoneMessage(dupByCode!, "DHL_PK"),
+  "United States (US) is already assigned to Zone 4 (Active) for DHL_PK."
+);
+
+const dupInactive = findDuplicateZoneEntry(existingZoneEntries, {
+  code: "UK",
+  country: "united kingdom",
+  service: "dhl_pk",
+});
+assert.equal(dupInactive?.id, 2);
+assert.equal(
+  formatDuplicateZoneMessage(dupInactive!, "DHL_PK"),
+  "United Kingdom (GB) is already assigned to Zone 3 (Inactive) for DHL_PK."
+);
+
+// Editing the same entry is allowed
+assert.equal(
+  findDuplicateZoneEntry(
+    existingZoneEntries,
+    { code: "US", country: "United States", service: "dhl_pk" },
+    1
+  ),
+  null
+);
+
+// Same country in a different service is allowed
+assert.equal(
+  findDuplicateZoneEntry(existingZoneEntries, {
+    code: "US",
+    country: "United States",
+    service: "ups_pk",
+  }),
+  null
+);
+
+// deduplicateParsedZones
+const deduped = deduplicateParsedZones([
+  { code: "US", country: "United States", zone: "Zone 4", service: "dhl_pk" },
+  { code: "US", country: "United States", zone: "Zone 6", service: "dhl_pk" },
+  { code: "AE", country: "United Arab Emirates", zone: "Zone 2", service: "dhl_pk" },
+  { code: "US", country: "United States", zone: "Zone 5", service: "ups_pk" },
+]);
+assert.equal(deduped.unique.length, 3);
+assert.equal(deduped.skippedCount, 1);
 
 console.log("ALL_ZONES_RATES_ASSERTIONS_PASSED");
