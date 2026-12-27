@@ -8,9 +8,12 @@ export const GET = createHandler(
   async ({ session }) => {
     const base = orgWhere(session, {});
 
+    const orgId = session.organizationId;
+
     const [
       serviceModes,
-      zoneRows,
+      zoneAggRows,
+      zoneCountryTotalRows,
       zoneFiles,
       zoneUploads,
       rateRows,
@@ -18,16 +21,40 @@ export const GET = createHandler(
       rateGroupsByVendor,
       docTypeGroups,
       zoneBucketGroups,
+      rateZoneCombos,
+      rateDocCombos,
     ] = await Promise.all([
       prisma.serviceMode.findMany({
         where: base,
         select: { id: true, name: true },
         orderBy: { name: "asc" },
       }),
-      prisma.zone.findMany({
-        where: base,
-        select: { service: true, country: true, zone: true },
-      }),
+      prisma.$queryRaw<
+        Array<{
+          svcLower: string;
+          displayName: string;
+          cnt: bigint | number;
+          countries: bigint | number;
+          zones: bigint | number;
+        }>
+      >`
+        SELECT
+          LOWER(service) AS svcLower,
+          MIN(service) AS displayName,
+          COUNT(*) AS cnt,
+          COUNT(DISTINCT CASE WHEN country IS NOT NULL AND country <> '' THEN LOWER(country) END) AS countries,
+          COUNT(DISTINCT CASE WHEN zone IS NOT NULL AND zone <> '' THEN zone END) AS zones
+        FROM Zone
+        WHERE organizationId = ${orgId}
+        GROUP BY LOWER(service)
+      `,
+      prisma.$queryRaw<Array<{ uniqueCountries: bigint | number }>>`
+        SELECT COUNT(DISTINCT LOWER(country)) AS uniqueCountries
+        FROM Zone
+        WHERE organizationId = ${orgId}
+          AND country IS NOT NULL
+          AND country <> ''
+      `,
       prisma.filename.findMany({
         where: orgWhere(session, { fileType: "zone" }),
         select: { service: true, filename: true, uploadedAt: true },
@@ -64,10 +91,6 @@ export const GET = createHandler(
         where: base,
         _count: { _all: true },
       }),
-    ]);
-
-    // Zone distinct metadata per vendor+service for rate lists
-    const [rateZoneCombos, rateDocCombos] = await Promise.all([
       prisma.rate.findMany({
         where: base,
         select: { vendor: true, service: true, zone: true },
@@ -81,35 +104,27 @@ export const GET = createHandler(
     ]);
 
     // Build zone aggregates per service (lowercased)
-    const uniqueCountries = new Set<string>();
-    const zoneAgg = new Map<
-      string,
-      { count: number; countries: Set<string>; zones: Set<string>; displayName: string }
-    >();
     const serviceDisplayByLower = new Map<string, string>();
     for (const sm of serviceModes) {
       serviceDisplayByLower.set(sm.name.toLowerCase(), sm.name);
     }
 
-    for (const z of zoneRows) {
-      const svcLower = z.service.toLowerCase();
-      let bucket = zoneAgg.get(svcLower);
-      if (!bucket) {
-        bucket = {
-          count: 0,
-          countries: new Set(),
-          zones: new Set(),
-          displayName: serviceDisplayByLower.get(svcLower) || z.service,
-        };
-        zoneAgg.set(svcLower, bucket);
-      }
-      bucket.count++;
-      if (z.country) {
-        bucket.countries.add(z.country.toLowerCase());
-        uniqueCountries.add(z.country.toLowerCase());
-      }
-      if (z.zone) bucket.zones.add(z.zone);
+    let totalZoneMappings = 0;
+    const zoneAgg = new Map<
+      string,
+      { count: number; countries: number; zones: number; displayName: string }
+    >();
+    for (const row of zoneAggRows) {
+      const count = Number(row.cnt ?? 0);
+      totalZoneMappings += count;
+      zoneAgg.set(row.svcLower, {
+        count,
+        countries: Number(row.countries ?? 0),
+        zones: Number(row.zones ?? 0),
+        displayName: serviceDisplayByLower.get(row.svcLower) || row.displayName,
+      });
     }
+    const totalCountries = Number(zoneCountryTotalRows[0]?.uniqueCountries ?? 0);
 
     const zoneFileMap = new Map<string, { filename: string; uploadedAt: string | null }>();
     let lastZoneUploadAt: Date | null = null;
@@ -166,8 +181,8 @@ export const GET = createHandler(
           displayName,
           uploaded: Boolean(agg && agg.count > 0),
           count: agg?.count ?? 0,
-          countries: agg?.countries.size ?? 0,
-          zones: agg?.zones.size ?? 0,
+          countries: agg?.countries ?? 0,
+          zones: agg?.zones ?? 0,
           filename: fMeta?.filename || null,
           uploadedAt: fMeta?.uploadedAt ?? null,
           linkedVendors: Array.from(vendorsBySvc.get(svcLower) ?? []).sort((a, b) =>
@@ -281,11 +296,11 @@ export const GET = createHandler(
     return ok({
       success: true,
       stats: {
-        totalZoneMappings: zoneRows.length,
+        totalZoneMappings,
         totalZoneServices: zoneServices.length,
         configuredZoneServices,
         totalServiceModes: serviceModes.length,
-        totalCountries: uniqueCountries.size,
+        totalCountries,
         totalRateLists: rateLists.length,
         totalRateEntries,
         totalVendorsWithRates: vendorCoverage.length,

@@ -456,15 +456,30 @@ export async function calculateMultiVendorRates(
   if (Number.isNaN(weightNumber) || weightNumber <= 0) return { status: 400, payload: { error: "Weight must be a valid positive number." } };
 
   const hasIsActive = await ensureZoneIsActiveColumn();
-  const [fixedCharge, zoneRows, vendorServices, allDbRates] = await Promise.all([
+  const [fixedCharge, zoneRows, vendorServices] = await Promise.all([
     prisma.fixedCharge.findFirst({ where: orgWhere(session, { weight: weightNumber }), orderBy: { weight: "asc" } }),
     prisma.zone.findMany({ where: orgWhere(session, { country: { contains: String(destination) }, ...(hasIsActive ? { isActive: true } : {}) }), select: { zone: true, country: true, service: true } }),
-    prisma.vendorservice.findMany({ where: orgWhere(session) }),
-    prisma.rate.findMany({ where: orgWhere(session, { docType: String(docType), weight: { gte: weightNumber } }), orderBy: { weight: "asc" } }),
+    prisma.vendorservice.findMany({ where: orgWhere(session), select: { service: true } }),
   ]);
   if (!zoneRows.length) return { status: 404, payload: { error: `No zones found for destination: ${destination}` } };
 
   const activeServices = new Set(vendorServices.map((vs) => vs.service.toLowerCase()));
+  const matchedServices = Array.from(
+    new Set(zoneRows.map((z) => z.service).filter((s) => activeServices.has(s.toLowerCase())))
+  );
+  if (!matchedServices.length) {
+    return { status: 404, payload: { error: `No rates found for destination: ${destination}, document type: ${docType}, and weight: ${weightNumber}kg` } };
+  }
+
+  const allDbRates = await prisma.rate.findMany({
+    where: orgWhere(session, {
+      service: { in: matchedServices },
+      docType: String(docType),
+      weight: { gte: weightNumber },
+    }),
+    select: { service: true, zone: true, vendor: true, weight: true, price: true },
+    orderBy: { weight: "asc" },
+  });
   const rateIndex = new Map<string, (typeof allDbRates)[0][]>();
   for (const r of allDbRates) {
     const key = `${r.service.toLowerCase()}|${normalizeRateZoneKey(r.zone)}`;

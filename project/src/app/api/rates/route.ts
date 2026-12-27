@@ -96,22 +96,16 @@ export const GET = createHandler(async ({ session, searchParams }) => {
     ...(vendor ? { vendor } : {}),
   });
 
-  const [distinctDocTypes, distinctZones] = await Promise.all([
-    prisma.rate.findMany({ where: baseFilter, select: { docType: true }, distinct: ["docType"] }),
-    prisma.rate.findMany({ where: baseFilter, select: { zone: true }, distinct: ["zone"] }),
-  ]);
-
-  const meta = {
-    docTypes: distinctDocTypes.map((d) => d.docType).filter(Boolean),
-    zones: distinctZones.map((z) => z.zone).filter(Boolean),
-  };
-
   if (isMatrix) {
-    const rates = await prisma.rate.findMany({
-      where,
-      orderBy: [{ docType: "asc" }, { weight: "asc" }, { zone: "asc" }],
-      take: 5000,
-    });
+    const [distinctDocTypes, distinctZones, rates] = await Promise.all([
+      prisma.rate.findMany({ where: baseFilter, select: { docType: true }, distinct: ["docType"] }),
+      prisma.rate.findMany({ where: baseFilter, select: { zone: true }, distinct: ["zone"] }),
+      prisma.rate.findMany({
+        where,
+        orderBy: [{ docType: "asc" }, { weight: "asc" }, { zone: "asc" }],
+        take: 5000,
+      }),
+    ]);
     return ok({
       success: rates.length > 0,
       data: rates,
@@ -119,14 +113,22 @@ export const GET = createHandler(async ({ session, searchParams }) => {
       page: 1,
       limit: rates.length,
       totalPages: 1,
-      ...meta,
+      docTypes: distinctDocTypes.map((d) => d.docType).filter(Boolean),
+      zones: distinctZones.map((z) => z.zone).filter(Boolean),
     });
   }
 
-  const [rates, total] = await Promise.all([
+  const [distinctDocTypes, distinctZones, rates, total] = await Promise.all([
+    prisma.rate.findMany({ where: baseFilter, select: { docType: true }, distinct: ["docType"] }),
+    prisma.rate.findMany({ where: baseFilter, select: { zone: true }, distinct: ["zone"] }),
     prisma.rate.findMany({ skip, take: limit, where, orderBy }),
     prisma.rate.count({ where }),
   ]);
+
+  const meta = {
+    docTypes: distinctDocTypes.map((d) => d.docType).filter(Boolean),
+    zones: distinctZones.map((z) => z.zone).filter(Boolean),
+  };
 
   if (rates.length === 0) {
     return ok({
@@ -158,8 +160,10 @@ export const DELETE = createHandler({ errorMessage: "Failed to delete rates" }, 
     return ok({ success: false, message: "Vendor and service are required for deletion" }, 400);
   }
 
-  const deleted = await prisma.rate.deleteMany({ where: orgWhere(session, { vendor, service }) });
-  await prisma.filename.deleteMany({ where: orgWhere(session, { vendor, service, fileType: "rate" }) }).catch(() => {});
+  const [deleted] = await Promise.all([
+    prisma.rate.deleteMany({ where: orgWhere(session, { vendor, service }) }),
+    prisma.filename.deleteMany({ where: orgWhere(session, { vendor, service, fileType: "rate" }) }).catch(() => {}),
+  ]);
 
   return ok({
     success: true,

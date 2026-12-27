@@ -41,11 +41,12 @@ function buildEntry(
 }
 
 async function loadShipmentHistory(session: Parameters<typeof orgWhere>[0], id: number) {
-  const shipment = await prisma.shipment.findFirst({ where: orgWhere(session, { id }) });
+  const shipment = await prisma.shipment.findFirst({
+    where: orgWhere(session, { id }),
+    select: { trackingStatusHistory: true },
+  });
   if (!shipment) throw new HttpError(404, "Shipment not found");
-  return parseTrackingHistory(
-    (shipment as { trackingStatusHistory?: unknown }).trackingStatusHistory
-  );
+  return parseTrackingHistory(shipment.trackingStatusHistory);
 }
 
 export const GET = createHandler(
