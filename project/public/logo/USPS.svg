@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 96" role="img" aria-label="USPS">
+  <rect x="4" y="4" width="272" height="88" rx="14" fill="#333366"/>
+  <path d="M22 66 L192 66 L184 74 L14 74 Z" fill="#E71921"/>
+  <path d="M198 66 L264 66 L256 74 L190 74 Z" fill="#FFFFFF" opacity="0.92"/>
+  <path d="M24 22 H92 C104 22 108 32 98 42 C92 48 80 54 64 56 L18 56 Z" fill="#FFFFFF"/>
+  <path d="M38 30 L84 30 C90 30 91 34 86 38 L78 44 L48 44 L56 36 L34 36 Z" fill="#333366"/>
+  <text x="112" y="54" font-family="Arial Black, Arial, Helvetica, sans-serif" font-weight="900" font-style="italic" font-size="44" letter-spacing="1.5" fill="#FFFFFF">USPS</text>
+</svg>

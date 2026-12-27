@@ -99,6 +99,12 @@ function getCarrierLogoPath(name: string): string | null {
   if (upper.includes("DHL")) return "/logo/DHL.png";
   if (upper.includes("FEDEX")) return "/logo/FedEx.png";
   if (upper.includes("UPS")) return "/logo/UPS.png";
+  if (upper.includes("USPS")) return "/logo/USPS.svg";
+  if (upper.includes("DPD")) return "/logo/DPD.png";
+  if (upper.includes("ARAMEX")) return "/logo/Aramex.png";
+  if (upper.includes("SKYNET")) return "/logo/Skynet.png";
+  if (upper.includes("PARCELFORCE") || upper.includes("PARCEL FORCE")) return "/logo/Parcelforce.png";
+  if (upper.includes("PAKISTAN POST") || upper.includes("PAKPOST")) return "/logo/PakistanPost.png";
   return null;
 }
 
