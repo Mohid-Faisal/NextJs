@@ -11,7 +11,7 @@ export const GET = createHandler(
   },
   async ({ searchParams }) => {
     const flags = await getPublicToolsFlags();
-    if (flags.disabled || !flags.hsCodeEnabled) {
+    if (!flags.hsCodeEnabled) {
       return ok({ success: false, error: "HS Code Checker is currently disabled." }, 403);
     }
 

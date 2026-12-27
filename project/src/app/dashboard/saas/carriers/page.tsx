@@ -434,7 +434,6 @@ function CarrierCard({
 
 function PublicToolsIntegrationsSection() {
   const [origin, setOrigin] = useState("");
-  const [publicToolsDisabled, setPublicToolsDisabled] = useState(true);
   const [remoteAreaEnabled, setRemoteAreaEnabled] = useState(false);
   const [hsCodeEnabled, setHsCodeEnabled] = useState(false);
   const [savingKey, setSavingKey] = useState<"remoteArea" | "hsCode" | null>(null);
@@ -447,7 +446,6 @@ function PublicToolsIntegrationsSection() {
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!active || !data) return;
-        setPublicToolsDisabled(Boolean(data.disabled));
         setRemoteAreaEnabled(Boolean(data.remoteAreaEnabled));
         setHsCodeEnabled(Boolean(data.hsCodeEnabled));
       })
@@ -472,7 +470,6 @@ function PublicToolsIntegrationsSection() {
         toast.error(json.error || "Failed to save public tool configuration");
         return;
       }
-      setPublicToolsDisabled(Boolean(json.disabled));
       setRemoteAreaEnabled(Boolean(json.remoteAreaEnabled));
       setHsCodeEnabled(Boolean(json.hsCodeEnabled));
       window.dispatchEvent(new Event("publicToolsUpdated"));
@@ -521,16 +518,8 @@ function PublicToolsIntegrationsSection() {
         </p>
       </div>
 
-      {publicToolsDisabled && (remoteAreaEnabled || hsCodeEnabled) && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50/80 dark:border-amber-900/50 dark:bg-amber-950/30 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300">
-          Note: Global <strong>Public tools</strong> is currently turned OFF in the top navbar. Turn it ON for visitors to see and access active tools on the landing page.
-        </div>
-      )}
-
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-        {cards.map((tool) => {
-          const isEffectiveActive = !publicToolsDisabled && tool.enabled;
-          return (
+        {cards.map((tool) => (
             <div
               key={tool.key}
               className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-3.5 shadow-xs flex flex-col gap-3"
@@ -546,12 +535,12 @@ function PublicToolsIntegrationsSection() {
                 </div>
                 <span
                   className={`inline-flex items-center px-2 py-0.5 rounded text-[9px] font-bold tracking-wider border shrink-0 ${
-                    isEffectiveActive
+                    tool.enabled
                       ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900"
                       : "bg-slate-100 text-slate-600 border-slate-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700"
                   }`}
                 >
-                  {isEffectiveActive ? "ACTIVE" : tool.enabled ? "PAUSED" : "INACTIVE"}
+                  {tool.enabled ? "ACTIVE" : "INACTIVE"}
                 </span>
               </div>
 
@@ -605,8 +594,7 @@ function PublicToolsIntegrationsSection() {
                 </Button>
               </div>
             </div>
-          );
-        })}
+        ))}
       </div>
     </div>
   );

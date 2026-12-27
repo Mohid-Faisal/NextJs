@@ -35,7 +35,7 @@ export const GET = createHandler(
   },
   async ({ searchParams }) => {
     const flags = await getPublicToolsFlags();
-    if (flags.disabled || !flags.remoteAreaEnabled) {
+    if (!flags.remoteAreaEnabled) {
       return ok({ success: false, error: "Remote Area Lookup is currently disabled." }, 403);
     }
 

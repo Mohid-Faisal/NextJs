@@ -67,7 +67,6 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: { onToggleSid
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [companyName, setCompanyName] = useState("");
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [publicToolsDisabled, setPublicToolsDisabled] = useState(true);
   const [language, setLanguage] = useState("English");
   const [languageDialogOpen, setLanguageDialogOpen] = useState(false);
   const [languageSearch, setLanguageSearch] = useState("");
@@ -249,26 +248,6 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: { onToggleSid
     return () => { active = false; clearInterval(id); };
   }, []);
 
-  useEffect(() => {
-    fetch("/api/public-tools", { cache: "no-store", credentials: "include" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => { if (data) setPublicToolsDisabled(Boolean(data.disabled)); })
-      .catch((e) => console.error("Failed to load public tools flag", e));
-  }, []);
-
-  const handleTogglePublicTools = async () => {
-    const prev = publicToolsDisabled;
-    setPublicToolsDisabled(!prev);
-    try {
-      const res = await fetch("/api/public-tools", {
-        method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ disabled: !prev }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) { setPublicToolsDisabled(prev); console.error("Failed to update public tools flag", data?.error || res.status); return; }
-      setPublicToolsDisabled(Boolean(data?.disabled));
-    } catch (e) { setPublicToolsDisabled(prev); console.error("Failed to update public tools flag", e); }
-  };
-
   const handleLogout = async () => {
     clearClientSessionCache();
     clearCachedPermissionState();
@@ -327,11 +306,6 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: { onToggleSid
           <Link href="/dashboard/remote-area-lookup" className={`flex items-center gap-2 px-3 py-2 rounded-lg transition-colors duration-200 bg-linear-to-r from-purple-500 to-pink-600 text-white hover:from-purple-600 hover:to-pink-700 ${pathname.startsWith("/dashboard/remote-area-lookup") ? "ring-2 ring-purple-300 dark:ring-purple-700" : ""}`} title="Remote Area Lookup">
             <Search className="w-5 h-5" /><span className="text-sm font-medium">Remote Area Lookup</span>
           </Link>
-        )}
-        {isSuperAdmin && (
-          <button type="button" onClick={() => void handleTogglePublicTools()} className={`px-3 py-2 rounded-lg text-xs font-medium border transition-colors duration-200 ${publicToolsDisabled ? "border-red-400 text-red-600 bg-red-50" : "border-emerald-400 text-emerald-700 bg-emerald-50"}`} title="Toggle public tools availability for all visitors">
-            {publicToolsDisabled ? "Public tools OFF" : "Public tools ON"}
-          </button>
         )}
         {isFullscreenSupported && (
           <button onClick={toggleFullscreen} className="text-gray-500 dark:text-gray-300 hover:text-gray-700 dark:hover:text-gray-100 transition-colors duration-200 p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700" title={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}>

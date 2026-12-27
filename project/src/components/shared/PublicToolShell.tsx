@@ -35,7 +35,7 @@ export function PublicToolShell({
         const toolBlocked =
           (toolFlag === "remoteArea" && data.remoteAreaEnabled === false) ||
           (toolFlag === "hsCode" && data.hsCodeEnabled === false);
-        setDisabled(Boolean(data.disabled) || toolBlocked);
+        setDisabled(toolBlocked);
       })
       .catch((e) => console.error("Failed to load public tools flag", e));
     return () => { active = false; };

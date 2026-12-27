@@ -1,33 +1,27 @@
 import { prisma } from "@/lib/prisma";
 
-export const PUBLIC_TOOLS_DISABLED_KEY = "public_tools_disabled";
 export const PUBLIC_REMOTE_AREA_KEY = "public_remote_area_enabled";
 export const PUBLIC_HS_CODE_KEY = "public_hs_code_enabled";
 
 export interface PublicToolsFlags {
-  disabled: boolean;
   remoteAreaEnabled: boolean;
   hsCodeEnabled: boolean;
 }
 
 export async function getPublicToolsFlags(): Promise<PublicToolsFlags> {
   try {
-    const [globalRow, remoteAreaRow, hsCodeRow] = await Promise.all([
-      prisma.appSetting.findUnique({ where: { key: PUBLIC_TOOLS_DISABLED_KEY } }),
+    const [remoteAreaRow, hsCodeRow] = await Promise.all([
       prisma.appSetting.findUnique({ where: { key: PUBLIC_REMOTE_AREA_KEY } }),
       prisma.appSetting.findUnique({ where: { key: PUBLIC_HS_CODE_KEY } }),
     ]);
 
-    const disabled = globalRow?.value == null ? true : globalRow.value !== "false";
-    const remoteAreaEnabled =
-      remoteAreaRow?.value == null ? !disabled : remoteAreaRow.value === "true";
-    const hsCodeEnabled =
-      hsCodeRow?.value == null ? !disabled : hsCodeRow.value === "true";
-
-    return { disabled, remoteAreaEnabled, hsCodeEnabled };
+    return {
+      remoteAreaEnabled: remoteAreaRow?.value === "true",
+      hsCodeEnabled: hsCodeRow?.value === "true",
+    };
   } catch (e) {
     console.error("getPublicToolsFlags error", e);
-    return { disabled: true, remoteAreaEnabled: false, hsCodeEnabled: false };
+    return { remoteAreaEnabled: false, hsCodeEnabled: false };
   }
 }
 

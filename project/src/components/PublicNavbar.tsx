@@ -15,7 +15,6 @@ const NAV_LINKS = [
 ];
 
 type ToolsFlags = {
-  disabled: boolean;
   remoteAreaEnabled: boolean;
   hsCodeEnabled: boolean;
 };
@@ -28,7 +27,6 @@ export default function PublicNavbar() {
   const [toolsOpen, setToolsOpen] = useState(false);
   const [mobileToolsOpen, setMobileToolsOpen] = useState(true);
   const [toolsFlags, setToolsFlags] = useState<ToolsFlags>({
-    disabled: true,
     remoteAreaEnabled: false,
     hsCodeEnabled: false,
   });
@@ -51,7 +49,6 @@ export default function PublicNavbar() {
         .then((data) => {
           if (!active || !data) return;
           setToolsFlags({
-            disabled: Boolean(data.disabled),
             remoteAreaEnabled: Boolean(data.remoteAreaEnabled),
             hsCodeEnabled: Boolean(data.hsCodeEnabled),
           });
@@ -84,32 +81,30 @@ export default function PublicNavbar() {
     };
   }, [toolsOpen]);
 
-  const activeToolItems = !toolsFlags.disabled
-    ? [
-        ...(toolsFlags.remoteAreaEnabled
-          ? [
-              {
-                href: "/tools/remote-area-lookup",
-                label: "Remote Area Lookup",
-                description: "Check DHL, FedEx & UPS remote areas",
-                icon: MapPin,
-                iconCls: "text-sky-600 bg-sky-50",
-              },
-            ]
-          : []),
-        ...(toolsFlags.hsCodeEnabled
-          ? [
-              {
-                href: "/tools/hs-code-checker",
-                label: "HS Code Checker",
-                description: "Look up customs tariff codes",
-                icon: FileCode2,
-                iconCls: "text-indigo-600 bg-indigo-50",
-              },
-            ]
-          : []),
-      ]
-    : [];
+  const activeToolItems = [
+    ...(toolsFlags.remoteAreaEnabled
+      ? [
+          {
+            href: "/tools/remote-area-lookup",
+            label: "Remote Area Lookup",
+            description: "Check DHL, FedEx & UPS remote areas",
+            icon: MapPin,
+            iconCls: "text-sky-600 bg-sky-50",
+          },
+        ]
+      : []),
+    ...(toolsFlags.hsCodeEnabled
+      ? [
+          {
+            href: "/tools/hs-code-checker",
+            label: "HS Code Checker",
+            description: "Look up customs tariff codes",
+            icon: FileCode2,
+            iconCls: "text-indigo-600 bg-indigo-50",
+          },
+        ]
+      : []),
+  ];
 
   const isToolsActive =
     pathname.startsWith("/tools/remote-area-lookup") ||
