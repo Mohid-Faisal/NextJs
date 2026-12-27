@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { Country } from "country-state-city";
+import { Prisma } from "@prisma/client";
+import Country from "country-state-city/lib/country";
 import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/auth/requireApiSession";
 import { orgWhere } from "@/lib/tenant/prismaScope";
 import {
   getCarrierLogo,
+  getCountrySearchAliases,
   isCityMatch,
   isPostalMatch,
+  normalizePostal,
 } from "@/lib/remoteAreas/remoteAreaUtils";
 
 const CORE_CARRIERS = [
@@ -14,6 +17,17 @@ const CORE_CARRIERS = [
   { key: "FEDEX", name: "FedEx", logo: "/logo/FedEx.png" },
   { key: "UPS", name: "UPS", logo: "/logo/UPS.png" },
 ];
+
+type CandidateRow = {
+  id: number;
+  company: string;
+  country: string;
+  iataCode: string;
+  low: string;
+  high: string;
+  city: string | null;
+  filename: string | null;
+};
 
 export async function GET(req: NextRequest) {
   try {
@@ -46,30 +60,76 @@ export async function GET(req: NextRequest) {
     );
     const countryCode = countryObj?.isoCode || countryParam;
     const countryName = countryObj?.name || countryParam;
+    const aliases = getCountrySearchAliases(countryCode, countryName);
 
-    // Fetch ONLY rows for this country/IATA (never loads the entire multi-country catalog!)
-    const candidateRows = await prisma.remoteArea.findMany({
-      where: orgWhere(session, {
-        OR: [
-          { country: { equals: countryCode } },
-          { country: { equals: countryName } },
-          { country: { contains: countryName } },
-          { iataCode: { equals: countryCode } },
-          { iataCode: { equals: countryName } },
-        ],
-      }),
-      select: {
-        id: true,
-        company: true,
-        country: true,
-        iataCode: true,
-        low: true,
-        high: true,
-        city: true,
-        filename: true,
-      },
-      take: 25000,
+    const countryWhere = orgWhere(session, {
+      OR: [
+        { country: { in: aliases } },
+        { country: { contains: countryName } },
+        { iataCode: { in: aliases } },
+      ],
     });
+
+    const isPureNumericPostal = Boolean(postalParam) && !cityParam && /^\d+(\.\d+)?$/.test(postalParam.trim());
+
+    let candidateRows: CandidateRow[];
+    let scannedRows: number;
+
+    if (isPureNumericPostal) {
+      const qTrim = normalizePostal(postalParam);
+      const qCompact = qTrim.replace(/\s+/g, "");
+      const qNum = Number(qTrim);
+      const lowerAliases = aliases.map((a) => a.toLowerCase());
+      const likeName = `%${countryName.toLowerCase()}%`;
+      const postalCond =
+        qCompact.length >= 3
+          ? Prisma.sql`(REPLACE(UPPER(\`low\`), ' ', '') LIKE ${`%${qCompact}%`} OR REPLACE(UPPER(\`high\`), ' ', '') LIKE ${`%${qCompact}%`})`
+          : Prisma.sql`(REPLACE(UPPER(TRIM(\`low\`)), ' ', '') = ${qCompact} OR REPLACE(UPPER(TRIM(\`high\`)), ' ', '') = ${qCompact})`;
+
+      const [totalForCountry, rawCandidates] = await Promise.all([
+        prisma.remoteArea.count({ where: countryWhere }),
+        prisma.$queryRaw<CandidateRow[]>(Prisma.sql`
+          SELECT id, company, country, iataCode, low, high, city, filename
+          FROM \`RemoteArea\`
+          WHERE organizationId = ${session.organizationId}
+            AND (
+              LOWER(country) IN (${Prisma.join(lowerAliases)})
+              OR LOWER(country) LIKE ${likeName}
+              OR LOWER(iataCode) IN (${Prisma.join(lowerAliases)})
+            )
+            AND (
+              ${postalCond}
+              OR (
+                \`low\` REGEXP '^[0-9]+(\\.[0-9]+)?$'
+                AND \`high\` REGEXP '^[0-9]+(\\.[0-9]+)?$'
+                AND LEAST(CAST(\`low\` AS DECIMAL(20,4)), CAST(\`high\` AS DECIMAL(20,4))) <= ${qNum}
+                AND GREATEST(CAST(\`low\` AS DECIMAL(20,4)), CAST(\`high\` AS DECIMAL(20,4))) >= ${qNum}
+              )
+            )
+        `),
+      ]);
+      scannedRows = totalForCountry;
+      candidateRows = rawCandidates;
+    } else {
+      const rows = await prisma.remoteArea.findMany({
+        where: {
+          ...countryWhere,
+          ...(!cityParam ? { NOT: { AND: [{ low: "0" }, { high: "0" }] } } : {}),
+        },
+        select: {
+          id: true,
+          company: true,
+          country: true,
+          iataCode: true,
+          low: true,
+          high: true,
+          city: true,
+          filename: true,
+        },
+      });
+      scannedRows = rows.length;
+      candidateRows = rows;
+    }
 
     const matches = candidateRows.filter((area) => {
       const zipHit = postalParam ? isPostalMatch(area, postalParam) : false;
@@ -118,7 +178,7 @@ export async function GET(req: NextRequest) {
         city: cityParam,
         postalCode: postalParam,
       },
-      scannedRows: candidateRows.length,
+      scannedRows,
       isRemote: carriers.some((c) => c.isRemote) || extraMap.size > 0,
       matchCount: matches.length,
       carriers,

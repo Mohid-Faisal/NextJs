@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   classifyEntryType,
   escapeCsvCell,
+  getCountrySearchAliases,
   isCityMatch,
   isPostalMatch,
   validateRemoteAreaInput,
@@ -61,5 +62,27 @@ describe("validateRemoteAreaInput", () => {
 describe("escapeCsvCell", () => {
   it("quotes and escapes internal quotes", () => {
     expect(escapeCsvCell('ACME "Air"')).toBe('"ACME ""Air"""');
+  });
+});
+
+describe("getCountrySearchAliases", () => {
+  it("includes common aliases for US, GB, and AE without duplicates", () => {
+    const us = getCountrySearchAliases("US", "United States").map((a) => a.toLowerCase());
+    expect(us).toContain("us");
+    expect(us).toContain("usa");
+    expect(us).toContain("united states");
+    expect(us).toContain("united states of america");
+
+    const gb = getCountrySearchAliases("GB", "United Kingdom").map((a) => a.toLowerCase());
+    expect(gb).toContain("gb");
+    expect(gb).toContain("uk");
+
+    const ae = getCountrySearchAliases("AE", "United Arab Emirates").map((a) => a.toLowerCase());
+    expect(ae).toContain("ae");
+    expect(ae).toContain("uae");
+  });
+
+  it("returns code and name for countries without extra aliases", () => {
+    expect(getCountrySearchAliases("PK", "Pakistan")).toEqual(["PK", "Pakistan"]);
   });
 });

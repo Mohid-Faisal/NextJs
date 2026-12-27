@@ -194,3 +194,38 @@ export function getCarrierLogo(company: string): string | null {
 export function round1(n: number): number {
   return Math.round((Number.isFinite(n) ? n : 0) * 10) / 10;
 }
+
+const COUNTRY_ALIAS_GROUPS: Record<string, string[]> = {
+  US: ["US", "USA", "U.S.", "U.S.A.", "United States", "United States of America"],
+  GB: ["GB", "UK", "U.K.", "United Kingdom", "Great Britain", "England"],
+  AE: ["AE", "UAE", "U.A.E.", "United Arab Emirates"],
+  KR: ["KR", "South Korea", "Korea, Republic of", "Republic of Korea"],
+  RU: ["RU", "Russia", "Russian Federation"],
+  NL: ["NL", "Netherlands", "Holland"],
+  TR: ["TR", "Turkey", "Türkiye", "Turkiye"],
+};
+
+/** Returns deduplicated country code/name aliases for remote area lookups. */
+export function getCountrySearchAliases(countryCode: string, countryName: string): string[] {
+  const code = String(countryCode ?? "").trim();
+  const name = String(countryName ?? "").trim();
+  const codeUpper = code.toUpperCase();
+  const out: string[] = [];
+  const seen = new Set<string>();
+
+  const push = (val: string) => {
+    const t = val.trim();
+    if (!t) return;
+    const key = t.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(t);
+  };
+
+  push(code);
+  push(name);
+  for (const alias of COUNTRY_ALIAS_GROUPS[codeUpper] ?? []) {
+    push(alias);
+  }
+  return out;
+}
